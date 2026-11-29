@@ -264,7 +264,7 @@ func GetAllAudioQualityOptions() (map[string][]model.AudioQualityOption, map[str
 }
 
 // ResolveAvailableSongAudioQuality returns the requested tier when it is
-// usable, otherwise the best advertised tier for that source.
+// usable, otherwise the best advertised fallback tier for that source.
 func ResolveAvailableSongAudioQuality(song *model.Song, requestedQuality string) (string, error) {
 	quality := ResolveSongAudioQuality(song, requestedQuality)
 	normalized, ok := model.NormalizeAudioQuality(quality)
@@ -279,15 +279,27 @@ func ResolveAvailableSongAudioQuality(song *model.Song, requestedQuality string)
 	if err != nil {
 		return "", err
 	}
+	return string(availableAudioQuality(song.Source, normalized, options)), nil
+}
+
+func availableAudioQuality(source string, requested model.AudioQuality, options []model.AudioQualityOption) model.AudioQuality {
+	preferred := model.AudioQuality("")
+	isNetease := strings.EqualFold(strings.TrimSpace(source), "netease")
 	for _, option := range options {
-		if option.Value == normalized {
-			return string(normalized), nil
+		if option.Value == requested {
+			return requested
+		}
+		if preferred == "" && !(isNetease && neteaseImmersiveOnlyQualities[option.Value]) {
+			preferred = option.Value
 		}
 	}
-	if len(options) == 0 {
-		return string(model.AudioQualityAuto), nil
+	if preferred != "" {
+		return preferred
 	}
-	return string(options[0].Value), nil
+	if len(options) == 0 {
+		return model.AudioQualityAuto
+	}
+	return options[0].Value
 }
 
 func audioQualityFallbackOrder(song *model.Song, requestedQuality string) ([]model.AudioQuality, error) {
@@ -296,7 +308,8 @@ func audioQualityFallbackOrder(song *model.Song, requestedQuality string) ([]mod
 	if !ok {
 		return nil, fmt.Errorf("unsupported audio quality: %s", quality)
 	}
-	if normalized == model.AudioQualityAuto {
+	isNetease := song != nil && strings.EqualFold(strings.TrimSpace(song.Source), "netease")
+	if normalized == model.AudioQualityAuto && !isNetease {
 		return []model.AudioQuality{model.AudioQualityAuto}, nil
 	}
 	if song == nil {
@@ -306,6 +319,9 @@ func audioQualityFallbackOrder(song *model.Song, requestedQuality string) ([]mod
 	choices, ok := audioQualityChoicesForSource(song.Source)
 	if !ok || len(choices) == 0 {
 		return nil, fmt.Errorf("audio quality choices are unavailable for source %s", song.Source)
+	}
+	if normalized == model.AudioQualityAuto {
+		return neteaseAutoFallbackOrder(song, choices), nil
 	}
 	for index, option := range choices {
 		if option.Value != normalized {
@@ -324,15 +340,34 @@ func audioQualityFallbackOrder(song *model.Song, requestedQuality string) ([]mod
 	)
 }
 
-// neteaseImmersiveOnlyQualities are NetEase's codec-specific 3D tiers. They are
-// not a higher rung of the fidelity ladder: NetEase serves them as Audio Vivid
-// (MP4/av3a) streams, which common desktop and mobile players cannot decode.
-// Falling back to them turns an ordinary "best quality" download into a file
-// that opens as "corrupted audio", so they must only be used on explicit
-// request.
+// neteaseImmersiveOnlyQualities can return Audio Vivid (MP4/av3a) streams.
+// Prefer compatible tiers when falling back automatically.
 var neteaseImmersiveOnlyQualities = map[model.AudioQuality]bool{
 	model.AudioQualityVivid: true,
 	model.AudioQualityAtmos: true,
+}
+
+func neteaseAutoFallbackOrder(song *model.Song, choices []model.AudioQualityOption) []model.AudioQuality {
+	// Preserve explicit provider-level hints, including the distinction between
+	// sky and jyeffect that the shared spatial tier combines.
+	level := strings.TrimSpace(song.Extra["netease_level"])
+	if level == "" {
+		level = strings.TrimSpace(song.Extra["level"])
+	}
+	switch strings.ToLower(level) {
+	case "standard", "higher", "exhigh", "lossless", "hires", "dolby", "vivid", "sky", "jyeffect", "jymaster":
+		return []model.AudioQuality{model.AudioQualityAuto}
+	}
+
+	order := make([]model.AudioQuality, 0, len(choices))
+	for _, option := range choices {
+		if !neteaseImmersiveOnlyQualities[option.Value] {
+			order = append(order, option.Value)
+		}
+	}
+	// The provider's auto path still supplies immersive tiers and the legacy
+	// WEAPI URL fallback after the compatible tiers have been tried.
+	return append(order, model.AudioQualityAuto)
 }
 
 // preferCompatibleFallbackQualities keeps the requested tier first and moves

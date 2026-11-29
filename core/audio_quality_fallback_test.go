@@ -1,18 +1,32 @@
 package core
 
 import (
-	"errors"
+	"slices"
 	"testing"
 
 	"github.com/guohuiyuan/music-lib/model"
 )
 
-func TestNeteaseFallbackOrderSkipsAV3AQualities(t *testing.T) {
+func TestNeteaseFallbackOrderPrefersCompatibleQualities(t *testing.T) {
 	tests := []struct {
 		name      string
 		requested string
 		want      []model.AudioQuality
 	}{
+		{
+			name:      "auto attempts compatible tiers before provider fallback",
+			requested: "auto",
+			want: []model.AudioQuality{
+				model.AudioQualityMaster,
+				model.AudioQualitySpatial,
+				model.AudioQualityHiRes,
+				model.AudioQualityLossless,
+				model.AudioQualityHigh,
+				model.AudioQualityHigher,
+				model.AudioQualityStandard,
+				model.AudioQualityAuto,
+			},
+		},
 		{
 			name:      "master falls back through playable ladder first",
 			requested: "master",
@@ -83,6 +97,19 @@ func TestNeteaseFallbackOrderSkipsAV3AQualities(t *testing.T) {
 	}
 }
 
+func TestNeteaseAutoHonorsProviderLevelHints(t *testing.T) {
+	for _, extra := range []map[string]string{
+		{"netease_level": " JYEFFECT ", "level": "vivid"},
+		{"level": "dolby"},
+	} {
+		song := &model.Song{Source: "netease", Extra: extra}
+		got, err := audioQualityFallbackOrder(song, "auto")
+		if err != nil || !slices.Equal(got, []model.AudioQuality{model.AudioQualityAuto}) {
+			t.Fatalf("fallback order for %v = %v, %v; want [auto]", extra, got, err)
+		}
+	}
+}
+
 func TestNonNeteaseFallbackOrderIsUnchanged(t *testing.T) {
 	choices, ok := audioQualityChoicesForSource("qq")
 	if !ok || len(choices) == 0 {
@@ -114,40 +141,68 @@ func TestNonNeteaseFallbackOrderIsUnchanged(t *testing.T) {
 			t.Fatalf("fallback order = %v, want %v", got, want)
 		}
 	}
+	got, err = audioQualityFallbackOrder(&model.Song{Source: "qq"}, "auto")
+	if err != nil || !slices.Equal(got, []model.AudioQuality{model.AudioQualityAuto}) {
+		t.Fatalf("QQ auto fallback order = %v, %v; want [auto]", got, err)
+	}
 }
 
-// TestNeteaseFallbackDoesNotDownloadAV3AByAccident pins the reported bug: a
-// master request on a track that only offers NetEase's 3D tiers used to resolve
-// to an Audio Vivid (av3a) M4A that desktop players report as corrupted.
-func TestNeteaseFallbackDoesNotDownloadAV3AByAccident(t *testing.T) {
+func TestNeteaseDownloadFallbackPrefersCompatibleQuality(t *testing.T) {
 	song := &model.Song{Source: "netease"}
-	var tried []model.AudioQuality
-	got, err := resolveWithAudioQualityFallback(
-		song,
-		"master",
-		func(quality string) (string, error) {
-			q, _ := model.NormalizeAudioQuality(quality)
-			tried = append(tried, q)
-			switch q {
-			case model.AudioQualityVivid, model.AudioQualityAtmos:
-				return "audio-vivid", nil
-			case model.AudioQualityStandard:
-				return "mp3", nil
-			default:
-				return "", errors.New("unavailable")
+	for _, requested := range []string{"auto", "master"} {
+		t.Run(requested, func(t *testing.T) {
+			provider := &fallingBackAudioQualityProvider{
+				available: map[string]string{
+					"auto":     "https://example.com/immersive.m4a",
+					"vivid":    "https://example.com/immersive.m4a",
+					"atmos":    "https://example.com/immersive.m4a",
+					"standard": "https://example.com/standard.mp3",
+				},
 			}
-		},
-		func(value string) bool { return value != "" },
-	)
-	if err != nil {
-		t.Fatalf("resolveWithAudioQualityFallback() error = %v", err)
+			got, err := downloadURLWithQualityFallback(provider, song, requested)
+			if err != nil || got != "https://example.com/standard.mp3" {
+				t.Fatalf("download URL = %q, %v; want standard MP3 (tried %v)", got, err, provider.calls)
+			}
+		})
 	}
-	if got != "mp3" {
-		t.Fatalf("resolved value = %q, want mp3", got)
+}
+
+func TestNeteaseAutoKeepsProviderFallback(t *testing.T) {
+	const fallbackURL = "https://example.com/provider-fallback"
+	provider := &fallingBackAudioQualityProvider{available: map[string]string{"auto": fallbackURL}}
+	got, err := downloadURLWithQualityFallback(provider, &model.Song{Source: "netease"}, "auto")
+	if err != nil || got != fallbackURL {
+		t.Fatalf("download URL = %q, %v; want %q", got, err, fallbackURL)
 	}
-	for _, quality := range tried {
-		if quality == model.AudioQualityVivid || quality == model.AudioQualityAtmos {
-			t.Fatalf("fallback tried AV3A tier %s before a playable tier: %v", quality, tried)
-		}
+	if want := []string{"master", "spatial", "hires", "lossless", "high", "higher", "standard", "auto"}; !slices.Equal(provider.calls, want) {
+		t.Fatalf("fallback calls = %v, want %v", provider.calls, want)
+	}
+}
+
+func TestAvailableAudioQualityPrefersCompatibleNeteaseFallback(t *testing.T) {
+	options := []model.AudioQualityOption{
+		{Value: model.AudioQualityVivid},
+		{Value: model.AudioQualityAtmos},
+		{Value: model.AudioQualityLossless},
+	}
+	tests := []struct {
+		name      string
+		source    string
+		requested model.AudioQuality
+		options   []model.AudioQualityOption
+		want      model.AudioQuality
+	}{
+		{"compatible fallback", "netease", model.AudioQualityMaster, options, model.AudioQualityLossless},
+		{"requested immersive tier", "netease", model.AudioQualityAtmos, options, model.AudioQualityAtmos},
+		{"only immersive tiers", "netease", model.AudioQualityMaster, options[:2], model.AudioQualityVivid},
+		{"no advertised tiers", "netease", model.AudioQualityMaster, nil, model.AudioQualityAuto},
+		{"other source", "qq", model.AudioQualityMaster, options, model.AudioQualityVivid},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := availableAudioQuality(test.source, test.requested, test.options); got != test.want {
+				t.Fatalf("available quality = %q, want %q", got, test.want)
+			}
+		})
 	}
 }
