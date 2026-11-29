@@ -92,6 +92,11 @@ func registerDownloadContainerRoute(api *gin.RouterGroup, queue *core.DownloadQu
 			c.JSON(400, gin.H{"error": "曲目超过 20000 首，请拆分歌单后下载；本次未加入队列"})
 			return
 		}
+		// 直传模式下队列里没有本地路径可显示，用云端位置作为任务的展示目录（与批量下载入口一致）
+		taskDirectory := core.DownloadDirOrDefault(settings.DownloadDir)
+		if core.WebDAVConfigured(settings) && settings.WebDAVDirectOnly {
+			taskDirectory = "WebDAV:" + strings.Trim(strings.TrimSpace(settings.WebDAVDir), "/")
+		}
 		inputs := make([]core.DownloadTaskInput, 0, len(songs))
 		local := 0
 		skippedInvalid := 0
@@ -108,7 +113,7 @@ func registerDownloadContainerRoute(api *gin.RouterGroup, queue *core.DownloadQu
 				}
 				continue
 			}
-			inputs = append(inputs, core.DownloadTaskInput{Song: song, Directory: core.DownloadDirOrDefault(settings.DownloadDir), FilenameTemplate: settings.DownloadFilenameTemplate, Embed: req.Embed})
+			inputs = append(inputs, core.DownloadTaskInput{Song: song, Directory: taskDirectory, FilenameTemplate: settings.DownloadFilenameTemplate, Embed: req.Embed})
 		}
 		if len(inputs) == 0 {
 			if skippedInvalid > 0 {

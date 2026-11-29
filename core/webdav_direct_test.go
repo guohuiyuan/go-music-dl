@@ -3,6 +3,7 @@ package core
 import (
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -71,6 +72,23 @@ func newWebDAVProbeServer(t *testing.T, existing []string) *webdavProbeServer {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
+		if req.Method == "PROPFIND" {
+			// 模拟支持 PROPFIND 的 WebDAV 服务器：Depth:1 列出目录内文件。
+			files := []string{}
+			for p := range r.existing {
+				if path.Dir(p) == path.Clean(req.URL.Path) {
+					files = append(files, path.Base(p))
+				}
+			}
+			var entries strings.Builder
+			for _, name := range files {
+				entries.WriteString(`<D:response><D:href>` + path.Join(req.URL.Path, name) + `</D:href><D:propstat><D:prop></D:prop></D:propstat></D:response>`)
+			}
+			w.Header().Set("Content-Type", "application/xml")
+			w.WriteHeader(http.StatusMultiStatus)
+			_, _ = w.Write([]byte(`<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">` + entries.String() + `</D:multistatus>`))
+			return
+		}
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}))
 	t.Cleanup(r.server.Close)
@@ -118,5 +136,48 @@ func TestDownloadSongToWebDAVOnlySkipsWhenCloudFileExists(t *testing.T) {
 	}
 	if !strings.Contains(result.Warning, "WebDAV") {
 		t.Fatalf("skip warning should mention WebDAV, got %q", result.Warning)
+	}
+}
+
+// 含 {ext} 的模板必须把扩展名传进 BuildDownloadFilename，否则探测会拼出
+// "xx..flac" 双点文件名导致云端去重失效。
+func TestDownloadSongToWebDAVOnlySkipsWithExtTemplate(t *testing.T) {
+	song := &model.Song{ID: "3", Source: "netease", Name: "Ext Song", Artist: "Tester"}
+	tmpl := "{artist} - {name}.{ext}"
+	existing := BuildDownloadFilename(song, "flac", tmpl)
+	if !strings.HasSuffix(existing, ".flac") || strings.Contains(existing, "..") {
+		t.Fatalf("unexpected probe name %q", existing)
+	}
+	rec := setupWebDAVDirectTest(t, nil)
+	rec.existing["/dav/music/"+existing] = true
+
+	result, err := DownloadSongToWebDAVOnly(song, false, false, tmpl, nil)
+	if err != nil {
+		t.Fatalf("DownloadSongToWebDAVOnly: %v", err)
+	}
+	if !result.Skipped {
+		t.Fatalf("expected skip for existing cloud file %q", existing)
+	}
+	if result.Filename != existing {
+		t.Fatalf("probe hit mismatch: got %q want %q", result.Filename, existing)
+	}
+}
+
+// 服务器支持 PROPFIND 时，探测用目录清单命中，不应逐个发 HEAD。
+func TestDownloadSongToWebDAVOnlyUsesPropfindListing(t *testing.T) {
+	song := &model.Song{ID: "4", Source: "netease", Name: "Prop Song", Artist: "Tester"}
+	existing := BuildDownloadFilename(song, "m4a", "")
+	rec := setupWebDAVDirectTest(t, nil)
+	rec.existing["/dav/music/"+existing] = true
+
+	result, err := DownloadSongToWebDAVOnly(song, false, false, "", nil)
+	if err != nil {
+		t.Fatalf("DownloadSongToWebDAVOnly: %v", err)
+	}
+	if !result.Skipped {
+		t.Fatalf("expected skip via PROPFIND listing for %q", existing)
+	}
+	if len(rec.head) != 0 {
+		t.Fatalf("expected no HEAD fallback when PROPFIND works, got %d HEADs: %v", len(rec.head), rec.head)
 	}
 }

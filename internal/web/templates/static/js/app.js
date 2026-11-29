@@ -3887,7 +3887,7 @@ document.addEventListener("DOMContentLoaded", function () {
     document.addEventListener('click', async function(event) {
         const link = event.target.closest('.btn-download');
         if (!link) return;
-        if (!webSettings.downloadToLocal) return;
+        // 直传模式（仅上传 WebDAV 不落本地）由后端队列分支处理，前端统一入队。
         event.preventDefault();
         await handleDownloadClick(link);
     });

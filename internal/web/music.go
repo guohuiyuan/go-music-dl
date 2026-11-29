@@ -1236,6 +1236,12 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 			if !result.Skipped && core.WebDAVConfigured(settings) {
 				if err := core.UploadSongToWebDAV(settings, result.Filename, result.Data); err != nil {
 					webdavError = err.Error()
+				} else if strings.TrimSpace(result.Lyric) != "" && settings.DownloadLyricsToLocal {
+					// 与批量队列双写行为对齐：单曲保存本地时也同步上传 .lrc sidecar
+					lrcName := strings.TrimSuffix(result.Filename, path.Ext(result.Filename)) + ".lrc"
+					if err := core.UploadLyricToWebDAV(settings, lrcName, result.Lyric); err != nil {
+						webdavError = "WebDAV lyric: " + err.Error()
+					}
 				}
 			}
 
