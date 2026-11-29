@@ -28,7 +28,7 @@ func setupWebDAVDirectTest(t *testing.T, existing []string) *webdavProbeServer {
 		WebDAVUsername:        rec.user,
 		WebDAVPassword:        rec.pass,
 		WebDAVDir:             "music",
-		DownloadToLocal:       false,
+		WebDAVDirectOnly:      true,
 		DownloadLyricsToLocal: true,
 	}
 	if err := SaveWebSettings(settings); err != nil {

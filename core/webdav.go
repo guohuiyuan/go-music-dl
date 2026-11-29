@@ -107,45 +107,42 @@ func DownloadSongToWebDAVOnly(song *model.Song, withCover, withLyrics bool, file
 	if !WebDAVConfigured(settings) {
 		return nil, errors.New("webdav not configured")
 	}
-	key := SongKey(song)
-	// 直传成功的文件用 "webdav:" 前缀的伪路径标记，与本地下载记录区分开：
-	// 切回本地下载模式时 IsSongStillDownloaded 检查磁盘文件不存在会回收记录，
-	// 不会因空 relPath 被误判为「已下载」而静默跳过。
-	const cloudRelPrefix = "webdav:"
-	probeBase := BuildDownloadFilename(song, "", filenameTemplate)
+	_ = dedupSet // 直传模式不走本地文件去重索引，避免污染本地 RelPath 记录
+	// 云端去重探测：按常见扩展名逐个用完整模板构造文件名（模板含 {ext} 时
+	// 必须把扩展名传进 BuildDownloadFilename，否则会拼出 "xx..flac" 双点文件名）。
 	probeName := ""
 	probeWarning := ""
-	cloudRel := cloudRelPrefix
-	if strings.TrimSpace(probeBase) != "" {
-		for _, ext := range []string{".flac", ".mp3", ".m4a", ".wav", ".ogg", ".wma"} {
-			probe := probeBase + ext
-			exists, err := webDAVFileExists(settings, probe)
-			if err != nil {
-				// 探测失败（认证/网络等）：跳过去重并附警告，避免静默重复上传
-				probeWarning = "WebDAV 去重探测失败: " + err.Error()
-				break
-			}
-			if exists {
-				probeName = probe
-				cloudRel = cloudRelPrefix + probe
-				break
-			}
+	for _, ext := range []string{"flac", "mp3", "m4a", "wav", "ogg", "wma", "aac"} {
+		probe := BuildDownloadFilename(song, ext, filenameTemplate)
+		if strings.TrimSpace(probe) == "" {
+			continue
+		}
+		exists, err := webDAVFileExists(settings, probe)
+		if err != nil {
+			// 探测失败（认证/网络等）：跳过去重并附警告，避免静默重复上传
+			probeWarning = "WebDAV 去重探测失败: " + err.Error()
+			break
+		}
+		if exists {
+			probeName = probe
+			break
 		}
 	}
 	if probeName != "" {
-		_ = SaveDownloadRecordWithRelPath(song.Name, song.Artist, song.Source, DownloadStatusSkipped, "", cloudRel)
-		if dedupSet != nil {
-			dedupSet[key] = cloudRel
-		}
+		// 只写展示用的下载历史，不写本地文件去重表（云端记录没有本地 RelPath，
+		// 写入会覆盖用户本地文件的真实路径，导致切回本地模式后被误判已下载）。
+		_ = SaveDownloadRecordWithoutDedup(song.Name, song.Artist, song.Source, DownloadStatusSkipped, "")
 		return &DownloadedSong{Skipped: true, Filename: probeName, Warning: "WebDAV 云端已存在 " + probeName + "，跳过；如需重传请先删除云端同名文件"}, nil
 	}
-	result, err := DownloadSongDataWithTemplate(song, withCover, withLyrics, filenameTemplate)
+	// 抓取歌词与否取决于「内嵌」或「保存 LRC sidecar」任一开启；
+	// 是否内嵌仍由 withLyrics 单独控制（与 saveSongToFileWithTemplate 语义一致）。
+	result, err := downloadSongDataWithTemplate(song, withCover, withLyrics || settings.DownloadLyricsToLocal, withLyrics, filenameTemplate)
 	if err != nil {
-		_ = SaveDownloadRecord(song.Name, song.Artist, song.Source, DownloadStatusFailed, err.Error())
+		_ = SaveDownloadRecordWithoutDedup(song.Name, song.Artist, song.Source, DownloadStatusFailed, err.Error())
 		return nil, err
 	}
 	if err := UploadSongToWebDAV(settings, result.Filename, result.Data); err != nil {
-		_ = SaveDownloadRecord(song.Name, song.Artist, song.Source, DownloadStatusFailed, "webdav: "+err.Error())
+		_ = SaveDownloadRecordWithoutDedup(song.Name, song.Artist, song.Source, DownloadStatusFailed, "webdav: "+err.Error())
 		return result, err
 	}
 	if strings.TrimSpace(result.Lyric) != "" && settings.DownloadLyricsToLocal {
@@ -155,10 +152,7 @@ func DownloadSongToWebDAVOnly(song *model.Song, withCover, withLyrics bool, file
 		}
 	}
 	result.Warning = strings.TrimSpace(probeWarning + " " + result.Warning)
-	_ = SaveDownloadRecordWithRelPath(song.Name, song.Artist, song.Source, DownloadStatusSuccess, "", cloudRelPrefix+result.Filename)
-	if dedupSet != nil {
-		dedupSet[key] = cloudRelPrefix + result.Filename
-	}
+	_ = SaveDownloadRecordWithoutDedup(song.Name, song.Artist, song.Source, DownloadStatusSuccess, "")
 	result.SavedPath = ""
 	return result, nil
 }

@@ -54,7 +54,7 @@ func RegisterDownloadQueueRoutes(api *gin.RouterGroup, queue *core.DownloadQueue
 		settings := core.GetWebSettings()
 		// 直传模式下队列里没有本地路径可显示，用云端位置作为任务的展示目录
 		taskDirectory := core.DownloadDirOrDefault(settings.DownloadDir)
-		if core.WebDAVConfigured(settings) && !settings.DownloadToLocal {
+		if core.WebDAVConfigured(settings) && settings.WebDAVDirectOnly {
 			taskDirectory = "WebDAV:" + strings.Trim(strings.TrimSpace(settings.WebDAVDir), "/")
 		}
 		inputs := make([]core.DownloadTaskInput, 0, len(req.Songs))
@@ -138,8 +138,9 @@ func processQueuedDownload(input core.DownloadTaskInput) (core.DownloadTaskResul
 	song := input.Song
 	resolveLegacyDedupForSong(index, &song)
 	settings := core.GetWebSettings()
-	if core.WebDAVConfigured(settings) && !settings.DownloadToLocal {
+	if core.WebDAVConfigured(settings) && settings.WebDAVDirectOnly {
 		// WebDAV 直传模式：音频在内存中下载后直接 PUT 到 WebDAV，不落本地磁盘。
+		// Path 保持为空（没有本地文件可供 reveal），云端位置放在 RemotePath。
 		result, err := core.DownloadSongToWebDAVOnly(&song, input.Embed, input.Embed, input.FilenameTemplate, index)
 		if err != nil {
 			return core.DownloadTaskResult{}, err
@@ -147,11 +148,9 @@ func processQueuedDownload(input core.DownloadTaskInput) (core.DownloadTaskResul
 		remoteDir := strings.Trim(strings.TrimSpace(settings.WebDAVDir), "/")
 		remoteDisplay := "WebDAV:" + remoteDir + "/" + result.Filename
 		if result.Skipped {
-			outcome := core.DownloadTaskResult{Status: core.DownloadStatusSkipped, Path: remoteDisplay, Warning: result.Warning}
-			return outcome, nil
+			return core.DownloadTaskResult{Status: core.DownloadStatusSkipped, RemotePath: remoteDisplay, Warning: result.Warning}, nil
 		}
-		outcome := core.DownloadTaskResult{Status: core.DownloadStatusSuccess, Path: remoteDisplay, Warning: strings.TrimSpace(result.Warning)}
-		return outcome, nil
+		return core.DownloadTaskResult{Status: core.DownloadStatusSuccess, RemotePath: remoteDisplay, Warning: strings.TrimSpace(result.Warning)}, nil
 	}
 	result, err := core.DownloadWithDedupCheckWithTemplate(&song, input.Directory, input.Embed, input.Embed, input.FilenameTemplate, index)
 	if err != nil {
@@ -167,9 +166,9 @@ func processQueuedDownload(input core.DownloadTaskInput) (core.DownloadTaskResul
 		if err := core.UploadSongToWebDAV(settings, result.Filename, result.Data); err != nil {
 			outcome.Warning += " WebDAV: " + err.Error()
 		} else {
-			// 本地 + 云端双写：在路径展示中补充云端位置
+			// 本地 + 云端双写：Path 保留真实本地路径（reveal 可用），云端位置放 RemotePath
 			remoteDir := strings.Trim(strings.TrimSpace(settings.WebDAVDir), "/")
-			outcome.Path = "WebDAV:" + remoteDir + "/" + result.Filename + " | 本地:" + outcome.Path
+			outcome.RemotePath = "WebDAV:" + remoteDir + "/" + result.Filename
 			if strings.TrimSpace(result.Lyric) != "" && settings.DownloadLyricsToLocal {
 				lrcName := strings.TrimSuffix(result.Filename, path.Ext(result.Filename)) + ".lrc"
 				if err := core.UploadLyricToWebDAV(settings, lrcName, result.Lyric); err != nil {

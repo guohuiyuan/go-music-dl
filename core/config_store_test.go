@@ -87,8 +87,8 @@ func TestWebSettingsDefaultAndPersist(t *testing.T) {
 	if !defaults.EmbedDownload {
 		t.Fatalf("default EmbedDownload should be true")
 	}
-	if defaults.DownloadToLocal {
-		t.Fatalf("default DownloadToLocal should be false")
+	if !defaults.DownloadToLocal {
+		t.Fatalf("default DownloadToLocal should be true")
 	}
 	if defaults.DownloadLyricsToLocal {
 		t.Fatalf("default DownloadLyricsToLocal should be false")
@@ -389,6 +389,15 @@ func TestWebSettingsLegacyPayloadUsesCurrentSwitchDefaults(t *testing.T) {
 	}
 	if got.DownloadLyricsToLocal {
 		t.Fatalf("legacy settings should default DownloadLyricsToLocal to false: %#v", got)
+	}
+	// 老版本设置 JSON 中没有该键，必须回落到「下载到本地」默认值，
+	// 老用户升级后仍保持「本地保存 + 同步上传」行为。
+	if !got.DownloadToLocal {
+		t.Fatalf("legacy settings should default DownloadToLocal to true: %#v", got)
+	}
+	// 直传开关是新增字段：老数据反序列化后必须是 false，与旧行为兼容。
+	if got.WebDAVDirectOnly {
+		t.Fatalf("legacy settings should default WebDAVDirectOnly to false: %#v", got)
 	}
 	if got.ShortcutPlayPause != DefaultShortcutPlayPause || got.LyricFontFamily != DefaultLyricFontFamily || got.LyricFontSize != DefaultLyricFontSize {
 		t.Fatalf("legacy settings should receive playback setting defaults: %#v", got)

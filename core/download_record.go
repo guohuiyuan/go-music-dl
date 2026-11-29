@@ -58,6 +58,24 @@ func SaveDownloadRecord(name, artist, source, status, errStr string) error {
 	return SaveDownloadRecordWithRelPath(name, artist, source, status, errStr, "")
 }
 
+// SaveDownloadRecordWithoutDedup 只写展示用的下载历史，不更新去重索引。
+// WebDAV 直传成功后没有本地文件，不能让去重索引误判为「本地已下载」，
+// 否则切回本地下载模式会被静默跳过。
+func SaveDownloadRecordWithoutDedup(name, artist, source, status, errStr string) error {
+	if err := initDownloadRecordTable(); err != nil {
+		return err
+	}
+	record := DownloadRecord{
+		Name:    cleanDownloadRecordText(name),
+		Artist:  cleanDownloadRecordText(artist),
+		Source:  cleanDownloadRecordText(source),
+		Status:  cleanDownloadRecordText(status),
+		Error:   cleanDownloadRecordText(errStr),
+		RelPath: "",
+	}
+	return configDB.Create(&record).Error
+}
+
 // SaveDownloadRecordWithRelPath 同 SaveDownloadRecord，额外记录文件在下载目录内的
 // 相对路径，供后续校验文件是否还在磁盘上。
 func SaveDownloadRecordWithRelPath(name, artist, source, status, errStr, relPath string) error {
