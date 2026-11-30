@@ -101,6 +101,7 @@ type WebSettings struct {
 	AutoStart                bool              `json:"autoStart"`
 	StartMinimized           bool              `json:"startMinimized"`
 	LanControlEnabled        bool              `json:"lanControlEnabled"`
+	NormalizePlaybackVolume  bool              `json:"normalizePlaybackVolume"`
 }
 
 type WebAuthSettings struct {
@@ -253,6 +254,7 @@ func defaultWebSettings() WebSettings {
 		AutoStart:                false,
 		StartMinimized:           false,
 		LanControlEnabled:        false,
+		NormalizePlaybackVolume:  false,
 		// 默认不配远程签名服务：soda 包会优先用本机官方客户端的 bdms.node 签名。
 		SodaSignerURL:   "",
 		SodaSignerToken: "",

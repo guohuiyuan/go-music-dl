@@ -673,7 +673,7 @@ func TestDesktopTrayAndLanControlSettingsPersistence(t *testing.T) {
 	if !defaults.CloseToTray {
 		t.Fatalf("default CloseToTray = false, want true")
 	}
-	if defaults.AutoStart || defaults.StartMinimized || defaults.LanControlEnabled {
+	if defaults.AutoStart || defaults.StartMinimized || defaults.LanControlEnabled || defaults.NormalizePlaybackVolume {
 		t.Fatalf("unexpected non-default desktop/LAN flags: %+v", defaults)
 	}
 
@@ -681,6 +681,7 @@ func TestDesktopTrayAndLanControlSettingsPersistence(t *testing.T) {
 	defaults.AutoStart = true
 	defaults.StartMinimized = true
 	defaults.LanControlEnabled = true
+	defaults.NormalizePlaybackVolume = true
 	if err := SaveWebSettings(defaults); err != nil {
 		t.Fatalf("SaveWebSettings: %v", err)
 	}
@@ -689,7 +690,7 @@ func TestDesktopTrayAndLanControlSettingsPersistence(t *testing.T) {
 	if got.CloseToTray {
 		t.Fatalf("saved CloseToTray = true, want false")
 	}
-	if !got.AutoStart || !got.StartMinimized || !got.LanControlEnabled {
-		t.Fatalf("saved desktop/LAN flags not persisted: %+v", got)
+	if !got.AutoStart || !got.StartMinimized || !got.LanControlEnabled || !got.NormalizePlaybackVolume {
+		t.Fatalf("saved desktop/LAN/normalization flags not persisted: %+v", got)
 	}
 }

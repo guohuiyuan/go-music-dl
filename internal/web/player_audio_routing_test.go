@@ -37,3 +37,44 @@ func TestVideoGenPrewarmsPlayerAudioRouting(t *testing.T) {
 		}
 	}
 }
+
+func TestPlaybackVolumeNormalizationSharesWebAudioGraph(t *testing.T) {
+	videoJS, err := templateFS.ReadFile("templates/static/js/videogen.js")
+	if err != nil {
+		t.Fatalf("read videogen.js: %v", err)
+	}
+	appJS, err := templateFS.ReadFile("templates/static/js/app.js")
+	if err != nil {
+		t.Fatalf("read app.js: %v", err)
+	}
+	modalsHTML, err := templateFS.ReadFile("templates/partials/modals.html")
+	if err != nil {
+		t.Fatalf("read modals.html: %v", err)
+	}
+
+	for _, want := range []string{
+		"normalizeGainNode",
+		"normalizeLimiterNode",
+		"setVolumeNormalizationEnabled: function(enabled)",
+		"setNormalizationGain: function(gain",
+	} {
+		if !strings.Contains(string(videoJS), want) {
+			t.Fatalf("videogen.js missing volume normalization token %q", want)
+		}
+	}
+
+	for _, want := range []string{
+		"normalizePlaybackVolume",
+		"syncPlaybackVolumeNormalizer",
+		"stepPlaybackVolumeNormalizer",
+		"setting-normalize-playback-volume",
+	} {
+		if !strings.Contains(string(appJS), want) {
+			t.Fatalf("app.js missing volume normalization token %q", want)
+		}
+	}
+
+	if !strings.Contains(string(modalsHTML), `id="setting-normalize-playback-volume"`) {
+		t.Fatalf("modals.html missing setting-normalize-playback-volume toggle")
+	}
+}

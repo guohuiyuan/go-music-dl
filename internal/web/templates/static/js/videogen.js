@@ -1524,9 +1524,22 @@
               if (!this.sourceNode) {
                   this.sourceNode = this.audioCtx.createMediaElementSource(window.ap.audio);
               }
+              if (!this.normalizeGainNode) {
+                  this.normalizeGainNode = this.audioCtx.createGain();
+                  this.normalizeGainNode.gain.value = 1;
+              }
+              if (!this.normalizeLimiterNode && typeof this.audioCtx.createDynamicsCompressor === 'function') {
+                  this.normalizeLimiterNode = this.audioCtx.createDynamicsCompressor();
+                  this.normalizeLimiterNode.threshold.value = -2;
+                  this.normalizeLimiterNode.knee.value = 6;
+                  this.normalizeLimiterNode.ratio.value = 12;
+                  this.normalizeLimiterNode.attack.value = 0.003;
+                  this.normalizeLimiterNode.release.value = 0.15;
+              }
               if (!this._audioRoutingConnected) {
                   this.sourceNode.connect(this.analyser);
-                  this.analyser.connect(this.audioCtx.destination);
+                  this.analyser.connect(this.normalizeGainNode);
+                  this._connectNormalizerOutput(!!this._volumeNormalizationEnabled);
                   this._audioRoutingConnected = true;
               }
               if (
@@ -1546,6 +1559,55 @@
       },
       resumeAudioRouting: function() {
           return this.prepareAudioRouting({ resume: true });
+      },
+      _connectNormalizerOutput: function(useLimiter) {
+          if (!this.audioCtx || !this.normalizeGainNode) return;
+          try {
+              this.normalizeGainNode.disconnect();
+          } catch (_) {}
+          if (this.normalizeLimiterNode) {
+              try {
+                  this.normalizeLimiterNode.disconnect();
+              } catch (_) {}
+          }
+          if (useLimiter && this.normalizeLimiterNode) {
+              this.normalizeGainNode.connect(this.normalizeLimiterNode);
+              this.normalizeLimiterNode.connect(this.audioCtx.destination);
+          } else {
+              this.normalizeGainNode.connect(this.audioCtx.destination);
+          }
+          this._volumeNormalizationLimiterConnected = !!(useLimiter && this.normalizeLimiterNode);
+      },
+      setVolumeNormalizationEnabled: function(enabled) {
+          const next = !!enabled;
+          this._volumeNormalizationEnabled = next;
+          if (!this._audioRoutingConnected) {
+              if (next) {
+                  this.prepareAudioRouting();
+              }
+              return;
+          }
+          if (this._volumeNormalizationLimiterConnected !== next) {
+              this._connectNormalizerOutput(next);
+          }
+          if (!next) {
+              this.setNormalizationGain(1, 0.18);
+          }
+      },
+      setNormalizationGain: function(gain, rampSeconds = 0.25) {
+          if (!this.audioCtx || !this.normalizeGainNode) return;
+          const clamped = Math.min(3.0, Math.max(0.35, Number(gain) || 1));
+          const now = this.audioCtx.currentTime;
+          const param = this.normalizeGainNode.gain;
+          try {
+              if (typeof param.setTargetAtTime === 'function' && rampSeconds > 0) {
+                  param.setTargetAtTime(clamped, now, Math.max(0.02, rampSeconds / 3));
+              } else {
+                  param.value = clamped;
+              }
+          } catch (_) {
+              param.value = clamped;
+          }
       },
       initAudioContext: function() {
           return this.prepareAudioRouting({ resume: true });

@@ -158,6 +158,7 @@ let webSettings = {
   autoStart: false,
   startMinimized: false,
   lanControlEnabled: false,
+  normalizePlaybackVolume: false,
 };
 
 let appearancePreviewSettings = null;
@@ -216,6 +217,7 @@ function normalizeWebSettings(raw) {
     autoStart: false,
     startMinimized: false,
     lanControlEnabled: false,
+    normalizePlaybackVolume: false,
   };
 
   if (!raw || typeof raw !== "object") {
@@ -386,6 +388,9 @@ function normalizeWebSettings(raw) {
   }
   if (typeof raw.lanControlEnabled === "boolean") {
     next.lanControlEnabled = raw.lanControlEnabled;
+  }
+  if (typeof raw.normalizePlaybackVolume === "boolean") {
+    next.normalizePlaybackVolume = raw.normalizePlaybackVolume;
   }
   return next;
 }
@@ -1535,6 +1540,12 @@ function applyWebSettings(settings) {
   if (floatingLyricsToggle) {
     floatingLyricsToggle.checked = !webSettings.disableFloatingLyrics;
   }
+  const normalizeVolumeToggle = document.getElementById(
+    "setting-normalize-playback-volume",
+  );
+  if (normalizeVolumeToggle) {
+    normalizeVolumeToggle.checked = !!webSettings.normalizePlaybackVolume;
+  }
   bindLyricFontSettingEvents();
   syncLyricAppearanceControls();
   bindAppearanceSettingEvents();
@@ -1634,6 +1645,9 @@ function applyWebSettings(settings) {
 
   applyVideoGenFeatureVisibility();
   syncFloatingLyricsSetting();
+  if (typeof syncPlaybackVolumeNormalizer === "function") {
+    syncPlaybackVolumeNormalizer();
+  }
   refreshDownloadLinks();
   if (webSettings.autoSwitchInvalidSources) {
     if (!wasAutoSwitchInvalidSourcesEnabled) {
@@ -7178,6 +7192,11 @@ async function saveCookies() {
       lanControlEnabled: document.getElementById("setting-lan-control-enabled")
         ? !!document.getElementById("setting-lan-control-enabled").checked
         : webSettings.lanControlEnabled,
+      normalizePlaybackVolume: document.getElementById(
+        "setting-normalize-playback-volume",
+      )
+        ? !!document.getElementById("setting-normalize-playback-volume").checked
+        : webSettings.normalizePlaybackVolume,
     });
   } catch (error) {
     setShortcutCaptureStatus(error.message, true);
@@ -8866,6 +8885,176 @@ document.addEventListener("pointerdown", resumeVideoGenAudioRouting, {
 document.addEventListener("keydown", resumeVideoGenAudioRouting, {
   capture: true,
 });
+
+const VOLUME_NORM_TARGET_RMS = 0.16;
+const VOLUME_NORM_SILENCE_RMS = 0.008;
+const VOLUME_NORM_MIN_GAIN = 0.35;
+const VOLUME_NORM_MAX_GAIN = 3.0;
+const VOLUME_NORM_TICK_MS = 100;
+const VOLUME_NORM_CACHE_LIMIT = 200;
+
+let volumeNormTimer = null;
+let volumeNormBuffer = null;
+let volumeNormTrackKey = "";
+let volumeNormEmaRms = 0;
+let volumeNormSamples = 0;
+let volumeNormCurrentGain = 1;
+const volumeNormTrackGainCache = new Map();
+
+function currentVolumeNormTrackKey() {
+  const audio = getCurrentAPlayerAudio();
+  if (!audio) return "";
+  const id = String(audio.custom_id || audio.original_id || "").trim();
+  const source = String(audio.source || audio.original_source || "").trim();
+  if (id || source) return `${source}:${id}`;
+  return String(audio.url || ap?.audio?.currentSrc || "").trim();
+}
+
+function resetVolumeNormalizerForTrack(trackKey) {
+  volumeNormTrackKey = trackKey || "";
+  volumeNormEmaRms = 0;
+  volumeNormSamples = 0;
+  const cached = trackKey ? volumeNormTrackGainCache.get(trackKey) : null;
+  volumeNormCurrentGain =
+    typeof cached === "number" && Number.isFinite(cached) ? cached : 1;
+  if (
+    webSettings.normalizePlaybackVolume &&
+    window.VideoGen &&
+    typeof window.VideoGen.setNormalizationGain === "function"
+  ) {
+    window.VideoGen.setNormalizationGain(volumeNormCurrentGain, 0.16);
+  }
+}
+
+function rememberVolumeNormTrackGain(trackKey, gain) {
+  if (!trackKey || !Number.isFinite(gain)) return;
+  if (
+    !volumeNormTrackGainCache.has(trackKey) &&
+    volumeNormTrackGainCache.size >= VOLUME_NORM_CACHE_LIMIT
+  ) {
+    const oldest = volumeNormTrackGainCache.keys().next().value;
+    if (oldest !== undefined) volumeNormTrackGainCache.delete(oldest);
+  }
+  volumeNormTrackGainCache.set(trackKey, gain);
+}
+
+function measureAnalyserRMS(analyser) {
+  if (!analyser) return 0;
+  const size = analyser.fftSize || 2048;
+  if (!volumeNormBuffer || volumeNormBuffer.length !== size) {
+    volumeNormBuffer = new Float32Array(size);
+  }
+  if (typeof analyser.getFloatTimeDomainData === "function") {
+    analyser.getFloatTimeDomainData(volumeNormBuffer);
+  } else {
+    const bytes = new Uint8Array(size);
+    analyser.getByteTimeDomainData(bytes);
+    for (let i = 0; i < size; i++) {
+      volumeNormBuffer[i] = (bytes[i] - 128) / 128;
+    }
+  }
+  let sumSquares = 0;
+  for (let i = 0; i < size; i++) {
+    const sample = volumeNormBuffer[i];
+    sumSquares += sample * sample;
+  }
+  return Math.sqrt(sumSquares / size);
+}
+
+function stepPlaybackVolumeNormalizer() {
+  if (!webSettings.normalizePlaybackVolume) return;
+  const videoGen = window.VideoGen;
+  if (!videoGen || !ap?.audio || ap.audio.paused || ap.audio.ended) return;
+
+  if (!videoGen._audioRoutingConnected && typeof videoGen.prepareAudioRouting === "function") {
+    videoGen.prepareAudioRouting({ resume: true });
+  }
+  if (!videoGen.analyser || typeof videoGen.setNormalizationGain !== "function") {
+    return;
+  }
+
+  const trackKey = currentVolumeNormTrackKey();
+  if (trackKey !== volumeNormTrackKey) {
+    resetVolumeNormalizerForTrack(trackKey);
+  }
+
+  const mediaVolume = ap.audio.muted ? 0 : Number(ap.audio.volume);
+  if (!Number.isFinite(mediaVolume) || mediaVolume < 0.02) return;
+
+  const measuredRms = measureAnalyserRMS(videoGen.analyser);
+  const sourceRms = measuredRms / mediaVolume;
+  if (!Number.isFinite(sourceRms) || sourceRms < VOLUME_NORM_SILENCE_RMS) {
+    return;
+  }
+
+  volumeNormSamples += 1;
+  const fastLock = volumeNormSamples <= 15;
+  const alpha = fastLock ? 0.28 : 0.06;
+  volumeNormEmaRms =
+    volumeNormEmaRms > 0
+      ? volumeNormEmaRms * (1 - alpha) + sourceRms * alpha
+      : sourceRms;
+
+  const desiredGain = Math.min(
+    VOLUME_NORM_MAX_GAIN,
+    Math.max(VOLUME_NORM_MIN_GAIN, VOLUME_NORM_TARGET_RMS / volumeNormEmaRms),
+  );
+  volumeNormCurrentGain = desiredGain;
+  videoGen.setNormalizationGain(desiredGain, fastLock ? 0.25 : 0.85);
+  if (volumeNormSamples >= 25 && trackKey) {
+    rememberVolumeNormTrackGain(trackKey, desiredGain);
+  }
+}
+
+function syncPlaybackVolumeNormalizer() {
+  const enabled = !!webSettings.normalizePlaybackVolume;
+  const videoGen = window.VideoGen;
+  if (videoGen && typeof videoGen.setVolumeNormalizationEnabled === "function") {
+    videoGen.setVolumeNormalizationEnabled(enabled);
+  }
+  if (enabled) {
+    const trackKey = currentVolumeNormTrackKey();
+    if (trackKey !== volumeNormTrackKey) {
+      resetVolumeNormalizerForTrack(trackKey);
+    } else if (
+      videoGen &&
+      typeof videoGen.setNormalizationGain === "function"
+    ) {
+      videoGen.setNormalizationGain(volumeNormCurrentGain, 0.2);
+    }
+    if (!volumeNormTimer) {
+      volumeNormTimer = setInterval(
+        stepPlaybackVolumeNormalizer,
+        VOLUME_NORM_TICK_MS,
+      );
+    }
+  } else {
+    if (volumeNormTimer) {
+      clearInterval(volumeNormTimer);
+      volumeNormTimer = null;
+    }
+  }
+}
+
+if (ap?.audio) {
+  ap.audio.addEventListener("loadedmetadata", () => {
+    const trackKey = currentVolumeNormTrackKey();
+    if (trackKey !== volumeNormTrackKey) {
+      resetVolumeNormalizerForTrack(trackKey);
+    }
+  });
+  ap.audio.addEventListener("play", () => {
+    if (webSettings.normalizePlaybackVolume) {
+      syncPlaybackVolumeNormalizer();
+    }
+  });
+}
+if (ap && typeof ap.on === "function") {
+  ap.on("listswitch", () => {
+    resetVolumeNormalizerForTrack(currentVolumeNormTrackKey());
+  });
+}
+syncPlaybackVolumeNormalizer();
 
 let lastTaskbarPlaybackState = "";
 
