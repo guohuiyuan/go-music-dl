@@ -308,6 +308,9 @@ func RegisterLocalMusicRoutes(api *gin.RouterGroup) {
 	api.POST("/local_music/cover", localMusicCoverHandler)
 
 	api.POST("/local_music/upload", func(c *gin.Context) {
+		if !requireLocalDownloadAuth(c) {
+			return
+		}
 		file, err := c.FormFile("file")
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "请选择要上传的音乐文件"})
@@ -332,6 +335,9 @@ func RegisterLocalMusicRoutes(api *gin.RouterGroup) {
 	})
 
 	api.DELETE("/local_music", func(c *gin.Context) {
+		if !requireLocalDownloadAuth(c) {
+			return
+		}
 		if err := deleteLocalMusicTrack(c.Query("id")); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return

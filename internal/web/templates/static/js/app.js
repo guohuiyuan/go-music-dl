@@ -1827,6 +1827,16 @@ function handleConfigAuthResponse(response, payload = null) {
   return true;
 }
 
+function handleLocalDownloadAuthResponse(response, payload = null) {
+  if (!response || response.status !== 401) return false;
+  const setupRequired = !!(payload && payload.setupRequired);
+  const next = encodeURIComponent(
+    window.location.pathname + window.location.search + window.location.hash,
+  );
+  window.location.href = `${API_ROOT}/${setupRequired ? "setup" : "login"}?next=${next}`;
+  return true;
+}
+
 function setAuthFloatLoggedIn(loggedIn) {
   const form = document.getElementById("auth-float-form");
   const icon = document.getElementById("auth-float-icon");
@@ -2099,6 +2109,9 @@ async function requestLocalDownload(url) {
     },
   });
   const data = await response.json().catch(() => null);
+  if (handleLocalDownloadAuthResponse(response, data)) {
+    throw new Error((data && data.error) || "请先登录后再保存到本地目录");
+  }
   if (!response.ok || !data || data.error) {
     throw new Error((data && data.error) || "保存失败");
   }
@@ -6282,8 +6295,11 @@ async function enqueueDownloadURLs(urls) {
     headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
     body: JSON.stringify({ request_id: createDownloadRequestID(), songs }),
   });
-  const data = await response.json();
-  if (!response.ok || data.error) throw new Error(data.error || "加入队列失败");
+  const data = await response.json().catch(() => null);
+  if (handleLocalDownloadAuthResponse(response, data)) {
+    throw new Error((data && data.error) || "请先登录后再下载到本地目录");
+  }
+  if (!response.ok || !data || data.error) throw new Error((data && data.error) || "加入队列失败");
   void loadDownloadQueue();
   return data;
 }
@@ -11723,8 +11739,11 @@ async function downloadWholeCollection(button) {
       headers: {"Content-Type":"application/json", "X-Requested-With":"XMLHttpRequest"},
       body: JSON.stringify({request_id:createDownloadRequestID(),kind:button.dataset.containerKind,id:button.dataset.containerId,source:button.dataset.containerSource || "",link:button.dataset.containerLink || "",creator:button.dataset.creator || "",embed:!!webSettings.embedDownload}),
     });
-    const data = await response.json();
-    if (!response.ok || data.error) throw new Error(data.error || "加入队列失败");
+    const data = await response.json().catch(() => null);
+    if (handleLocalDownloadAuthResponse(response, data)) {
+      throw new Error((data && data.error) || "请先登录后再下载到本地目录");
+    }
+    if (!response.ok || !data || data.error) throw new Error((data && data.error) || "加入队列失败");
     const skippedInvalid = Number(data.skipped_invalid) || 0;
     const skippedSongs = Array.isArray(data.skipped_songs) ? data.skipped_songs.filter(Boolean) : [];
     let skippedInvalidText = "";

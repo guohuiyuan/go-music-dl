@@ -72,6 +72,9 @@ func registerDownloadContainerRoute(api *gin.RouterGroup, queue *core.DownloadQu
 			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
 			return
 		}
+		if !requireLocalDownloadAuth(c) {
+			return
+		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		var req downloadContainerRequest
 		if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.RequestID) == "" || len(req.RequestID) > 128 {

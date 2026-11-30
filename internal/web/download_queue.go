@@ -41,6 +41,9 @@ func RegisterDownloadQueueRoutes(api *gin.RouterGroup, queue *core.DownloadQueue
 			c.JSON(403, gin.H{"error": "forbidden"})
 			return
 		}
+		if !requireLocalDownloadAuth(c) {
+			return
+		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
 		var req struct {
 			RequestID string             `json:"request_id"`
@@ -71,6 +74,9 @@ func RegisterDownloadQueueRoutes(api *gin.RouterGroup, queue *core.DownloadQueue
 			c.JSON(403, gin.H{"error": "forbidden"})
 			return
 		}
+		if !requireLocalDownloadAuth(c) {
+			return
+		}
 		if err := queue.Clear(); err != nil {
 			c.JSON(500, gin.H{"error": err.Error()})
 			return
@@ -80,6 +86,9 @@ func RegisterDownloadQueueRoutes(api *gin.RouterGroup, queue *core.DownloadQueue
 	api.DELETE("/api/downloads/queue/:id", func(c *gin.Context) {
 		if !allowSameOriginWrite(c) {
 			c.JSON(403, gin.H{"error": "forbidden"})
+			return
+		}
+		if !requireLocalDownloadAuth(c) {
 			return
 		}
 		id, err := strconv.ParseUint(c.Param("id"), 10, 32)
@@ -97,6 +106,9 @@ func RegisterDownloadQueueRoutes(api *gin.RouterGroup, queue *core.DownloadQueue
 	api.POST("/api/downloads/queue/:id/:action", func(c *gin.Context) {
 		if !allowSameOriginWrite(c) {
 			c.JSON(403, gin.H{"error": "forbidden"})
+			return
+		}
+		if !requireLocalDownloadAuth(c) {
 			return
 		}
 		id, err := strconv.ParseUint(c.Param("id"), 10, 32)

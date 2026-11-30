@@ -213,18 +213,21 @@ fn load_tray_icon() -> (HICON, bool) {
 }
 
 fn add_tray_icon(hwnd: HWND, icon: HICON) -> Result<(), String> {
-    let mut data = NOTIFYICONDATAW {
+    let mut tip_buf = [0u16; 128];
+    let tip: Vec<u16> = OsStr::new("music-dl").encode_wide().collect();
+    let copy_len = tip.len().min(tip_buf.len().saturating_sub(1));
+    tip_buf[..copy_len].copy_from_slice(&tip[..copy_len]);
+
+    let data = NOTIFYICONDATAW {
         cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
         hWnd: hwnd,
         uID: TRAY_ICON_ID,
         uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
         uCallbackMessage: TRAY_CALLBACK_MSG,
         hIcon: icon,
+        szTip: tip_buf,
         ..Default::default()
     };
-    let tip: Vec<u16> = OsStr::new("music-dl").encode_wide().collect();
-    let copy_len = tip.len().min(data.szTip.len().saturating_sub(1));
-    data.szTip[..copy_len].copy_from_slice(&tip[..copy_len]);
 
     let ok = unsafe { Shell_NotifyIconW(NIM_ADD, &data).as_bool() };
     if !ok {

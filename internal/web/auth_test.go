@@ -1,8 +1,11 @@
 package web
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -337,5 +340,133 @@ func TestConfigAuthOnlyProtectsConfigRoutes(t *testing.T) {
 	router.ServeHTTP(headRec, headReq)
 	if headRec.Code != http.StatusUnauthorized {
 		t.Fatalf("config HEAD status = %d, want %d", headRec.Code, http.StatusUnauthorized)
+	}
+}
+
+func TestLocalDownloadAuthEnvGate(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("MUSIC_DL_CONFIG_DB", filepath.Join(t.TempDir(), "settings.db"))
+	_ = core.CloseConfigDB()
+	t.Cleanup(func() {
+		_ = core.CloseConfigDB()
+		localDownloadAuthBypass.Store(false)
+	})
+	localDownloadAuthBypass.Store(false)
+
+	authSettings := core.WebAuthSettings{
+		Username:      "admin",
+		PasswordHash:  "hash",
+		SessionSecret: "test-session-secret-for-local-dl",
+	}
+	if err := core.SaveWebAuthSettings(authSettings); err != nil {
+		t.Fatalf("SaveWebAuthSettings: %v", err)
+	}
+	sessionValue, err := createSessionValue(authSettings, time.Now())
+	if err != nil {
+		t.Fatalf("createSessionValue: %v", err)
+	}
+
+	newSaveLocalCtx := func(withCookie bool) (*gin.Context, *httptest.ResponseRecorder) {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		req := httptest.NewRequest(http.MethodPost, "http://example.test"+RoutePrefix+"/download?save_local=1", nil)
+		req.Header.Set("Origin", "http://example.test")
+		req.Header.Set("X-Requested-With", "XMLHttpRequest")
+		req.Header.Set("Accept", "application/json")
+		if withCookie {
+			req.AddCookie(&http.Cookie{Name: authCookieName, Value: sessionValue})
+		}
+		c.Request = req
+		return c, rec
+	}
+
+	// 1. Without env var: local download allowed without login.
+	t.Setenv(localDownloadAuthEnvKey, "")
+	c, _ := newSaveLocalCtx(false)
+	if !allowSaveLocalRequest(c) {
+		t.Fatal("expected allowSaveLocalRequest = true when env var is unset")
+	}
+
+	// 2. With env var = 1: unauthenticated local download rejected with 401.
+	t.Setenv(localDownloadAuthEnvKey, "1")
+	c, rec := newSaveLocalCtx(false)
+	if allowSaveLocalRequest(c) {
+		t.Fatal("expected allowSaveLocalRequest = false when env var = 1 and unauthenticated")
+	}
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated save_local status = %d, want 401", rec.Code)
+	}
+
+	// 3. With env var = 1 and valid session cookie: allowed.
+	c, _ = newSaveLocalCtx(true)
+	if !allowSaveLocalRequest(c) {
+		t.Fatal("expected allowSaveLocalRequest = true when authenticated")
+	}
+
+	// 4. With env var = 1: download queue endpoints require login, while browser GET /download is unrestricted.
+	queue, err := core.OpenDownloadQueue()
+	if err != nil {
+		t.Fatalf("OpenDownloadQueue: %v", err)
+	}
+	router := gin.New()
+	api := router.Group(RoutePrefix)
+	RegisterDownloadQueueRoutes(api, queue)
+	api.GET("/download", func(c *gin.Context) {
+		if wantsSaveLocal(c) && !allowSaveLocalRequest(c) {
+			return
+		}
+		c.String(http.StatusOK, "browser-download-ok")
+	})
+
+	browserReq := httptest.NewRequest(http.MethodGet, "http://example.test"+RoutePrefix+"/download?id=1&source=netease", nil)
+	browserRec := httptest.NewRecorder()
+	router.ServeHTTP(browserRec, browserReq)
+	if browserRec.Code != http.StatusOK {
+		t.Fatalf("browser GET /download status = %d, want 200 (must stay unrestricted)", browserRec.Code)
+	}
+
+	queueBody := `{"request_id":"req-1","songs":[{"id":"1","source":"netease","name":"Song","artist":"Artist"}]}`
+	unauthQueueReq := httptest.NewRequest(http.MethodPost, "http://example.test"+RoutePrefix+"/api/downloads/queue", strings.NewReader(queueBody))
+	unauthQueueReq.Header.Set("Content-Type", "application/json")
+	unauthQueueReq.Header.Set("Origin", "http://example.test")
+	unauthQueueReq.Header.Set("X-Requested-With", "XMLHttpRequest")
+	unauthQueueRec := httptest.NewRecorder()
+	router.ServeHTTP(unauthQueueRec, unauthQueueReq)
+	if unauthQueueRec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated POST /api/downloads/queue status = %d, want 401", unauthQueueRec.Code)
+	}
+
+	authQueueReq := httptest.NewRequest(http.MethodPost, "http://example.test"+RoutePrefix+"/api/downloads/queue", strings.NewReader(queueBody))
+	authQueueReq.Header.Set("Content-Type", "application/json")
+	authQueueReq.Header.Set("Origin", "http://example.test")
+	authQueueReq.Header.Set("X-Requested-With", "XMLHttpRequest")
+	authQueueReq.AddCookie(&http.Cookie{Name: authCookieName, Value: sessionValue})
+	authQueueRec := httptest.NewRecorder()
+	router.ServeHTTP(authQueueRec, authQueueReq)
+	if authQueueRec.Code != http.StatusAccepted {
+		t.Fatalf("authenticated POST /api/downloads/queue status = %d, want 202 (body=%s)", authQueueRec.Code, authQueueRec.Body.String())
+	}
+
+	unauthContainerReq := httptest.NewRequest(http.MethodPost, "http://example.test"+RoutePrefix+"/api/downloads/queue/container", strings.NewReader(`{"request_id":"req-2","kind":"collection","id":"1"}`))
+	unauthContainerReq.Header.Set("Content-Type", "application/json")
+	unauthContainerReq.Header.Set("Origin", "http://example.test")
+	unauthContainerReq.Header.Set("X-Requested-With", "XMLHttpRequest")
+	unauthContainerRec := httptest.NewRecorder()
+	router.ServeHTTP(unauthContainerRec, unauthContainerReq)
+	if unauthContainerRec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated POST /api/downloads/queue/container status = %d, want 401", unauthContainerRec.Code)
+	}
+}
+
+func TestDockerEntrypointInjectsLocalDownloadAuthEnv(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "docker-entrypoint.sh"))
+	if err != nil {
+		t.Fatalf("read docker-entrypoint.sh: %v", err)
+	}
+	if bytes.Contains(raw, []byte("\r\n")) {
+		t.Fatal("docker-entrypoint.sh must use LF line endings for Linux containers")
+	}
+	if !strings.Contains(string(raw), localDownloadAuthEnvKey) {
+		t.Fatalf("docker-entrypoint.sh does not inject %s", localDownloadAuthEnvKey)
 	}
 }
