@@ -88,6 +88,7 @@ type aiPlayerSummary struct {
 	PageVisible bool    `json:"page_visible"`
 	UserAgent   string  `json:"user_agent,omitempty"`
 	RemoteAddr  string  `json:"remote_addr,omitempty"`
+	IsLocal     bool    `json:"is_local,omitempty"`
 	UpdatedAt   string  `json:"updated_at,omitempty"`
 }
 
@@ -114,6 +115,7 @@ type aiPlayerClient struct {
 	hasCommand  bool
 	userAgent   string
 	remoteAddr  string
+	isLocal     bool
 }
 
 func (c *aiPlayerClient) summary() aiPlayerSummary {
@@ -122,6 +124,7 @@ func (c *aiPlayerClient) summary() aiPlayerSummary {
 		Connected:  c.ch != nil,
 		UserAgent:  c.userAgent,
 		RemoteAddr: c.remoteAddr,
+		IsLocal:    c.isLocal,
 	}
 	if c.hasState {
 		summary.Ready = c.state.Ready
@@ -207,7 +210,7 @@ func (h *aiPlayerHub) nextAnonymousIDLocked() string {
 	}
 }
 
-func (h *aiPlayerHub) setClientMeta(clientID, userAgent, remoteAddr string) {
+func (h *aiPlayerHub) setClientMeta(clientID, userAgent, remoteAddr string, isLocal bool) {
 	if clientID == "" {
 		return
 	}
@@ -216,6 +219,7 @@ func (h *aiPlayerHub) setClientMeta(clientID, userAgent, remoteAddr string) {
 	if client := h.clients[clientID]; client != nil {
 		client.userAgent = truncate(userAgent, 200)
 		client.remoteAddr = truncate(remoteAddr, 80)
+		client.isLocal = isLocal
 	}
 }
 
@@ -502,7 +506,7 @@ func aiPlayerEventsHandler(hub *aiPlayerHub) gin.HandlerFunc {
 			return
 		}
 		defer unsubscribe()
-		hub.setClientMeta(clientID, c.Request.UserAgent(), c.ClientIP())
+		hub.setClientMeta(clientID, c.Request.UserAgent(), c.ClientIP(), isLoopbackHost(c.Request.RemoteAddr))
 
 		c.Header("Cache-Control", "no-cache, no-store, no-transform")
 		c.Header("Connection", "keep-alive")

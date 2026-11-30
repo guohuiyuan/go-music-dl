@@ -115,13 +115,14 @@ func publicWebSettings() core.WebSettings {
 	return settings
 }
 
-// webSettingsPayload 在公开设置上追加运行时状态（不落库）：本机签名器是否可用。
+// webSettingsPayload 在公开设置上追加运行时状态（不落库）：本机签名器是否可用及局域网控制状态。
 type webSettingsPayload struct {
 	core.WebSettings
 	SodaLocalSignerAvailable bool                                  `json:"sodaLocalSignerAvailable"`
 	AudioQualityChoices      map[string][]model.AudioQualityOption `json:"audioQualityChoices"`
 	AudioQualityOptions      map[string][]model.AudioQualityOption `json:"audioQualityOptions"`
 	AudioQualityWarnings     map[string]string                     `json:"audioQualityWarnings,omitempty"`
+	LanControl               LanControlInfo                        `json:"lanControl"`
 }
 
 func publicWebSettingsPayload() webSettingsPayload {
@@ -133,6 +134,7 @@ func publicWebSettingsPayload() webSettingsPayload {
 		AudioQualityChoices:      qualityChoices,
 		AudioQualityOptions:      qualityOptions,
 		AudioQualityWarnings:     qualityWarnings,
+		LanControl:               CurrentLanControlInfo(),
 	}
 	return payload
 }
@@ -558,6 +560,7 @@ func NormalizeBasePath(p string) string {
 type StartOptions struct {
 	ShouldOpenBrowser bool
 	DisableAuth       bool
+	DesktopMode       bool
 	ListenHost        string
 	BasePath          string
 }
@@ -569,6 +572,7 @@ func Start(port string, shouldOpenBrowser bool, basePath string) {
 func StartDesktop(port string) {
 	StartWithOptions(port, StartOptions{
 		DisableAuth: true,
+		DesktopMode: true,
 		ListenHost:  "127.0.0.1",
 	})
 }
@@ -593,6 +597,9 @@ func StartWithOptions(port string, opts StartOptions) {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.Default()
 	r.Use(corsMiddleware(), gzipMiddleware())
+	if opts.DesktopMode {
+		r.Use(desktopLANGuardMiddleware())
+	}
 
 	tmpl := template.Must(template.New("").Funcs(template.FuncMap{
 		"artistTokens":       splitArtistTokens,
@@ -620,11 +627,12 @@ func StartWithOptions(port string, opts StartOptions) {
 	})
 
 	videoDir := "data/video_output"
-	os.MkdirAll(videoDir, 0755)
+	_ = os.MkdirAll(videoDir, 0755)
 
 	api := r.Group(RoutePrefix)
 
 	RegisterAIRoutes(api)
+	RegisterRemoteControlRoutes(api)
 
 	api.GET("/healthz", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
@@ -675,6 +683,7 @@ func StartWithOptions(port string, opts StartOptions) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid settings payload"})
 			return
 		}
+		previousLAN := core.GetWebSettings().LanControlEnabled
 		if err := core.SaveWebSettings(req); err != nil {
 			status := http.StatusInternalServerError
 			if errors.Is(err, core.ErrInvalidWebSettings) {
@@ -683,7 +692,18 @@ func StartWithOptions(port string, opts StartOptions) {
 			c.JSON(status, gin.H{"error": err.Error()})
 			return
 		}
-		c.JSON(200, publicWebSettingsPayload())
+		saved := core.GetWebSettings()
+		notifyDesktopSettingsObserver(saved)
+		payload := publicWebSettingsPayload()
+		if opts.DesktopMode && saved.LanControlEnabled != previousLAN {
+			payload.LanControl.Listening = saved.LanControlEnabled
+			nextLAN := saved.LanControlEnabled
+			go func() {
+				time.Sleep(120 * time.Millisecond)
+				requestDesktopLANRebind(nextLAN)
+			}()
+		}
+		c.JSON(200, payload)
 	})
 	configAPI.POST("/open_download_dir", openDownloadDirectoryHandler)
 
@@ -701,6 +721,17 @@ func StartWithOptions(port string, opts StartOptions) {
 	}
 	RegisterDownloadQueueRoutes(api, queue)
 
+	queueContext, stopQueue := context.WithCancel(context.Background())
+	defer stopQueue()
+	if opts.DesktopMode {
+		if err := queue.Start(queueContext, processQueuedDownload); err != nil {
+			fmt.Fprintf(os.Stderr, "Start download queue: %v\n", err)
+			return
+		}
+		serveDesktopWithLANControl(r, port)
+		return
+	}
+
 	listenAddr := opts.ListenHost + ":" + port
 	listener, err := net.Listen("tcp", listenAddr)
 	if err != nil {
@@ -712,8 +743,6 @@ func StartWithOptions(port string, opts StartOptions) {
 		return
 	}
 
-	queueContext, stopQueue := context.WithCancel(context.Background())
-	defer stopQueue()
 	if err := queue.Start(queueContext, processQueuedDownload); err != nil {
 		_ = listener.Close()
 		fmt.Fprintf(os.Stderr, "Start download queue: %v\n", err)

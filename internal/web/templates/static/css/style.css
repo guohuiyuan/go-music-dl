@@ -4051,6 +4051,112 @@ html[data-theme="dark"] .cover-fallback {
     background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
 }
 
+.desktop-lan-subsettings {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px dashed var(--border-color, rgba(148, 163, 184, 0.25));
+}
+
+.lan-control-urls {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--bg-soft, rgba(15, 23, 42, 0.04));
+    border: 1px solid var(--border-color, rgba(148, 163, 184, 0.22));
+}
+
+.lan-url-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.lan-url-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+}
+
+.lan-url-label {
+    font-size: 11px;
+    color: var(--text-muted, #64748b);
+}
+
+.lan-url-code {
+    font-size: 12px;
+    word-break: break-all;
+    color: var(--text-main, #0f172a);
+}
+
+.lan-url-copy {
+    white-space: nowrap;
+    font-size: 12px;
+    padding: 4px 10px;
+}
+
+.lan-url-note {
+    margin: 2px 0 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-muted, #64748b);
+}
+
+.lan-url-note.is-error {
+    color: #ef4444;
+}
+
+.lan-remote-quick-banner {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 8px 14px;
+    background: rgba(16, 185, 129, 0.12);
+    border-bottom: 1px solid rgba(16, 185, 129, 0.25);
+    color: var(--text-main, #0f172a);
+    font-size: 13px;
+}
+
+.lan-remote-banner-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: var(--accent-color, #10b981);
+    color: #ffffff;
+    text-decoration: none;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.lan-remote-banner-close {
+    border: none;
+    background: transparent;
+    color: inherit;
+    opacity: 0.65;
+    cursor: pointer;
+    padding: 2px 6px;
+}
+
+html[data-theme="dark"] .lan-control-urls {
+    background: rgba(15, 23, 42, 0.45);
+}
+
+html[data-theme="dark"] .lan-url-code {
+    color: #e2e8f0;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .brand-title-link.is-bouncing,
     .brand-title-link.is-bouncing .brand-note,

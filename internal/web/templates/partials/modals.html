@@ -173,6 +173,42 @@
                     </label>
                     <p class="setting-hint">音乐列表检测完成后，会自动选中当前列表全部无效歌曲并执行批量换源，默认开启。</p>
                 </div>
+                <div id="desktop-lan-settings-section" class="cookie-item setting-item desktop-lan-settings" style="display: none;">
+                    <div class="settings-section-heading">
+                        <span class="settings-section-icon"><i class="fa-solid fa-wifi"></i></span>
+                        <span>
+                            <strong>桌面常驻与局域网远程控制</strong>
+                            <small>托盘常驻、开机启动与同局域网浏览器遥控</small>
+                        </span>
+                    </div>
+                    <div id="windows-desktop-settings-group" class="desktop-lan-subsettings" style="display: none;">
+                        <label class="setting-toggle" for="setting-close-to-tray">
+                            <input type="checkbox" id="setting-close-to-tray">
+                            <span class="setting-switch" aria-hidden="true"></span>
+                            <span class="setting-toggle-text">关闭窗口时最小化到右下角系统托盘</span>
+                        </label>
+                        <p class="setting-hint">点击关闭按钮后软件保持在后台运行，可点击右下角托盘图标重新打开或右键退出。</p>
+                        <label class="setting-toggle" for="setting-auto-start">
+                            <input type="checkbox" id="setting-auto-start">
+                            <span class="setting-switch" aria-hidden="true"></span>
+                            <span class="setting-toggle-text">随 Windows 开机自动启动</span>
+                        </label>
+                        <p class="setting-hint">登录 Windows 时自动运行 music-dl。</p>
+                        <label class="setting-toggle" for="setting-start-minimized">
+                            <input type="checkbox" id="setting-start-minimized">
+                            <span class="setting-switch" aria-hidden="true"></span>
+                            <span class="setting-toggle-text">启动时自动最小化到系统托盘</span>
+                        </label>
+                        <p class="setting-hint">开机自启或手动启动后直接隐藏到任务栏右下角托盘，不弹出主窗口。</p>
+                    </div>
+                    <label class="setting-toggle" for="setting-lan-control-enabled">
+                        <input type="checkbox" id="setting-lan-control-enabled">
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">允许同局域网设备通过浏览器远程控制</span>
+                    </label>
+                    <p class="setting-hint">开启后，同一 Wi-Fi / 局域网下的手机或电脑浏览器输入下方 IP+端口即可遥控当前设备的播放与点歌（保存后即时生效）。</p>
+                    <div id="setting-lan-control-urls" class="lan-control-urls" style="display: none;"></div>
+                </div>
                 <button type="button" class="cookie-item setting-item setting-link-row" onclick="openAboutAppModal()">
                     <span class="setting-link-icon"><i class="fa-solid fa-circle-info"></i></span>
                     <span class="setting-link-body">

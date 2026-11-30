@@ -15,6 +15,8 @@ use wry::{WebContext, WebViewBuilder};
 
 #[cfg(target_os = "windows")]
 mod taskbar_windows;
+#[cfg(target_os = "windows")]
+mod tray_windows;
 
 #[cfg(target_os = "macos")]
 mod native_macos;
@@ -26,6 +28,8 @@ use std::os::windows::process::CommandExt;
 enum DesktopEvent {
     #[cfg(target_os = "windows")]
     Taskbar(taskbar_windows::TaskbarAction),
+    #[cfg(target_os = "windows")]
+    Tray(tray_windows::TrayAction),
     #[cfg(target_os = "macos")]
     PickDownloadFolder(u64),
 }
@@ -183,8 +187,12 @@ fn main() -> wry::Result<()> {
     #[cfg(target_os = "windows")]
     let builder = builder
         .with_initialization_script(taskbar_windows::INITIALIZATION_SCRIPT)
+        .with_initialization_script(tray_windows::INITIALIZATION_SCRIPT)
         .with_ipc_handler(|request| {
-            taskbar_windows::handle_playback_state(request.body());
+            let body = request.body();
+            if !tray_windows::handle_settings_ipc(body) {
+                taskbar_windows::handle_playback_state(body);
+            }
         });
 
     #[cfg(target_os = "macos")]
@@ -206,7 +214,7 @@ fn main() -> wry::Result<()> {
     };
 
     #[cfg(target_os = "windows")]
-    {
+    let tray_available = {
         use tao::platform::windows::WindowExtWindows;
 
         if let Err(error) =
@@ -215,9 +223,27 @@ fn main() -> wry::Result<()> {
             taskbar_windows::record_unavailable(&taskbar_log_path, &error);
             eprintln!("Taskbar thumbnail toolbar is unavailable: {error}");
         }
-    }
+        match tray_windows::install(window.hwnd(), event_loop.create_proxy()) {
+            Ok(()) => true,
+            Err(error) => {
+                eprintln!("System tray is unavailable: {error}");
+                false
+            }
+        }
+    };
 
     let webview = builder.build()?;
+
+    #[cfg(target_os = "windows")]
+    {
+        let initial_settings = fetch_initial_desktop_settings();
+        tray_windows::apply_settings(initial_settings);
+        if tray_available
+            && (tray_windows::startup_args_minimized() || initial_settings.start_minimized)
+        {
+            window.set_visible(false);
+        }
+    }
 
     #[cfg(target_os = "macos")]
     native_macos::install_native_menu();
@@ -237,6 +263,40 @@ fn main() -> wry::Result<()> {
                     );
                 }
             }
+            #[cfg(target_os = "windows")]
+            tao::event::Event::UserEvent(DesktopEvent::Tray(action)) => match action {
+                tray_windows::TrayAction::Show => {
+                    window.set_visible(true);
+                    window.set_minimized(false);
+                    window.set_focus();
+                }
+                tray_windows::TrayAction::ToggleVisible => {
+                    if window.is_visible() {
+                        window.set_visible(false);
+                    } else {
+                        window.set_visible(true);
+                        window.set_minimized(false);
+                        window.set_focus();
+                    }
+                }
+                tray_windows::TrayAction::Player(player_action) => {
+                    let script = taskbar_windows::control_script(player_action);
+                    if let Err(error) = webview.evaluate_script(&script) {
+                        eprintln!(
+                            "Failed to run tray player control {}: {}",
+                            player_action.as_str(),
+                            error
+                        );
+                    }
+                }
+                tray_windows::TrayAction::Exit => {
+                    tray_windows::shutdown();
+                    taskbar_windows::shutdown();
+                    window.set_visible(false);
+                    cleanup_runtime(&mut child, &temp_binary_path);
+                    *control_flow = ControlFlow::Exit;
+                }
+            },
             #[cfg(target_os = "macos")]
             tao::event::Event::UserEvent(DesktopEvent::PickDownloadFolder(id)) => {
                 let path = native_macos::pick_folder();
@@ -251,7 +311,16 @@ fn main() -> wry::Result<()> {
                 ..
             } => {
                 #[cfg(target_os = "windows")]
-                taskbar_windows::shutdown();
+                if tray_available && tray_windows::should_close_to_tray() {
+                    window.set_visible(false);
+                    return;
+                }
+
+                #[cfg(target_os = "windows")]
+                {
+                    tray_windows::shutdown();
+                    taskbar_windows::shutdown();
+                }
 
                 window.set_visible(false);
                 cleanup_runtime(&mut child, &temp_binary_path);
@@ -259,7 +328,10 @@ fn main() -> wry::Result<()> {
             }
             tao::event::Event::LoopDestroyed => {
                 #[cfg(target_os = "windows")]
-                taskbar_windows::shutdown();
+                {
+                    tray_windows::shutdown();
+                    taskbar_windows::shutdown();
+                }
 
                 cleanup_runtime(&mut child, &temp_binary_path);
             }
@@ -424,6 +496,58 @@ fn is_server_ready() -> bool {
 
     let head = String::from_utf8_lossy(&response[..bytes_read]);
     head.contains(" 200 ") || head.contains(" 301 ") || head.contains(" 302 ")
+}
+
+#[cfg(target_os = "windows")]
+fn fetch_initial_desktop_settings() -> tray_windows::DesktopSettingsState {
+    let mut state = tray_windows::DesktopSettingsState::default();
+    let Ok(port) = server_config::PORT.parse::<u16>() else {
+        return state;
+    };
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut stream) =
+        TcpStream::connect_timeout(&addr, Duration::from_millis(server_config::CONNECT_TIMEOUT_MS))
+    else {
+        return state;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    let request = format!(
+        "GET /music/settings HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
+        server_config::HOST
+    );
+    if stream.write_all(request.as_bytes()).is_err() {
+        return state;
+    }
+    let mut body = String::new();
+    if stream.read_to_string(&mut body).is_err() {
+        return state;
+    }
+    if let Some(val) = parse_json_bool_field(&body, "closeToTray") {
+        state.close_to_tray = val;
+    }
+    if let Some(val) = parse_json_bool_field(&body, "autoStart") {
+        state.auto_start = val;
+    }
+    if let Some(val) = parse_json_bool_field(&body, "startMinimized") {
+        state.start_minimized = val;
+    }
+    state
+}
+
+#[cfg(target_os = "windows")]
+fn parse_json_bool_field(raw: &str, field: &str) -> Option<bool> {
+    let needle = format!("\"{field}\"");
+    let idx = raw.find(&needle)?;
+    let after = raw[idx + needle.len()..].trim_start();
+    let after = after.strip_prefix(':')?.trim_start();
+    if after.starts_with("true") {
+        Some(true)
+    } else if after.starts_with("false") {
+        Some(false)
+    } else {
+        None
+    }
 }
 
 fn open_log_file(log_path: &Path) -> io::Result<std::fs::File> {

@@ -13,6 +13,7 @@ func TestPagesUseEmbeddedVendorAssets(t *testing.T) {
 		"templates/pages/index.html",
 		"templates/pages/auth.html",
 		"templates/pages/render.html",
+		"templates/pages/remote.html",
 	}
 	for _, page := range pages {
 		content, err := templateFS.ReadFile(page)

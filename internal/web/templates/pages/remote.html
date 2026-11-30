@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>MusicDL · 局域网远程控制</title>
+    <link rel="icon" type="image/png" href="{{.Root}}/icon.png">
+    <link rel="stylesheet" href="{{.Root}}/vendor/fontawesome/css/all.min.css">
+    <style>
+        :root {
+            --bg: #f6f8fb;
+            --surface: #ffffff;
+            --surface-soft: #f1f5f9;
+            --border: rgba(15, 23, 42, 0.08);
+            --text: #0f172a;
+            --muted: #64748b;
+            --accent: #10b981;
+            --accent-hover: #059669;
+            --accent-soft: rgba(16, 185, 129, 0.12);
+            --danger: #ef4444;
+            --shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
+        }
+        @media (prefers-color-scheme: dark) {
+            :root:not([data-theme="light"]) {
+                --bg: #0b1120;
+                --surface: #111827;
+                --surface-soft: #1e293b;
+                --border: rgba(148, 163, 184, 0.14);
+                --text: #f1f5f9;
+                --muted: #94a3b8;
+                --accent: #10b981;
+                --accent-hover: #34d399;
+                --accent-soft: rgba(16, 185, 129, 0.18);
+                --shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+            }
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+            padding: 16px 14px 36px;
+        }
+        .remote-shell {
+            max-width: 560px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+        .remote-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+        .brand {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            font-weight: 700;
+            font-size: 18px;
+        }
+        .brand img {
+            width: 30px;
+            height: 30px;
+            border-radius: 9px;
+        }
+        .brand-badge {
+            font-size: 11px;
+            font-weight: 600;
+            padding: 3px 8px;
+            border-radius: 999px;
+            background: var(--accent-soft);
+            color: var(--accent);
+        }
+        .header-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 7px 12px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            color: var(--text);
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 500;
+        }
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            padding: 18px;
+            box-shadow: var(--shadow);
+        }
+        .device-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        .status-dot {
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            background: #94a3b8;
+        }
+        .status-dot.online { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+        .status-dot.offline { background: var(--danger); }
+        .device-select {
+            border: 1px solid var(--border);
+            background: var(--surface-soft);
+            color: var(--text);
+            border-radius: 10px;
+            padding: 6px 10px;
+            font-size: 13px;
+            max-width: 100%;
+        }
+        .now-playing {
+            text-align: center;
+            padding: 8px 0 6px;
+        }
+        .track-title {
+            margin: 0;
+            font-size: 20px;
+            font-weight: 700;
+            line-height: 1.35;
+            word-break: break-word;
+        }
+        .track-meta {
+            margin: 6px 0 0;
+            font-size: 14px;
+            color: var(--muted);
+            min-height: 20px;
+        }
+        .progress-wrap {
+            margin-top: 18px;
+        }
+        .range-slider {
+            width: 100%;
+            accent-color: var(--accent);
+            cursor: pointer;
+            height: 6px;
+        }
+        .time-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            color: var(--muted);
+            margin-top: 4px;
+            font-variant-numeric: tabular-nums;
+        }
+        .transport-row {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+            margin-top: 16px;
+        }
+        .ctrl-btn {
+            border: 1px solid var(--border);
+            background: var(--surface-soft);
+            color: var(--text);
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 17px;
+            cursor: pointer;
+            transition: transform 0.14s ease, background 0.14s ease;
+        }
+        .ctrl-btn:active { transform: scale(0.94); }
+        .ctrl-btn.primary {
+            width: 62px;
+            height: 62px;
+            font-size: 22px;
+            background: var(--accent);
+            border-color: transparent;
+            color: #ffffff;
+            box-shadow: 0 10px 24px rgba(16, 185, 129, 0.34);
+        }
+        .ctrl-btn.primary:hover { background: var(--accent-hover); }
+        .ctrl-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+        .secondary-controls {
+            margin-top: 18px;
+            padding-top: 14px;
+            border-top: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .volume-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .volume-row button {
+            border: none;
+            background: transparent;
+            color: var(--muted);
+            font-size: 16px;
+            cursor: pointer;
+            width: 28px;
+            padding: 4px;
+        }
+        .volume-value {
+            font-size: 12px;
+            color: var(--muted);
+            min-width: 36px;
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+        .speed-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .speed-label {
+            font-size: 13px;
+            color: var(--muted);
+        }
+        .speed-pills {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .speed-pill {
+            border: 1px solid var(--border);
+            background: var(--surface-soft);
+            color: var(--text);
+            border-radius: 999px;
+            padding: 4px 10px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .speed-pill.active {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: #ffffff;
+        }
+        .search-title {
+            margin: 0 0 12px;
+            font-size: 15px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .search-form {
+            display: flex;
+            gap: 8px;
+        }
+        .search-input {
+            flex: 1;
+            min-width: 0;
+            border: 1px solid var(--border);
+            background: var(--surface-soft);
+            color: var(--text);
+            border-radius: 12px;
+            padding: 10px 13px;
+            font-size: 14px;
+            outline: none;
+        }
+        .search-input:focus {
+            border-color: var(--accent);
+        }
+        .search-source {
+            border: 1px solid var(--border);
+            background: var(--surface-soft);
+            color: var(--text);
+            border-radius: 12px;
+            padding: 0 10px;
+            font-size: 13px;
+        }
+        .search-btn {
+            border: none;
+            background: var(--accent);
+            color: #ffffff;
+            border-radius: 12px;
+            padding: 0 16px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .search-btn:disabled { opacity: 0.6; cursor: wait; }
+        .search-results {
+            margin-top: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            max-height: 360px;
+            overflow-y: auto;
+        }
+        .song-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 10px 12px;
+            border-radius: 12px;
+            background: var(--surface-soft);
+            border: 1px solid transparent;
+        }
+        .song-row:hover {
+            border-color: var(--accent);
+        }
+        .song-info {
+            min-width: 0;
+            flex: 1;
+        }
+        .song-name {
+            font-size: 14px;
+            font-weight: 600;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .song-sub {
+            font-size: 12px;
+            color: var(--muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            margin-top: 2px;
+        }
+        .play-on-host-btn {
+            border: none;
+            background: var(--accent);
+            color: #ffffff;
+            border-radius: 999px;
+            padding: 7px 12px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            white-space: nowrap;
+        }
+        .feedback-toast {
+            position: fixed;
+            left: 50%;
+            bottom: 20px;
+            transform: translateX(-50%) translateY(16px);
+            background: rgba(15, 23, 42, 0.92);
+            color: #ffffff;
+            padding: 9px 16px;
+            border-radius: 999px;
+            font-size: 13px;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s ease, transform 0.2s ease;
+            z-index: 100;
+            max-width: calc(100vw - 32px);
+            text-align: center;
+        }
+        .feedback-toast.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+        .empty-hint {
+            margin: 6px 0 0;
+            font-size: 13px;
+            color: var(--muted);
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+<main class="remote-shell">
+    <header class="remote-header">
+        <div class="brand">
+            <img src="{{.Root}}/icon.png" alt="MusicDL">
+            <span>MusicDL</span>
+            <span class="brand-badge">局域网遥控</span>
+        </div>
+        <a class="header-link" href="{{.Root}}">
+            <i class="fa-solid fa-compass"></i>
+            <span>完整网页端</span>
+        </a>
+    </header>
+
+    <section class="card">
+        <div class="device-bar">
+            <div class="status-pill">
+                <span id="remote-status-dot" class="status-dot"></span>
+                <span id="remote-status-text">正在连接宿主播放器...</span>
+            </div>
+            <select id="remote-client-select" class="device-select" aria-label="选择目标播放器" style="display: none;"></select>
+        </div>
+
+        <div class="now-playing">
+            <h1 id="remote-track-title" class="track-title">暂无正在播放的歌曲</h1>
+            <p id="remote-track-meta" class="track-meta">可在下方搜索点歌，或在宿主端开始播放</p>
+        </div>
+
+        <div class="progress-wrap">
+            <input id="remote-seek" class="range-slider" type="range" min="0" max="100" step="1" value="0" aria-label="播放进度">
+            <div class="time-row">
+                <span id="remote-time-current">00:00</span>
+                <span id="remote-time-duration">00:00</span>
+            </div>
+        </div>
+
+        <div class="transport-row">
+            <button type="button" id="btn-prev" class="ctrl-btn" title="上一首" aria-label="上一首">
+                <i class="fa-solid fa-backward-step"></i>
+            </button>
+            <button type="button" id="btn-toggle" class="ctrl-btn primary" title="播放 / 暂停" aria-label="播放或暂停">
+                <i id="icon-toggle" class="fa-solid fa-play"></i>
+            </button>
+            <button type="button" id="btn-next" class="ctrl-btn" title="下一首" aria-label="下一首">
+                <i class="fa-solid fa-forward-step"></i>
+            </button>
+            <button type="button" id="btn-stop" class="ctrl-btn" title="停止播放" aria-label="停止播放">
+                <i class="fa-solid fa-stop"></i>
+            </button>
+        </div>
+
+        <div class="secondary-controls">
+            <div class="volume-row">
+                <button type="button" id="btn-mute" title="静音 / 取消静音" aria-label="静音或取消静音">
+                    <i id="icon-volume" class="fa-solid fa-volume-high"></i>
+                </button>
+                <input id="remote-volume" class="range-slider" type="range" min="0" max="100" step="1" value="80" aria-label="音量">
+                <span id="remote-volume-value" class="volume-value">80%</span>
+            </div>
+            <div class="speed-row">
+                <span class="speed-label"><i class="fa-solid fa-gauge-high"></i> 播放倍速</span>
+                <div id="remote-speed-pills" class="speed-pills">
+                    <button type="button" class="speed-pill" data-rate="0.75">0.75x</button>
+                    <button type="button" class="speed-pill active" data-rate="1">1x</button>
+                    <button type="button" class="speed-pill" data-rate="1.25">1.25x</button>
+                    <button type="button" class="speed-pill" data-rate="1.5">1.5x</button>
+                    <button type="button" class="speed-pill" data-rate="2">2x</button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="card">
+        <h2 class="search-title">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <span>远程搜索点歌</span>
+        </h2>
+        <form id="remote-search-form" class="search-form">
+            <input id="remote-search-input" class="search-input" type="search" placeholder="输入歌名或歌手，发送到宿主播放..." autocomplete="off">
+            <select id="remote-search-source" class="search-source" aria-label="搜索平台">
+                <option value="all">全部源</option>
+                <option value="netease">网易云</option>
+                <option value="qq">QQ音乐</option>
+                <option value="kugou">酷狗</option>
+                <option value="kuwo">酷我</option>
+                <option value="migu">咪咕</option>
+                <option value="local">本地</option>
+            </select>
+            <button id="remote-search-btn" class="search-btn" type="submit">搜索</button>
+        </form>
+        <div id="remote-search-results" class="search-results">
+            <p class="empty-hint">搜索后点击任意歌曲，将直接在宿主设备开始播放。</p>
+        </div>
+    </section>
+</main>
+<div id="remote-toast" class="feedback-toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+    const ROOT = "{{.Root}}";
+    const statusDot = document.getElementById("remote-status-dot");
+    const statusText = document.getElementById("remote-status-text");
+    const clientSelect = document.getElementById("remote-client-select");
+    const trackTitle = document.getElementById("remote-track-title");
+    const trackMeta = document.getElementById("remote-track-meta");
+    const seekInput = document.getElementById("remote-seek");
+    const timeCurrent = document.getElementById("remote-time-current");
+    const timeDuration = document.getElementById("remote-time-duration");
+    const toggleIcon = document.getElementById("icon-toggle");
+    const volumeInput = document.getElementById("remote-volume");
+    const volumeValue = document.getElementById("remote-volume-value");
+    const volumeIcon = document.getElementById("icon-volume");
+    const speedPills = Array.from(document.querySelectorAll(".speed-pill"));
+    const searchForm = document.getElementById("remote-search-form");
+    const searchInput = document.getElementById("remote-search-input");
+    const searchSource = document.getElementById("remote-search-source");
+    const searchBtn = document.getElementById("remote-search-btn");
+    const searchResults = document.getElementById("remote-search-results");
+    const toastEl = document.getElementById("remote-toast");
+
+    let selectedClientId = "";
+    let manualClientSelection = false;
+    let isSeeking = false;
+    let isAdjustingVolume = false;
+    let lastNonZeroVolume = 0.8;
+    let lastPlayerState = null;
+    let toastTimer = null;
+
+    function showToast(message) {
+        if (!toastEl) return;
+        toastEl.textContent = message;
+        toastEl.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2400);
+    }
+
+    function formatTime(seconds) {
+        if (!Number.isFinite(seconds) || seconds < 0) return "00:00";
+        const total = Math.floor(seconds);
+        const mins = Math.floor(total / 60);
+        const secs = total % 60;
+        return String(mins).padStart(2, "0") + ":" + String(secs).padStart(2, "0");
+    }
+
+    function clientLabel(client, index) {
+        if (client.is_local) return "宿主设备（本机播放器）";
+        const addr = client.remote_addr ? ` (${client.remote_addr})` : "";
+        return `浏览器设备 #${index + 1}${addr}`;
+    }
+
+    function pickPreferredClient(clients) {
+        const connected = (clients || []).filter((item) => item.connected);
+        if (!connected.length) return "";
+        if (manualClientSelection && connected.some((item) => item.client_id === selectedClientId)) {
+            return selectedClientId;
+        }
+        const localPlaying = connected.find((item) => item.is_local && item.playing);
+        if (localPlaying) return localPlaying.client_id;
+        const localHost = connected.find((item) => item.is_local);
+        if (localHost) return localHost.client_id;
+        const anyPlaying = connected.find((item) => item.playing);
+        if (anyPlaying) return anyPlaying.client_id;
+        return connected[0].client_id;
+    }
+
+    function updateVolumeUI(volume) {
+        const pct = Math.round(Math.min(1, Math.max(0, Number(volume) || 0)) * 100);
+        if (pct > 0) lastNonZeroVolume = pct / 100;
+        if (!isAdjustingVolume) volumeInput.value = String(pct);
+        volumeValue.textContent = pct + "%";
+        volumeIcon.className = pct === 0
+            ? "fa-solid fa-volume-xmark"
+            : pct < 50
+                ? "fa-solid fa-volume-low"
+                : "fa-solid fa-volume-high";
+    }
+
+    function renderSnapshot(snapshot) {
+        const clients = Array.isArray(snapshot?.clients) ? snapshot.clients : [];
+        const connected = clients.filter((item) => item.connected);
+        selectedClientId = pickPreferredClient(clients);
+
+        if (connected.length > 1) {
+            clientSelect.style.display = "inline-block";
+            clientSelect.replaceChildren();
+            connected.forEach((client, idx) => {
+                const opt = document.createElement("option");
+                opt.value = client.client_id;
+                opt.textContent = clientLabel(client, idx);
+                opt.selected = client.client_id === selectedClientId;
+                clientSelect.appendChild(opt);
+            });
+        } else {
+            clientSelect.style.display = "none";
+        }
+
+        const activeClient = connected.find((item) => item.client_id === selectedClientId) || null;
+        if (!activeClient) {
+            statusDot.className = "status-dot offline";
+            statusText.textContent = "未检测到在线播放器（请确认宿主软件已打开）";
+            lastPlayerState = null;
+            return;
+        }
+
+        statusDot.className = "status-dot online";
+        statusText.textContent = activeClient.is_local
+            ? "已连接宿主播放器"
+            : "已连接远端播放器";
+
+        const players = Array.isArray(snapshot?.players) ? snapshot.players : [];
+        const state = players.find((p) => p.client_id === selectedClientId) || snapshot?.player || null;
+        lastPlayerState = state;
+        if (!state) return;
+
+        const song = state.current;
+        if (song && song.name) {
+            trackTitle.textContent = song.name;
+            const parts = [song.artist, song.album, song.source].filter(Boolean);
+            trackMeta.textContent = parts.join(" · ") || "未知歌手";
+        } else {
+            trackTitle.textContent = "暂无正在播放的歌曲";
+            trackMeta.textContent = state.queue_length > 0
+                ? `播放列表共有 ${state.queue_length} 首歌曲`
+                : "可在下方搜索点歌，或在宿主端开始播放";
+        }
+
+        toggleIcon.className = state.playing ? "fa-solid fa-pause" : "fa-solid fa-play";
+
+        const duration = Number(state.duration) || 0;
+        const position = Number(state.position) || 0;
+        if (!isSeeking) {
+            seekInput.max = String(Math.max(1, Math.floor(duration)));
+            seekInput.value = String(Math.min(Math.floor(duration || 0), Math.floor(position)));
+            timeCurrent.textContent = formatTime(position);
+            timeDuration.textContent = formatTime(duration);
+        }
+
+        updateVolumeUI(state.volume);
+
+        const rate = Number(state.playback_rate) || 1;
+        speedPills.forEach((pill) => {
+            pill.classList.toggle("active", Number(pill.dataset.rate) === rate);
+        });
+    }
+
+    async function refreshState() {
+        try {
+            const url = selectedClientId
+                ? `${ROOT}/api/ai/player/state?client_id=${encodeURIComponent(selectedClientId)}`
+                : `${ROOT}/api/ai/player/state`;
+            const resp = await fetch(url, { cache: "no-store" });
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            const data = await resp.json();
+            renderSnapshot(data);
+        } catch (err) {
+            statusDot.className = "status-dot offline";
+            statusText.textContent = "与宿主通信失败，正在重连...";
+        }
+    }
+
+    async function sendCommand(payload) {
+        if (!selectedClientId) {
+            showToast("当前没有可控制的在线播放器");
+            return false;
+        }
+        try {
+            const resp = await fetch(`${ROOT}/api/ai/player/command`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-Requested-With": "XMLHttpRequest",
+                },
+                body: JSON.stringify({ ...payload, client_id: selectedClientId }),
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok) {
+                throw new Error(data.message || data.error || "控制指令发送失败");
+            }
+            setTimeout(refreshState, 220);
+            return true;
+        } catch (err) {
+            showToast(err.message || "指令发送失败");
+            return false;
+        }
+    }
+
+    async function playSongOnHost(song) {
+        if (!selectedClientId) {
+            showToast("当前没有可控制的在线播放器");
+            return;
+        }
+        try {
+            const resp = await fetch(`${ROOT}/api/ai/player/play`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-Requested-With": "XMLHttpRequest",
+                },
+                body: JSON.stringify({
+                    client_id: selectedClientId,
+                    id: song.id,
+                    source: song.source,
+                    name: song.name,
+                    artist: song.artist,
+                    album: song.album,
+                    duration: song.duration || 0,
+                    extra: song.extra || {},
+                }),
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok) {
+                throw new Error(data.message || data.error || "点歌失败");
+            }
+            showToast(`已在宿主播放：${song.name}`);
+            setTimeout(refreshState, 350);
+        } catch (err) {
+            showToast(err.message || "点歌失败");
+        }
+    }
+
+    clientSelect.addEventListener("change", () => {
+        selectedClientId = clientSelect.value;
+        manualClientSelection = true;
+        refreshState();
+    });
+
+    document.getElementById("btn-prev").addEventListener("click", () => sendCommand({ action: "previous" }));
+    document.getElementById("btn-toggle").addEventListener("click", () => sendCommand({ action: "toggle" }));
+    document.getElementById("btn-next").addEventListener("click", () => sendCommand({ action: "next" }));
+    document.getElementById("btn-stop").addEventListener("click", () => sendCommand({ action: "stop" }));
+
+    seekInput.addEventListener("input", () => {
+        isSeeking = true;
+        timeCurrent.textContent = formatTime(Number(seekInput.value));
+    });
+    seekInput.addEventListener("change", async () => {
+        const position = Number(seekInput.value);
+        isSeeking = false;
+        await sendCommand({ action: "seek", position });
+    });
+
+    volumeInput.addEventListener("input", () => {
+        isAdjustingVolume = true;
+        const pct = Number(volumeInput.value) || 0;
+        volumeValue.textContent = pct + "%";
+    });
+    volumeInput.addEventListener("change", async () => {
+        const volume = (Number(volumeInput.value) || 0) / 100;
+        isAdjustingVolume = false;
+        await sendCommand({ action: "volume", volume });
+    });
+
+    document.getElementById("btn-mute").addEventListener("click", async () => {
+        const current = Number(volumeInput.value) || 0;
+        const nextVolume = current > 0 ? 0 : (lastNonZeroVolume || 0.8);
+        updateVolumeUI(nextVolume);
+        await sendCommand({ action: "volume", volume: nextVolume });
+    });
+
+    speedPills.forEach((pill) => {
+        pill.addEventListener("click", async () => {
+            const rate = Number(pill.dataset.rate) || 1;
+            if (await sendCommand({ action: "rate", rate })) {
+                showToast(`已切换倍速：${rate}x`);
+            }
+        });
+    });
+
+    searchForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const query = searchInput.value.trim();
+        if (!query) return;
+        searchBtn.disabled = true;
+        searchBtn.textContent = "搜索中";
+        searchResults.innerHTML = '<p class="empty-hint">正在搜索歌曲...</p>';
+        try {
+            const params = new URLSearchParams({ q: query, limit: "20" });
+            if (searchSource.value && searchSource.value !== "all") {
+                params.set("source", searchSource.value);
+            }
+            const resp = await fetch(`${ROOT}/api/remote/search?${params.toString()}`, { cache: "no-store" });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok) {
+                throw new Error(data.message || data.error || "搜索失败");
+            }
+            const songs = Array.isArray(data.songs) ? data.songs : [];
+            if (!songs.length) {
+                searchResults.innerHTML = '<p class="empty-hint">未找到相关歌曲，请换个关键词试试。</p>';
+                return;
+            }
+            searchResults.replaceChildren();
+            songs.forEach((song) => {
+                const row = document.createElement("div");
+                row.className = "song-row";
+
+                const info = document.createElement("div");
+                info.className = "song-info";
+                const nameEl = document.createElement("div");
+                nameEl.className = "song-name";
+                nameEl.textContent = song.name || "未知歌曲";
+                const subEl = document.createElement("div");
+                subEl.className = "song-sub";
+                const metaParts = [song.artist, song.album, song.source].filter(Boolean);
+                if (song.duration > 0) metaParts.push(formatTime(song.duration));
+                subEl.textContent = metaParts.join(" · ");
+                info.append(nameEl, subEl);
+
+                const playBtn = document.createElement("button");
+                playBtn.type = "button";
+                playBtn.className = "play-on-host-btn";
+                playBtn.innerHTML = '<i class="fa-solid fa-play"></i><span>宿主播放</span>';
+                playBtn.addEventListener("click", () => playSongOnHost(song));
+
+                row.append(info, playBtn);
+                searchResults.appendChild(row);
+            });
+        } catch (err) {
+            searchResults.innerHTML = `<p class="empty-hint">${err.message || "搜索失败"}</p>`;
+        } finally {
+            searchBtn.disabled = false;
+            searchBtn.textContent = "搜索";
+        }
+    });
+
+    setInterval(refreshState, 1500);
+    refreshState();
+})();
+</script>
+</body>
+</html>

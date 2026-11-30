@@ -154,12 +154,17 @@ let webSettings = {
   themeMode: DEFAULT_THEME_MODE,
   accentColor: DEFAULT_ACCENT_COLOR,
   lyricHighlightColor: DEFAULT_LYRIC_HIGHLIGHT_COLOR,
+  closeToTray: true,
+  autoStart: false,
+  startMinimized: false,
+  lanControlEnabled: false,
 };
 
 let appearancePreviewSettings = null;
 let audioQualityChoices = {};
 let audioQualityOptions = {};
 let audioQualityWarnings = {};
+let lanControlRuntime = null;
 
 function normalizeWebSettings(raw) {
   const next = {
@@ -207,6 +212,10 @@ function normalizeWebSettings(raw) {
     themeMode: DEFAULT_THEME_MODE,
     accentColor: DEFAULT_ACCENT_COLOR,
     lyricHighlightColor: DEFAULT_LYRIC_HIGHLIGHT_COLOR,
+    closeToTray: true,
+    autoStart: false,
+    startMinimized: false,
+    lanControlEnabled: false,
   };
 
   if (!raw || typeof raw !== "object") {
@@ -366,6 +375,18 @@ function normalizeWebSettings(raw) {
     raw.lyricHighlightColor,
     DEFAULT_LYRIC_HIGHLIGHT_COLOR,
   );
+  if (typeof raw.closeToTray === "boolean") {
+    next.closeToTray = raw.closeToTray;
+  }
+  if (typeof raw.autoStart === "boolean") {
+    next.autoStart = raw.autoStart;
+  }
+  if (typeof raw.startMinimized === "boolean") {
+    next.startMinimized = raw.startMinimized;
+  }
+  if (typeof raw.lanControlEnabled === "boolean") {
+    next.lanControlEnabled = raw.lanControlEnabled;
+  }
   return next;
 }
 
@@ -1606,6 +1627,11 @@ function applyWebSettings(settings) {
     vgExportVideoToggle.checked = webSettings.vgExportVideo;
   }
 
+  if (settings && typeof settings === "object" && settings.lanControl) {
+    lanControlRuntime = settings.lanControl;
+  }
+  syncDesktopAndLanSettingsUI();
+
   applyVideoGenFeatureVisibility();
   syncFloatingLyricsSetting();
   refreshDownloadLinks();
@@ -1617,6 +1643,148 @@ function applyWebSettings(settings) {
   } else {
     clearAutoSwitchInvalidTimer();
   }
+}
+
+function isLoopbackPageHost() {
+  const host = String(window.location.hostname || "").toLowerCase();
+  return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
+}
+
+function copyLanUrlText(url) {
+  if (!url) return;
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(url).then(
+      () => showToast("已复制地址", url, "success", 3000),
+      () => showToast("请手动复制", url, "info", 4000),
+    );
+    return;
+  }
+  const input = document.createElement("input");
+  input.value = url;
+  document.body.appendChild(input);
+  input.select();
+  try {
+    document.execCommand("copy");
+    showToast("已复制地址", url, "success", 3000);
+  } catch (_) {
+    showToast("请手动复制", url, "info", 4000);
+  } finally {
+    input.remove();
+  }
+}
+
+function renderLanControlBanner() {
+  const existing = document.getElementById("lan-remote-quick-banner");
+  const shouldShow =
+    Boolean(lanControlRuntime?.desktopMode) &&
+    Boolean(lanControlRuntime?.enabled) &&
+    !isLoopbackPageHost() &&
+    !sessionStorage.getItem("musicdl:lanBannerDismissed");
+
+  if (!shouldShow) {
+    existing?.remove();
+    return;
+  }
+  if (existing) return;
+
+  const banner = document.createElement("div");
+  banner.id = "lan-remote-quick-banner";
+  banner.className = "lan-remote-quick-banner";
+  banner.innerHTML =
+    '<span class="lan-remote-banner-text"><i class="fa-solid fa-tower-broadcast"></i> 正在通过局域网访问，切换到遥控器可直接控制宿主播放器</span>' +
+    `<a class="lan-remote-banner-btn" href="${API_ROOT}/remote"><i class="fa-solid fa-gamepad"></i> 打开遥控器</a>` +
+    '<button type="button" class="lan-remote-banner-close" aria-label="关闭提示"><i class="fa-solid fa-xmark"></i></button>';
+  banner.querySelector(".lan-remote-banner-close")?.addEventListener("click", () => {
+    sessionStorage.setItem("musicdl:lanBannerDismissed", "1");
+    banner.remove();
+  });
+  document.body.prepend(banner);
+}
+
+function syncDesktopAndLanSettingsUI() {
+  const section = document.getElementById("desktop-lan-settings-section");
+  const winGroup = document.getElementById("windows-desktop-settings-group");
+  const closeToTrayToggle = document.getElementById("setting-close-to-tray");
+  const autoStartToggle = document.getElementById("setting-auto-start");
+  const startMinimizedToggle = document.getElementById("setting-start-minimized");
+  const lanToggle = document.getElementById("setting-lan-control-enabled");
+  const urlsBox = document.getElementById("setting-lan-control-urls");
+
+  if (closeToTrayToggle) closeToTrayToggle.checked = !!webSettings.closeToTray;
+  if (autoStartToggle) autoStartToggle.checked = !!webSettings.autoStart;
+  if (startMinimizedToggle) startMinimizedToggle.checked = !!webSettings.startMinimized;
+  if (lanToggle) lanToggle.checked = !!webSettings.lanControlEnabled;
+
+  if (typeof window.musicDlDesktopSettings === "function") {
+    try {
+      window.musicDlDesktopSettings({
+        closeToTray: !!webSettings.closeToTray,
+        autoStart: !!webSettings.autoStart,
+        startMinimized: !!webSettings.startMinimized,
+        lanControlEnabled: !!webSettings.lanControlEnabled,
+      });
+    } catch (_) {}
+  }
+
+  const info = lanControlRuntime;
+  if (section) {
+    section.style.display = info?.desktopMode ? "block" : "none";
+  }
+  if (winGroup) {
+    winGroup.style.display =
+      info?.desktopMode && info?.platform === "windows" ? "block" : "none";
+  }
+  if (urlsBox) {
+    urlsBox.replaceChildren();
+    if (info?.desktopMode && webSettings.lanControlEnabled) {
+      urlsBox.style.display = "flex";
+      const remoteUrls = Array.isArray(info.remoteUrls) ? info.remoteUrls : [];
+      const webUrls = Array.isArray(info.webUrls) ? info.webUrls : [];
+      if (info.lastError) {
+        const errEl = document.createElement("p");
+        errEl.className = "lan-url-note is-error";
+        errEl.textContent = info.lastError;
+        urlsBox.appendChild(errEl);
+      }
+      if (remoteUrls.length) {
+        remoteUrls.forEach((url, idx) => {
+          const row = document.createElement("div");
+          row.className = "lan-url-row";
+          const meta = document.createElement("div");
+          meta.className = "lan-url-meta";
+          const label = document.createElement("span");
+          label.className = "lan-url-label";
+          label.textContent = idx === 0 ? "遥控控制地址（推荐手机打开）" : `备用遥控地址 #${idx + 1}`;
+          const code = document.createElement("code");
+          code.className = "lan-url-code";
+          code.textContent = url;
+          meta.append(label, code);
+
+          const copyBtn = document.createElement("button");
+          copyBtn.type = "button";
+          copyBtn.className = "btn-pill lan-url-copy";
+          copyBtn.innerHTML = '<i class="fa-regular fa-copy"></i> 复制';
+          copyBtn.addEventListener("click", () => copyLanUrlText(url));
+          row.append(meta, copyBtn);
+          urlsBox.appendChild(row);
+        });
+        if (webUrls[0]) {
+          const hint = document.createElement("p");
+          hint.className = "lan-url-note";
+          hint.textContent = `完整网页端：${webUrls[0]}（同局域网设备仅可浏览与遥控播放，无法修改本机 Cookie 与系统设置）`;
+          urlsBox.appendChild(hint);
+        }
+      } else {
+        const emptyEl = document.createElement("p");
+        emptyEl.className = "lan-url-note";
+        emptyEl.textContent = `未检测到局域网 IPv4 地址，请确认设备已连接 Wi-Fi 或有线局域网（端口 ${info.port || "37777"}）。`;
+        urlsBox.appendChild(emptyEl);
+      }
+    } else {
+      urlsBox.style.display = "none";
+    }
+  }
+  renderLanControlBanner();
 }
 
 async function fetchWebSettings() {
@@ -6998,6 +7166,18 @@ async function saveCookies() {
         document.getElementById("setting-lyric-highlight-color")?.value,
         DEFAULT_LYRIC_HIGHLIGHT_COLOR,
       ),
+      closeToTray: document.getElementById("setting-close-to-tray")
+        ? !!document.getElementById("setting-close-to-tray").checked
+        : webSettings.closeToTray,
+      autoStart: document.getElementById("setting-auto-start")
+        ? !!document.getElementById("setting-auto-start").checked
+        : webSettings.autoStart,
+      startMinimized: document.getElementById("setting-start-minimized")
+        ? !!document.getElementById("setting-start-minimized").checked
+        : webSettings.startMinimized,
+      lanControlEnabled: document.getElementById("setting-lan-control-enabled")
+        ? !!document.getElementById("setting-lan-control-enabled").checked
+        : webSettings.lanControlEnabled,
     });
   } catch (error) {
     setShortcutCaptureStatus(error.message, true);

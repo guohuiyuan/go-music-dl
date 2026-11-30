@@ -289,7 +289,7 @@ func availableAudioQuality(source string, requested model.AudioQuality, options 
 		if option.Value == requested {
 			return requested
 		}
-		if preferred == "" && !(isNetease && neteaseImmersiveOnlyQualities[option.Value]) {
+		if preferred == "" && (!isNetease || !neteaseImmersiveOnlyQualities[option.Value]) {
 			preferred = option.Value
 		}
 	}
