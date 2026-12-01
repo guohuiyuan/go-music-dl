@@ -44,14 +44,37 @@ type importCollectionMeta struct {
 }
 
 func defaultSourcesForSearchType(searchType string) []string {
+	var fallback, allowed []string
 	switch searchType {
 	case "playlist":
-		return core.GetPlaylistSourceNames()
+		fallback = core.GetPlaylistSourceNames()
+		allowed = append(append([]string(nil), fallback...), "local")
 	case "album":
-		return core.GetAlbumSourceNames()
+		fallback = core.GetAlbumSourceNames()
+		allowed = fallback
 	default:
-		return core.GetDefaultSourceNames()
+		fallback = core.GetDefaultSourceNames()
+		allowed = core.GetAllSourceNames()
 	}
+
+	saved, exists := core.GetSelectedSources()
+	if !exists || len(saved) == 0 {
+		return fallback
+	}
+	allowedSet := make(map[string]struct{}, len(allowed))
+	for _, source := range allowed {
+		allowedSet[source] = struct{}{}
+	}
+	filtered := make([]string, 0, len(saved))
+	for _, source := range saved {
+		if _, ok := allowedSet[source]; ok {
+			filtered = append(filtered, source)
+		}
+	}
+	if len(filtered) == 0 {
+		return fallback
+	}
+	return filtered
 }
 
 func collectionLabelForSearchType(searchType string) string {
@@ -399,6 +422,11 @@ func songHasTrueExtra(song model.Song, key string) bool {
 }
 
 func renderIndex(c *gin.Context, songs []model.Song, playlists []model.Playlist, q string, selected []string, errMsg string, searchType string, playlistLink string, colID string, colName string, isLocalColPage bool, collectionKind string, importCollection *importCollectionMeta) {
+	useSelectedSources := len(selected) > 0
+	if len(selected) == 0 && searchType != "local_music" && colID == "" && !isLocalColPage {
+		selected = defaultSourcesForSearchType(searchType)
+		useSelectedSources = true
+	}
 	allSrc := core.GetAllSourceNames()
 	desc := make(map[string]string)
 	for _, s := range allSrc {
@@ -516,6 +544,7 @@ func renderIndex(c *gin.Context, songs []model.Song, playlists []model.Playlist,
 		"SourceDescriptions":      desc,
 		"CookieCaptureHints":      cookieCaptureHints(),
 		"Selected":                selected,
+		"UseSelectedSources":      useSelectedSources,
 		"Error":                   errMsg,
 		"SearchType":              searchType,
 		"ShowDetailBack":          isDetailPagePath(c.Request.URL.Path),
@@ -664,6 +693,21 @@ func StartWithOptions(port string, opts StartOptions) {
 
 	configAPI.HEAD("/cookies", func(c *gin.Context) { c.Status(http.StatusNoContent) })
 	configAPI.GET("/cookies", func(c *gin.Context) { c.JSON(200, core.CM.GetAll()) })
+	configAPI.POST("/source-selection", func(c *gin.Context) {
+		var req struct {
+			Sources []string `json:"sources"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid source selection payload"})
+			return
+		}
+		if err := core.SaveSelectedSources(req.Sources); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save source selection"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+
 	configAPI.POST("/cookies", func(c *gin.Context) {
 		var req map[string]string
 		if err := c.ShouldBindJSON(&req); err == nil {

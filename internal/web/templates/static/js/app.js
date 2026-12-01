@@ -2310,8 +2310,40 @@ function isAppRoute(pathname) {
   return pathname === API_ROOT || pathname.startsWith(`${API_ROOT}/`);
 }
 
+let sourceSelectionSaveTimer = null;
+
+function saveSelectedSourcesDebounced(root = document) {
+  if (sourceSelectionSaveTimer) {
+    window.clearTimeout(sourceSelectionSaveTimer);
+  }
+  sourceSelectionSaveTimer = window.setTimeout(async () => {
+    sourceSelectionSaveTimer = null;
+    const sources = Array.from(
+      root.querySelectorAll(".source-checkbox:checked"),
+      (checkbox) => checkbox.value,
+    );
+    try {
+      const response = await fetch(API_ROOT + "/source-selection", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ sources }),
+      });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+    } catch (error) {
+      console.warn("Failed to save search source selection:", error);
+    }
+  }, 350);
+}
+
 function bindSourceSelectorButtons(root = document) {
   const checkboxes = root.querySelectorAll(".source-checkbox");
+  checkboxes.forEach((checkbox) => {
+    if (checkbox.dataset.sourceMemoryBound === "1") return;
+    checkbox.dataset.sourceMemoryBound = "1";
+    checkbox.addEventListener("change", () => saveSelectedSourcesDebounced(root));
+  });
 
   const btnAll = document.getElementById("btn-all");
   if (btnAll) {
@@ -2319,6 +2351,7 @@ function bindSourceSelectorButtons(root = document) {
       checkboxes.forEach((cb) => {
         if (!cb.disabled) cb.checked = true;
       });
+      saveSelectedSourcesDebounced(root);
     };
   }
 
@@ -2328,6 +2361,7 @@ function bindSourceSelectorButtons(root = document) {
       checkboxes.forEach((cb) => {
         if (!cb.disabled) cb.checked = false;
       });
+      saveSelectedSourcesDebounced(root);
     };
   }
 }

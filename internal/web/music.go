@@ -798,6 +798,9 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 		searchType := c.DefaultQuery("type", "song")
 		exactArtist := strings.TrimSpace(c.Query("exact_artist"))
 		sources := c.QueryArray("sources")
+		if len(sources) > 0 {
+			_ = core.SaveSelectedSources(sources)
+		}
 		var importCollection *importCollectionMeta
 
 		if len(sources) == 0 {

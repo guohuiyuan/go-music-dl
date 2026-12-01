@@ -79,7 +79,7 @@
                         data-category-supported="{{ index $.CategorySupported $source }}"
                         data-toplist-supported="{{ index $.TopListSupported $source }}"
                         data-user-playlist-supported="{{ index $.UserPlaylistSupported $source }}"
-                        {{ if $.Selected }}
+                        {{ if $.UseSelectedSources }}
                             {{ range $.Selected }}{{ if eq . $source }}checked{{ end }}{{ end }}
                         {{ else }}
                             {{ range $.DefaultSources }}{{ if eq . $source }}checked{{ end }}{{ end }}

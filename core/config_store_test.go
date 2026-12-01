@@ -25,6 +25,33 @@ func resetConfigStateForTest() {
 	CM.mu.Unlock()
 }
 
+func TestSelectedSourcesPersistAndNormalize(t *testing.T) {
+	t.Setenv("MUSIC_DL_CONFIG_DB", filepath.Join(t.TempDir(), "settings.db"))
+	resetConfigStateForTest()
+	t.Cleanup(resetConfigStateForTest)
+
+	if sources, exists := GetSelectedSources(); exists || len(sources) != 0 {
+		t.Fatalf("initial selected sources = %v, exists %v; want empty and not saved", sources, exists)
+	}
+
+	want := []string{"netease", "qq", "kugou"}
+	if err := SaveSelectedSources([]string{" netease ", "qq", "netease", "unknown", "", "kugou"}); err != nil {
+		t.Fatalf("SaveSelectedSources: %v", err)
+	}
+	got, exists := GetSelectedSources()
+	if !exists || !reflect.DeepEqual(got, want) {
+		t.Fatalf("GetSelectedSources() = %v, exists %v; want %v, true", got, exists, want)
+	}
+
+	if err := SaveSelectedSources(nil); err != nil {
+		t.Fatalf("SaveSelectedSources(empty): %v", err)
+	}
+	got, exists = GetSelectedSources()
+	if !exists || len(got) != 0 {
+		t.Fatalf("empty selection = %v, exists %v; want empty and saved", got, exists)
+	}
+}
+
 func TestCookieManagerMigratesLegacyJSONAndPersistsToSQLite(t *testing.T) {
 	baseDir := t.TempDir()
 	t.Setenv("MUSIC_DL_CONFIG_DB", filepath.Join(baseDir, "data", "settings.db"))
