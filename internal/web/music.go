@@ -798,12 +798,11 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 		searchType := c.DefaultQuery("type", "song")
 		exactArtist := strings.TrimSpace(c.Query("exact_artist"))
 		sources := c.QueryArray("sources")
-		if len(sources) > 0 {
-			_ = core.SaveSelectedSources(sources)
-		}
+		sourcesExplicit := c.Query("sources_present") == "1" || len(sources) > 0
+		c.Set("SelectedSourcesExplicit", sourcesExplicit)
 		var importCollection *importCollectionMeta
 
-		if len(sources) == 0 {
+		if len(sources) == 0 && !sourcesExplicit {
 			sources = defaultSourcesForSearchType(searchType)
 		}
 
@@ -867,6 +866,8 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 					errorMsg = fmt.Sprintf("解析失败: 暂不支持 %s 平台的此链接类型或解析出错", src)
 				}
 			}
+		} else if len(sources) == 0 && sourcesExplicit {
+			errorMsg = "请至少选择一个搜索源"
 		} else {
 			var wg sync.WaitGroup
 			var mu sync.Mutex

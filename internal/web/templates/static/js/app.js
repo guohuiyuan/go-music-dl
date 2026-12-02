@@ -2310,31 +2310,15 @@ function isAppRoute(pathname) {
   return pathname === API_ROOT || pathname.startsWith(`${API_ROOT}/`);
 }
 
-let sourceSelectionSaveTimer = null;
+let activeSearchType = null;
 
-function saveSelectedSourcesDebounced(root = document) {
-  if (sourceSelectionSaveTimer) {
-    window.clearTimeout(sourceSelectionSaveTimer);
+function saveSelectedSources(type, root = document) {
+  if (!type || !window.SourceSelection) return;
+  try {
+    window.SourceSelection.save(type, root.querySelectorAll(".source-checkbox"), window.localStorage);
+  } catch (error) {
+    showToast("搜索源记忆失败", "浏览器本地存储不可用，刷新页面后选择可能不会保留。", "error");
   }
-  sourceSelectionSaveTimer = window.setTimeout(async () => {
-    sourceSelectionSaveTimer = null;
-    const sources = Array.from(
-      root.querySelectorAll(".source-checkbox:checked"),
-      (checkbox) => checkbox.value,
-    );
-    try {
-      const response = await fetch(API_ROOT + "/source-selection", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ sources }),
-      });
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-    } catch (error) {
-      console.warn("Failed to save search source selection:", error);
-    }
-  }, 350);
 }
 
 function bindSourceSelectorButtons(root = document) {
@@ -2342,7 +2326,7 @@ function bindSourceSelectorButtons(root = document) {
   checkboxes.forEach((checkbox) => {
     if (checkbox.dataset.sourceMemoryBound === "1") return;
     checkbox.dataset.sourceMemoryBound = "1";
-    checkbox.addEventListener("change", () => saveSelectedSourcesDebounced(root));
+    checkbox.addEventListener("change", () => saveSelectedSources(activeSearchType, root));
   });
 
   const btnAll = document.getElementById("btn-all");
@@ -2351,7 +2335,7 @@ function bindSourceSelectorButtons(root = document) {
       checkboxes.forEach((cb) => {
         if (!cb.disabled) cb.checked = true;
       });
-      saveSelectedSourcesDebounced(root);
+      saveSelectedSources(activeSearchType, root);
     };
   }
 
@@ -2361,7 +2345,7 @@ function bindSourceSelectorButtons(root = document) {
       checkboxes.forEach((cb) => {
         if (!cb.disabled) cb.checked = false;
       });
-      saveSelectedSourcesDebounced(root);
+      saveSelectedSources(activeSearchType, root);
     };
   }
 }
@@ -4081,36 +4065,24 @@ document.addEventListener("DOMContentLoaded", function () {
 
 function toggleSearchType(type) {
   const checkboxes = document.querySelectorAll(".source-checkbox");
+  if (activeSearchType && activeSearchType !== type) saveSelectedSources(activeSearchType);
+
   const searchInput = document.getElementById("search-keyword");
   const placeholders = {
     song: "搜索歌曲、歌手，或直接粘贴分享链接",
     playlist: "搜索歌单、创建者，或直接粘贴歌单链接",
     album: "搜索专辑、歌手，或直接粘贴专辑链接",
   };
+  if (searchInput && placeholders[type]) searchInput.placeholder = placeholders[type];
 
-  if (searchInput && placeholders[type]) {
-    searchInput.placeholder = placeholders[type];
+  if (window.SourceSelection) {
+    try {
+      window.SourceSelection.restore(type, checkboxes, window.localStorage, activeSearchType === null);
+    } catch (error) {
+      console.warn("Failed to restore search source selection:", error);
+    }
   }
-
-  checkboxes.forEach((cb) => {
-    let isSupported = true;
-    if (type === "playlist") {
-      isSupported = cb.dataset.playlistSupported === "true";
-    } else if (type === "album") {
-      isSupported = cb.dataset.albumSupported === "true";
-    }
-
-    if (type === "playlist" || type === "album") {
-      if (!isSupported) {
-        cb.disabled = true;
-        cb.checked = false;
-      } else {
-        cb.disabled = false;
-      }
-    } else {
-      cb.disabled = false;
-    }
-  });
+  activeSearchType = type;
 }
 
 function goToRecommend() {

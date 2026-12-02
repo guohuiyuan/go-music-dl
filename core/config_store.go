@@ -36,7 +36,6 @@ const (
 	DefaultGithubProxyURL           = "https://edgeone.gh-proxy.com"
 	webSettingsKey                  = "web_settings"
 	webAuthSettingsKey              = "web_auth_settings"
-	selectedSourcesKey              = "selected_sources"
 )
 
 var ErrInvalidWebSettings = errors.New("invalid web settings")
@@ -667,65 +666,6 @@ func SaveWebSettings(settings WebSettings) error {
 		Key:   webSettingsKey,
 		Value: string(data),
 	}).Error
-}
-
-// GetSelectedSources returns the saved search-source selection. The bool is false
-// when no selection has been saved yet, allowing callers to retain legacy defaults.
-func GetSelectedSources() ([]string, bool) {
-	if err := ensureConfigDB(); err != nil {
-		return nil, false
-	}
-
-	var row configKV
-	if err := configDB.Where("key = ?", selectedSourcesKey).Limit(1).Find(&row).Error; err != nil || row.Key == "" {
-		return nil, false
-	}
-
-	var sources []string
-	if err := json.Unmarshal([]byte(row.Value), &sources); err != nil {
-		return nil, false
-	}
-	return normalizeSelectedSources(sources), true
-}
-
-// SaveSelectedSources stores the user's search-source selection independently of
-// WebSettings so settings forms that submit only a subset cannot erase it.
-func SaveSelectedSources(sources []string) error {
-	if err := ensureConfigDB(); err != nil {
-		return err
-	}
-	data, err := json.Marshal(normalizeSelectedSources(sources))
-	if err != nil {
-		return err
-	}
-	return configDB.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "key"}},
-		DoUpdates: clause.AssignmentColumns([]string{"value", "updated_at"}),
-	}).Create(&configKV{Key: selectedSourcesKey, Value: string(data)}).Error
-}
-
-func normalizeSelectedSources(sources []string) []string {
-	allowed := make(map[string]struct{})
-	for _, source := range GetAllSourceNames() {
-		allowed[source] = struct{}{}
-	}
-	seen := make(map[string]struct{}, len(sources))
-	result := make([]string, 0, len(sources))
-	for _, source := range sources {
-		source = strings.TrimSpace(source)
-		if source == "" {
-			continue
-		}
-		if _, ok := allowed[source]; !ok {
-			continue
-		}
-		if _, ok := seen[source]; ok {
-			continue
-		}
-		seen[source] = struct{}{}
-		result = append(result, source)
-	}
-	return result
 }
 
 func GetWebAuthSettings() (WebAuthSettings, error) {
