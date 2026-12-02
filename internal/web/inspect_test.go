@@ -68,12 +68,13 @@ func TestInspectResolutionFailureDefaultsUnknownErrorsToRetryable(t *testing.T) 
 	}
 }
 
-func TestInspectSuccessPayloadMarksSpotifyAsPreviewOnly(t *testing.T) {
+func TestInspectSuccessPayloadMarksPreviewSources(t *testing.T) {
 	preview := inspectSuccessPayload(
 		"spotify",
 		"https://cdn.example/preview.mp3",
 		"0.3 MB",
 		"13 kbps",
+		false,
 	)
 	if got := preview["preview_only"]; got != true {
 		t.Fatalf("spotify preview_only = %#v, want true", got)
@@ -90,9 +91,35 @@ func TestInspectSuccessPayloadMarksSpotifyAsPreviewOnly(t *testing.T) {
 		"https://cdn.example/full.mp3",
 		"8.0 MB",
 		"320 kbps",
+		false,
 	)
 	if got := full["preview_only"]; got != false {
 		t.Fatalf("netease preview_only = %#v, want false", got)
+	}
+
+	sodaPreview := inspectSuccessPayload(
+		"soda",
+		"https://cdn.example/soda-preview.m4a",
+		"0.5 MB",
+		"19 kbps",
+		true,
+	)
+	if got := sodaPreview["preview_only"]; got != true {
+		t.Fatalf("soda preview_only = %#v, want true", got)
+	}
+	if got := sodaPreview["bitrate"]; got != "-" {
+		t.Fatalf("soda preview bitrate = %#v, want -", got)
+	}
+
+	sodaFull := inspectSuccessPayload(
+		"soda",
+		"https://cdn.example/soda-full.flac",
+		"19.7 MB",
+		"872 kbps",
+		false,
+	)
+	if got := sodaFull["preview_only"]; got != false {
+		t.Fatalf("soda full preview_only = %#v, want false", got)
 	}
 }
 

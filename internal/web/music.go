@@ -559,8 +559,8 @@ func inspectFailurePayload(retryable bool, reason string, retryAfter time.Durati
 	return payload
 }
 
-func inspectSuccessPayload(source, urlStr, size, bitrate string) gin.H {
-	previewOnly := strings.EqualFold(strings.TrimSpace(source), "spotify")
+func inspectSuccessPayload(source, urlStr, size, bitrate string, previewOnly bool) gin.H {
+	previewOnly = previewOnly || strings.EqualFold(strings.TrimSpace(source), "spotify")
 	if previewOnly {
 		bitrate = "-"
 	}
@@ -1069,6 +1069,7 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 
 		var urlStr string
 		var err error
+		previewOnly := false
 
 		if src == "soda" {
 			tempSong := &model.Song{ID: id, Source: src, Extra: extra}
@@ -1078,6 +1079,7 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 				return
 			}
 			urlStr = info.URL
+			previewOnly = info.Preview
 		} else {
 			fn := core.GetDownloadFunc(src)
 			if fn == nil {
@@ -1140,7 +1142,7 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 			}
 		}
 
-		c.JSON(200, inspectSuccessPayload(src, urlStr, core.FormatSize(size), bitrate))
+		c.JSON(200, inspectSuccessPayload(src, urlStr, core.FormatSize(size), bitrate, previewOnly))
 	})
 
 	api.GET("/switch_source", func(c *gin.Context) {
