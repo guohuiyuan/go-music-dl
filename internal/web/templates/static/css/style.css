@@ -496,7 +496,10 @@ body.tv-ui .vg-overlay :focus-visible {
 }
 .list-header {
     display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; padding: 10px 12px;
-    background: rgba(255, 255, 255, 0.85); border: 1px solid #edf2f7; border-radius: 12px; box-shadow: var(--shadow); flex-wrap: wrap; 
+    background: rgba(255, 255, 255, 0.85); border: 1px solid #edf2f7; border-radius: 12px; box-shadow: var(--shadow); flex-wrap: wrap;
+    /* backdrop-filter below creates a stacking context; keep the header (and its
+       list-tools popover) above the later local-music hint. */
+    position: relative; z-index: 30;
 }
 .list-header .result-count { color: var(--text-main); font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
 .list-header .result-count .count { color: var(--primary-color); }
