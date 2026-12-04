@@ -2,7 +2,6 @@
 <div class="search-box">
     <h1 class="brand-title"><a href="https://github.com/guohuiyuan/go-music-dl" target="_blank" rel="noopener" class="brand-title-link" title="访问 go-music-dl GitHub 仓库"><span class="brand-note" aria-hidden="true">🎵</span><span class="brand-text">music-dl</span></a></h1>
     <form action="{{.Root}}/search" method="get" id="search-form">
-        <input type="hidden" name="sources_present" value="1">
         <input type="hidden" name="page" value="1">
         <input type="hidden" name="page_size" id="page-size-hidden" value="{{.PageSize}}">
         <div class="search-type-switch">
@@ -59,7 +58,8 @@
         {{ end }}
 
         {{ if and (ne .SearchType "local_music") (eq .ColID "") (not .IsLocalColPage) }}
-        <div class="source-selector" id="source-selector">
+        <input type="hidden" name="sources_present" value="1">
+        <div class="source-selector" id="source-selector" data-selected-sources-explicit="{{ if .SelectedSourcesExplicit }}true{{ else }}false{{ end }}">
             <div class="source-header">
                 <button type="button" class="source-collapse-btn" onclick="toggleSourceSelector()" aria-expanded="true" aria-controls="source-grid">
                     <span class="source-title">搜索源设置</span>

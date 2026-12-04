@@ -55,3 +55,15 @@ test("uses browser storage without requiring authentication", () => {
   selection.save("song", boxes, store);
   assert.equal(store.getItem(selection.key("song")), '["netease"]');
 });
+
+test("explicit URL selection wins over stored selection", () => {
+  const boxes = [checkbox("netease"), checkbox("qq")];
+  const store = storage();
+  boxes[0].checked = true;
+  selection.save("song", boxes, store);
+  boxes[0].checked = false;
+  boxes[1].checked = true;
+  selection.restore("song", boxes, store, true, true);
+  assert.deepEqual(boxes.filter((b) => b.checked).map((b) => b.value), ["qq"]);
+  assert.equal(store.getItem(selection.key("song")), '["netease"]');
+});

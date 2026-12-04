@@ -4065,6 +4065,13 @@ document.addEventListener("DOMContentLoaded", function () {
 
 function toggleSearchType(type) {
   const checkboxes = document.querySelectorAll(".source-checkbox");
+  const initialSelection = activeSearchType === null;
+  const sourceSelector = document.getElementById("source-selector");
+  const explicitSelection =
+    sourceSelector?.dataset.selectedSourcesExplicit === "true";
+  const currentSelection = Array.from(checkboxes)
+    .filter((checkbox) => checkbox.checked)
+    .map((checkbox) => checkbox.value);
   if (activeSearchType && activeSearchType !== type) saveSelectedSources(activeSearchType);
 
   const searchInput = document.getElementById("search-keyword");
@@ -4075,14 +4082,60 @@ function toggleSearchType(type) {
   };
   if (searchInput && placeholders[type]) searchInput.placeholder = placeholders[type];
 
+  let restoredSelection = currentSelection;
   if (window.SourceSelection) {
     try {
-      window.SourceSelection.restore(type, checkboxes, window.localStorage, activeSearchType === null);
+      restoredSelection = window.SourceSelection.restore(
+        type,
+        checkboxes,
+        window.localStorage,
+        initialSelection,
+        initialSelection && explicitSelection,
+      );
     } catch (error) {
       console.warn("Failed to restore search source selection:", error);
     }
   }
   activeSearchType = type;
+
+  // A bare /search URL has no sources for the server to use. If localStorage
+  // has a different selection, reload once with explicit sources so the result
+  // list and the restored checkboxes describe the same search.
+  if (
+    initialSelection &&
+    !explicitSelection &&
+    searchInput &&
+    String(urlPathWithoutTrailingSlash(window.location.pathname)) ===
+      `${urlPathWithoutTrailingSlash(API_ROOT)}/search` &&
+    new URL(window.location.href).searchParams.get("q")
+  ) {
+    let stored = null;
+    try {
+      stored = window.localStorage.getItem(window.SourceSelection.key(type));
+    } catch (_) {}
+    if (stored !== null && !sameSourceSelection(currentSelection, restoredSelection)) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("sources");
+      url.searchParams.set("sources_present", "1");
+      for (const source of restoredSelection) {
+        url.searchParams.append("sources", source);
+      }
+      window.location.replace(url.toString());
+    }
+  }
+}
+
+function sameSourceSelection(left, right) {
+  if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
+    return false;
+  }
+  const leftSorted = [...left].sort();
+  const rightSorted = [...right].sort();
+  return leftSorted.every((value, index) => value === rightSorted[index]);
+}
+
+function urlPathWithoutTrailingSlash(value) {
+  return String(value || "").replace(/\/+$/, "");
 }
 
 function goToRecommend() {

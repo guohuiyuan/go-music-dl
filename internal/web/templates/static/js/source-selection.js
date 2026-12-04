@@ -19,11 +19,13 @@
     storage.setItem(key(type), JSON.stringify(selected));
     return selected;
   }
-  function restore(type, checkboxes, storage, useCurrentAsFallback = false) {
+  function restore(type, checkboxes, storage, useCurrentAsFallback = false, forceCurrent = false) {
     const list = Array.from(checkboxes);
     const stored = storage.getItem(key(type));
     let selected;
-    if (stored !== null) {
+    if (forceCurrent) {
+      selected = list.filter((cb) => cb.checked).map((cb) => cb.value);
+    } else if (stored !== null) {
       try {
         const parsed = JSON.parse(stored);
         if (!Array.isArray(parsed) || parsed.some((item) => typeof item !== "string")) throw new Error("invalid selection");

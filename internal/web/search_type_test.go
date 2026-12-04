@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -179,7 +180,47 @@ func TestSearchWithExplicitEmptySourcesDoesNotRestoreDefaults(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "请至少选择一个搜索源") {
 		t.Fatal("explicitly empty search sources should show an actionable message")
 	}
-	if strings.Contains(rec.Body.String(), `value="netease" class="source-checkbox" checked`) {
-		t.Fatal("explicitly empty selection must not restore default checked sources")
+	sourceInputs := regexp.MustCompile(`<input[^>]*name="sources"[^>]*>`)
+	for _, input := range sourceInputs.FindAllString(rec.Body.String(), -1) {
+		if strings.Contains(input, "checked") {
+			t.Fatalf("explicitly empty selection must not restore checked source: %s", input)
+		}
+	}
+}
+
+func TestSearchBoxOnlyMarksSourcesPresentWhenSelectorIsRendered(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.SetHTMLTemplate(newTestTemplate(t))
+
+	router.GET("/local-music-test", func(c *gin.Context) {
+		renderIndex(c, nil, nil, "", nil, "", "local_music", "", "", "", false, "", nil)
+	})
+	router.GET("/search-test", func(c *gin.Context) {
+		renderIndex(c, nil, nil, "", nil, "", "song", "", "", "", false, "", nil)
+	})
+	router.GET("/source-test", func(c *gin.Context) {
+		renderIndex(c, nil, nil, "", []string{"qq"}, "", "playlist", "", "", "", false, "", nil)
+	})
+
+	local := httptest.NewRecorder()
+	router.ServeHTTP(local, httptest.NewRequest(http.MethodGet, "/local-music-test", nil))
+	if strings.Contains(local.Body.String(), `name="sources_present"`) {
+		t.Fatal("pages without a source selector must not submit an explicit empty source selection")
+	}
+
+	search := httptest.NewRecorder()
+	router.ServeHTTP(search, httptest.NewRequest(http.MethodGet, "/search-test", nil))
+	if !strings.Contains(search.Body.String(), `name="sources_present"`) {
+		t.Fatal("search pages with a source selector should mark the selection as present")
+	}
+	if !strings.Contains(search.Body.String(), `data-selected-sources-explicit="false"`) {
+		t.Fatal("a generic search page should let the browser restore a remembered selection")
+	}
+
+	sourcePage := httptest.NewRecorder()
+	router.ServeHTTP(sourcePage, httptest.NewRequest(http.MethodGet, "/source-test", nil))
+	if !strings.Contains(sourcePage.Body.String(), `data-selected-sources-explicit="true"`) {
+		t.Fatal("a source-specific page should keep its server-selected source")
 	}
 }

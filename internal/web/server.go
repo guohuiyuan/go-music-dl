@@ -398,9 +398,22 @@ func songHasTrueExtra(song model.Song, key string) bool {
 	return err == nil && enabled
 }
 
+func isSearchPageRequest(c *gin.Context) bool {
+	if c == nil || c.Request == nil || c.Request.URL == nil {
+		return false
+	}
+	path := strings.TrimRight(c.Request.URL.Path, "/")
+	prefix := strings.TrimRight(RoutePrefix, "/")
+	return path == prefix+"/search"
+}
+
 func renderIndex(c *gin.Context, songs []model.Song, playlists []model.Playlist, q string, selected []string, errMsg string, searchType string, playlistLink string, colID string, colName string, isLocalColPage bool, collectionKind string, importCollection *importCollectionMeta) {
 	explicitSourceSelection, _ := c.Get("SelectedSourcesExplicit")
-	useSelectedSources := len(selected) > 0 || explicitSourceSelection == true
+	selectedSourcesExplicit := explicitSourceSelection == true
+	if !selectedSourcesExplicit && len(selected) > 0 && !isSearchPageRequest(c) {
+		selectedSourcesExplicit = true
+	}
+	useSelectedSources := len(selected) > 0 || selectedSourcesExplicit
 	if len(selected) == 0 && !useSelectedSources && searchType != "local_music" && colID == "" && !isLocalColPage {
 		selected = defaultSourcesForSearchType(searchType)
 		useSelectedSources = true
@@ -525,6 +538,7 @@ func renderIndex(c *gin.Context, songs []model.Song, playlists []model.Playlist,
 		"SourceDescriptions":      desc,
 		"CookieCaptureHints":      cookieCaptureHints(),
 		"Selected":                selected,
+		"SelectedSourcesExplicit": selectedSourcesExplicit,
 		"UseSelectedSources":      useSelectedSources,
 		"Error":                   errMsg,
 		"SearchType":              searchType,
