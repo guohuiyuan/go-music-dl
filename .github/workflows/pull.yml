@@ -23,6 +23,14 @@ jobs:
         with:
           go-version: '1.25'
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+
+      - name: Test search source selection
+        run: node --test internal/web/source_selection.test.cjs
+
       - name: Tidy Modules
         run: |
           go mod tidy

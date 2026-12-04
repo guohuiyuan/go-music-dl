@@ -399,6 +399,12 @@ func songHasTrueExtra(song model.Song, key string) bool {
 }
 
 func renderIndex(c *gin.Context, songs []model.Song, playlists []model.Playlist, q string, selected []string, errMsg string, searchType string, playlistLink string, colID string, colName string, isLocalColPage bool, collectionKind string, importCollection *importCollectionMeta) {
+	explicitSourceSelection, _ := c.Get("SelectedSourcesExplicit")
+	useSelectedSources := len(selected) > 0 || explicitSourceSelection == true
+	if len(selected) == 0 && !useSelectedSources && searchType != "local_music" && colID == "" && !isLocalColPage {
+		selected = defaultSourcesForSearchType(searchType)
+		useSelectedSources = true
+	}
 	allSrc := core.GetAllSourceNames()
 	desc := make(map[string]string)
 	for _, s := range allSrc {
@@ -513,9 +519,13 @@ func renderIndex(c *gin.Context, songs []model.Song, playlists []model.Playlist,
 		"Keyword":                 q,
 		"AllSources":              allSrc,
 		"DefaultSources":          defaultSourcesForSearchType(searchType),
+		"SongDefaultSources":      core.GetDefaultSourceNames(),
+		"PlaylistDefaultSources":  core.GetPlaylistSourceNames(),
+		"AlbumDefaultSources":     core.GetAlbumSourceNames(),
 		"SourceDescriptions":      desc,
 		"CookieCaptureHints":      cookieCaptureHints(),
 		"Selected":                selected,
+		"UseSelectedSources":      useSelectedSources,
 		"Error":                   errMsg,
 		"SearchType":              searchType,
 		"ShowDetailBack":          isDetailPagePath(c.Request.URL.Path),
@@ -648,6 +658,7 @@ func StartWithOptions(port string, opts StartOptions) {
 	api.GET("/videogen.css", func(c *gin.Context) { c.FileFromFS("templates/static/css/videogen.css", http.FS(templateFS)) })
 	api.GET("/videogen.js", func(c *gin.Context) { c.FileFromFS("templates/static/js/videogen.js", http.FS(templateFS)) })
 	api.GET("/app.js", func(c *gin.Context) { c.FileFromFS("templates/static/js/app.js", http.FS(templateFS)) })
+	api.GET("/source-selection.js", func(c *gin.Context) { c.FileFromFS("templates/static/js/source-selection.js", http.FS(templateFS)) })
 	vendorAssets, err := embeddedVendorFS()
 	if err != nil {
 		panic(fmt.Sprintf("load embedded vendor assets: %v", err))

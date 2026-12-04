@@ -1,6 +1,7 @@
 package web
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
@@ -159,5 +160,26 @@ func TestApplyImportCollectionFallbackUsesParsedPlaylistMetadata(t *testing.T) {
 	}
 	if meta.Link != "https://example.com/playlist/1" {
 		t.Fatalf("meta.Link = %q, want https://example.com/playlist/1", meta.Link)
+	}
+}
+func TestSearchWithExplicitEmptySourcesDoesNotRestoreDefaults(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.SetHTMLTemplate(newTestTemplate(t))
+	group := router.Group(RoutePrefix)
+	RegisterMusicRoutes(group, group)
+
+	req := httptest.NewRequest("GET", RoutePrefix+"/search?q=empty-selection&sources_present=1", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body=%s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "请至少选择一个搜索源") {
+		t.Fatal("explicitly empty search sources should show an actionable message")
+	}
+	if strings.Contains(rec.Body.String(), `value="netease" class="source-checkbox" checked`) {
+		t.Fatal("explicitly empty selection must not restore default checked sources")
 	}
 }
