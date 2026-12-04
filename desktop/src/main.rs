@@ -103,7 +103,7 @@ fn main() -> wry::Result<()> {
     let taskbar_log_path = app_data_dir.join("logs").join("desktop-shell.log");
     let log_file = open_log_file(&log_path).ok();
 
-    let temp_binary_path = extract_backend_binary();
+    let backend_binary_path = extract_backend_binary(&app_data_dir);
     let server_url = format!(
         "http://{}:{}{}",
         server_config::HOST,
@@ -112,7 +112,7 @@ fn main() -> wry::Result<()> {
     );
     let server_prefix = server_url.clone();
 
-    let mut child = start_backend(&temp_binary_path, &app_data_dir, log_file.as_ref());
+    let mut child = start_backend(&backend_binary_path, &app_data_dir, log_file.as_ref());
     let startup_content = match child.as_mut() {
         Some(process) => match wait_for_server(process) {
             Ok(()) => StartupContent::ServerUrl(server_url.clone()),
@@ -293,7 +293,7 @@ fn main() -> wry::Result<()> {
                     tray_windows::shutdown();
                     taskbar_windows::shutdown();
                     window.set_visible(false);
-                    cleanup_runtime(&mut child, &temp_binary_path);
+                    cleanup_runtime(&mut child);
                     *control_flow = ControlFlow::Exit;
                 }
             },
@@ -323,7 +323,7 @@ fn main() -> wry::Result<()> {
                 }
 
                 window.set_visible(false);
-                cleanup_runtime(&mut child, &temp_binary_path);
+                cleanup_runtime(&mut child);
                 *control_flow = ControlFlow::Exit;
             }
             tao::event::Event::LoopDestroyed => {
@@ -333,50 +333,83 @@ fn main() -> wry::Result<()> {
                     taskbar_windows::shutdown();
                 }
 
-                cleanup_runtime(&mut child, &temp_binary_path);
+                cleanup_runtime(&mut child);
             }
             _ => {}
         }
     });
 }
 
-fn cleanup_runtime(child: &mut Option<BackendProcess>, temp_binary_path: &Path) {
+fn cleanup_runtime(child: &mut Option<BackendProcess>) {
     if let Some(child) = child.as_mut() {
         child.stop();
     }
-
-    for _ in 0..5 {
-        if fs::remove_file(temp_binary_path).is_ok() || !temp_binary_path.exists() {
-            break;
-        }
-        thread::sleep(Duration::from_millis(50));
-    }
 }
 
-fn extract_backend_binary() -> PathBuf {
-    let temp_dir = env::temp_dir();
-    let unique_name = format!("{}_{}", std::process::id(), server_config::BINARY_NAME);
-    let temp_binary_path = temp_dir.join(unique_name);
+fn backend_binary_path(app_data_dir: &Path) -> PathBuf {
+    app_data_dir
+        .join("runtime")
+        .join(server_config::BINARY_NAME)
+}
 
-    if temp_binary_path.exists() {
-        let _ = fs::remove_file(&temp_binary_path);
+fn extract_backend_binary(app_data_dir: &Path) -> PathBuf {
+    let binary_path = backend_binary_path(app_data_dir);
+    let runtime_dir = binary_path
+        .parent()
+        .expect("backend binary path should have a parent");
+    fs::create_dir_all(runtime_dir).expect("Failed to create backend runtime directory");
+
+    // Keep the executable at a stable path and filename. Windows Firewall
+    // remembers rules by executable path; a PID-suffixed temp file makes the
+    // firewall prompt again on every launch.
+    let needs_write = match fs::read(&binary_path) {
+        Ok(existing) => existing != MUSIC_DL_BINARY,
+        Err(_) => true,
+    };
+    if needs_write {
+        let new_binary_path = runtime_dir.join(format!("{}.new", server_config::BINARY_NAME));
+        fs::write(&new_binary_path, MUSIC_DL_BINARY)
+            .expect("Failed to write embedded backend binary");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+
+            let mut perms = fs::metadata(&new_binary_path)
+                .expect("Failed to read backend metadata")
+                .permissions();
+            perms.set_mode(0o755);
+            fs::set_permissions(&new_binary_path, perms)
+                .expect("Failed to make embedded backend executable");
+        }
+
+        match fs::rename(&new_binary_path, &binary_path) {
+            Ok(()) => {}
+            Err(err) => {
+                let _ = fs::remove_file(&new_binary_path);
+                // A backend from a previous instance may still be running from
+                // the stable path. Keep using that copy instead of forcing a
+                // new temp filename (which would trigger the firewall again).
+                if !binary_path.exists() {
+                    panic!("Failed to install embedded backend binary: {err}");
+                }
+            }
+        }
     }
-
-    fs::write(&temp_binary_path, MUSIC_DL_BINARY).expect("Failed to write embedded backend binary");
 
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
 
-        let mut perms = fs::metadata(&temp_binary_path)
+        let mut perms = fs::metadata(&binary_path)
             .expect("Failed to read backend metadata")
             .permissions();
         perms.set_mode(0o755);
-        fs::set_permissions(&temp_binary_path, perms)
+        fs::set_permissions(&binary_path, perms)
             .expect("Failed to make embedded backend executable");
     }
 
-    temp_binary_path
+    binary_path
 }
 
 fn start_backend(
@@ -771,4 +804,26 @@ fn prepare_app_data_dir() -> io::Result<PathBuf> {
 #[cfg(any(target_os = "macos", all(unix, not(target_os = "macos"))))]
 fn home_dir() -> Option<PathBuf> {
     env::var_os("HOME").map(PathBuf::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backend_binary_path_stays_stable_across_launches() {
+        let root = env::temp_dir().join("music-dl-desktop-backend-path-test");
+        let first = backend_binary_path(&root);
+        let second = backend_binary_path(&root);
+
+        assert_eq!(first, second);
+        assert_eq!(
+            first.file_name().unwrap(),
+            std::ffi::OsStr::new(server_config::BINARY_NAME)
+        );
+        assert_eq!(
+            first.parent().unwrap().file_name().unwrap(),
+            std::ffi::OsStr::new("runtime")
+        );
+    }
 }

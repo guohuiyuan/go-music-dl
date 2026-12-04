@@ -20,7 +20,7 @@ The macOS build installs a native application menu with a working Command-Q shor
 - 🔒 **安全端口** - 使用 37777 端口，避免常见端口冲突
 - 👻 **静默运行** - 后台启动，不打开额外浏览器窗口
 - 🛑 **智能清理** - 关闭窗口时自动终止所有相关进程
-- 🗂️ **缓存管理** - WebView 数据存储在系统临时目录，不污染程序目录
+- 🗂️ **缓存管理** - WebView 数据保存在应用数据目录
 
 ## 🏗️ 技术实现
 
@@ -48,7 +48,7 @@ The macOS build installs a native application menu with a working Command-Q shor
 
 1. **嵌入式二进制** - Go 后端编译为二进制文件，嵌入到 Rust 可执行文件中
 2. **进程隔离** - 前后端分离，桌面应用只负责窗口和进程管理
-3. **智能清理** - 程序退出时自动清理临时文件和后台进程
+3. **智能清理** - 程序退出时自动终止后台进程，后端运行时文件保持固定路径复用
 4. **跨平台兼容** - 支持 Windows/macOS/Linux 构建
 
 ## 🚀 快速开始
@@ -149,8 +149,8 @@ desktop/
 
 ### 数据存储
 
-- **临时文件**: 存储在系统临时目录 (`%TEMP%` 或 `/tmp`)
-- **WebView 缓存**: 存储在 `go-music-dl-webview-data` 文件夹
+- **后端运行时**: 保存在应用数据目录的 `runtime/` 下，使用固定文件名，避免每次启动触发 Windows 防火墙提示
+- **WebView 缓存**: 存储在应用数据目录的 `webview/` 文件夹
 - **下载文件**: 保存在用户选择的位置
 
 ## 🐛 故障排除
