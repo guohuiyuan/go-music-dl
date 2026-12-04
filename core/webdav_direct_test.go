@@ -127,7 +127,7 @@ func TestDownloadSongToWebDAVOnlySkipsWhenCloudFileExists(t *testing.T) {
 		rec.existing["/dav/music/"+base+ext] = true
 	}
 
-	result, err := DownloadSongToWebDAVOnly(song, false, false, "", nil)
+	result, err := DownloadSongToWebDAVOnly(song, false, false, "")
 	if err != nil {
 		t.Fatalf("DownloadSongToWebDAVOnly: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestDownloadSongToWebDAVOnlySkipsWithExtTemplate(t *testing.T) {
 	rec := setupWebDAVDirectTest(t, nil)
 	rec.existing["/dav/music/"+existing] = true
 
-	result, err := DownloadSongToWebDAVOnly(song, false, false, tmpl, nil)
+	result, err := DownloadSongToWebDAVOnly(song, false, false, tmpl)
 	if err != nil {
 		t.Fatalf("DownloadSongToWebDAVOnly: %v", err)
 	}
@@ -170,7 +170,7 @@ func TestDownloadSongToWebDAVOnlyUsesPropfindListing(t *testing.T) {
 	rec := setupWebDAVDirectTest(t, nil)
 	rec.existing["/dav/music/"+existing] = true
 
-	result, err := DownloadSongToWebDAVOnly(song, false, false, "", nil)
+	result, err := DownloadSongToWebDAVOnly(song, false, false, "")
 	if err != nil {
 		t.Fatalf("DownloadSongToWebDAVOnly: %v", err)
 	}

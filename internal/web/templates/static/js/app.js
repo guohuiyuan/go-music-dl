@@ -821,7 +821,7 @@ function bindWebDAVSettingEvents() {
     if (fields) fields.style.display = toggle.checked ? "block" : "none";
     syncDownloadTargetHint();
   });
-  const localToggle = document.getElementById("setting-download-to-local");
+  const localToggle = document.getElementById("setting-webdav-direct-only");
   if (localToggle && localToggle.dataset.bound !== "1") {
     localToggle.dataset.bound = "1";
     localToggle.addEventListener("change", syncDownloadTargetHint);
@@ -834,7 +834,7 @@ function bindWebDAVSettingEvents() {
 }
 
 function syncDownloadTargetHint() {
-  const directToggle = document.getElementById("setting-download-to-local");
+  const directToggle = document.getElementById("setting-webdav-direct-only");
   const hint = document.getElementById("download-target-hint");
   if (!hint) return;
   // 「仅直传 WebDAV」开关（webdavDirectOnly）：开启后音频不落本地磁盘。
@@ -1468,7 +1468,7 @@ function applyWebSettings(settings) {
     embedToggle.checked = webSettings.embedDownload;
   }
   const webdavDirectOnlyToggle = document.getElementById(
-    "setting-download-to-local",
+    "setting-webdav-direct-only",
   );
   if (webdavDirectOnlyToggle) {
     webdavDirectOnlyToggle.checked = webSettings.webdavDirectOnly;
@@ -6445,7 +6445,7 @@ async function loadDownloadRecordsPage(page = 1) {
       const errHint = r.Error ? ` title="${escapeHtml(r.Error)}"` : "";
       const time = r.CreatedAt ? new Date(r.CreatedAt).toLocaleString() : "";
       // 直传 WebDAV 的记录没有本地文件路径，不显示「打开文件目录」
-      const reveal = ["success","skipped"].includes(r.Status) && String(r.RelPath || "").trim() !== ""
+      const reveal = ["success","skipped"].includes(r.Status) && r.LocalRevealable !== false && (String(r.RelPath || "").trim() !== "" || r.LocalRevealable === true)
         ? `<button type="button" class="download-record-reveal" data-reveal-download-record="${r.ID}" onclick="revealDownloadFile('record',${r.ID})" title="打开文件目录" aria-label="打开文件目录：${escapeHtml(r.Name || "")}"><i class="fa-solid fa-folder-open" aria-hidden="true"></i><span class="download-action-label">打开文件目录</span></button>`
         : '<span class="download-record-unavailable" title="没有可定位的下载文件">-</span>';
       html += `<tr${errHint}>
@@ -6977,7 +6977,7 @@ async function saveCookies() {
       downloadLyricsToLocal: !!document.getElementById(
         "setting-download-lyrics-to-local",
       )?.checked,
-      webdavDirectOnly: !!document.getElementById("setting-download-to-local")
+      webdavDirectOnly: !!document.getElementById("setting-webdav-direct-only")
         ?.checked,
       downloadDir: document.getElementById("setting-download-dir")?.value || "",
       downloadFilenameTemplate:

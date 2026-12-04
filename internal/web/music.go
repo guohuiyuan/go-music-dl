@@ -1596,8 +1596,25 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 		if records == nil {
 			records = []core.DownloadRecord{}
 		}
+		// 旧版本记录 RelPath 为空，靠去重表兑底反查路径（ResolveDownloadRecordRelPath）。
+		// 后端明确告知每条记录能否本地定位，前端不再自行用 RelPath 判空
+		// （否则旧记录的「打开文件目录」按钮会被误隐藏）。
+		type recordView struct {
+			core.DownloadRecord
+			LocalRevealable bool `json:"localRevealable"`
+		}
+		views := make([]recordView, 0, len(records))
+		for _, r := range records {
+			revealable := false
+			if strings.TrimSpace(r.RelPath) != "" {
+				revealable = true
+			} else if _, err := core.ResolveDownloadRecordRelPath(r); err == nil {
+				revealable = true
+			}
+			views = append(views, recordView{DownloadRecord: r, LocalRevealable: revealable})
+		}
 		c.JSON(200, gin.H{
-			"records":     records,
+			"records":     views,
 			"page":        page,
 			"page_size":   pageSize,
 			"total":       total,

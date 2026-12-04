@@ -92,11 +92,11 @@ func registerDownloadContainerRoute(api *gin.RouterGroup, queue *core.DownloadQu
 			c.JSON(400, gin.H{"error": "曲目超过 20000 首，请拆分歌单后下载；本次未加入队列"})
 			return
 		}
-		// 直传模式下队列里没有本地路径可显示，用云端位置作为任务的展示目录（与批量下载入口一致）
+		// input.Directory 始终保存真实本地目录：直传模式不把 "WebDAV:..." 伪路径
+		// 写进任务字段，避免失败/取消后关闭直传再重试时把伪路径当本地目录
+		//（Windows 含 ":" 直接 MkdirAll 失败，POSIX 会创建字面 "WebDAV:.../" 目录）。
+		// 等待/下载中的展示目录由前端按 webSettings.webdavDirectOnly 处理。
 		taskDirectory := core.DownloadDirOrDefault(settings.DownloadDir)
-		if core.WebDAVConfigured(settings) && settings.WebDAVDirectOnly {
-			taskDirectory = "WebDAV:" + strings.Trim(strings.TrimSpace(settings.WebDAVDir), "/")
-		}
 		inputs := make([]core.DownloadTaskInput, 0, len(songs))
 		local := 0
 		skippedInvalid := 0

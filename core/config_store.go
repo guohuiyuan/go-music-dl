@@ -221,10 +221,8 @@ func migrateLegacyCookies() error {
 
 func defaultWebSettings() WebSettings {
 	return normalizeWebSettings(WebSettings{
-		EmbedDownload: true,
-		// 与前端默认值保持一致：老版本设置 JSON 中没有 downloadToLocal 键，
-		// 反序列化后回落到这里的默认值，老用户不会静默变成「仅传 WebDAV」。
-		DownloadToLocal:          true,
+		EmbedDownload:            true,
+		DownloadToLocal:          false,
 		WebDAVDirectOnly:         false,
 		DownloadLyricsToLocal:    false,
 		DownloadDir:              DefaultWebDownloadDir,

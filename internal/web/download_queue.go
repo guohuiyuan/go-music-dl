@@ -52,11 +52,10 @@ func RegisterDownloadQueueRoutes(api *gin.RouterGroup, queue *core.DownloadQueue
 			return
 		}
 		settings := core.GetWebSettings()
-		// 直传模式下队列里没有本地路径可显示，用云端位置作为任务的展示目录
+		// input.Directory 始终保存真实本地目录：直传不写 "WebDAV:..." 伪路径，
+		// 避免切回本地模式重试时把伪路径当本地目录（见 review round2 #1）。
+		// 等待/下载中的展示目录由前端按 webSettings.webdavDirectOnly 处理。
 		taskDirectory := core.DownloadDirOrDefault(settings.DownloadDir)
-		if core.WebDAVConfigured(settings) && settings.WebDAVDirectOnly {
-			taskDirectory = "WebDAV:" + strings.Trim(strings.TrimSpace(settings.WebDAVDir), "/")
-		}
 		inputs := make([]core.DownloadTaskInput, 0, len(req.Songs))
 		for _, s := range req.Songs {
 			if strings.TrimSpace(s.ID) == "" || strings.TrimSpace(s.Source) == "" || isLocalMusicSource(s.Source) {
@@ -141,7 +140,7 @@ func processQueuedDownload(input core.DownloadTaskInput) (core.DownloadTaskResul
 	if core.WebDAVConfigured(settings) && settings.WebDAVDirectOnly {
 		// WebDAV 直传模式：音频在内存中下载后直接 PUT 到 WebDAV，不落本地磁盘。
 		// Path 保持为空（没有本地文件可供 reveal），云端位置放在 RemotePath。
-		result, err := core.DownloadSongToWebDAVOnly(&song, input.Embed, input.Embed, input.FilenameTemplate, index)
+		result, err := core.DownloadSongToWebDAVOnly(&song, input.Embed, input.Embed, input.FilenameTemplate)
 		if err != nil {
 			return core.DownloadTaskResult{}, err
 		}
