@@ -53,8 +53,12 @@ type cookieEntry struct {
 }
 
 type WebSettings struct {
-	EmbedDownload            bool              `json:"embedDownload"`
-	DownloadToLocal          bool              `json:"downloadToLocal"`
+	EmbedDownload   bool `json:"embedDownload"`
+	DownloadToLocal bool `json:"downloadToLocal"`
+	// WebDAVDirectOnly 为新增开关（默认 false）：仅在已配置 WebDAV 时生效，
+	// 开启后音频不落本地磁盘、只直传云端。老用户数据库中不存在该字段，
+	// 反序列化后为 false，与旧行为（本地保存 + 同步上传）完全兼容。
+	WebDAVDirectOnly         bool              `json:"webdavDirectOnly"`
 	DownloadLyricsToLocal    bool              `json:"downloadLyricsToLocal"`
 	DownloadDir              string            `json:"downloadDir"`
 	DownloadFilenameTemplate string            `json:"downloadFilenameTemplate"`
@@ -224,6 +228,7 @@ func defaultWebSettings() WebSettings {
 	return normalizeWebSettings(WebSettings{
 		EmbedDownload:            true,
 		DownloadToLocal:          false,
+		WebDAVDirectOnly:         false,
 		DownloadLyricsToLocal:    false,
 		DownloadDir:              DefaultWebDownloadDir,
 		DownloadFilenameTemplate: DefaultDownloadFilenameTemplate,

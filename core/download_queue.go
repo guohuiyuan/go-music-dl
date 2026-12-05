@@ -46,11 +46,21 @@ type DownloadTask struct {
 	Error      string
 	Warning    string
 	Path       string
+	// RemotePath 仅用于展示云端位置（WebDAV 直传/双写），不参与本地 reveal。
+	RemotePath string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 }
 
-type DownloadTaskResult struct{ Status, Path, Warning string }
+// DownloadTaskResult 中 Path 必须是真实本地路径（供 reveal 使用）；云端位置
+// 用 RemotePath 单独传递，前端据此展示并决定是否显示「打开文件目录」按钮。
+type DownloadTaskResult struct {
+	Status     string
+	Path       string
+	Warning    string
+	RemotePath string
+}
+
 type DownloadTaskProcessor func(DownloadTaskInput) (DownloadTaskResult, error)
 
 type DownloadQueue struct {
@@ -152,7 +162,7 @@ func (q *DownloadQueue) Get(id uint) (DownloadTask, error) {
 func (q *DownloadQueue) Retry(id uint) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	result := q.db.Model(&DownloadTask{}).Where("id = ? AND status IN ?", id, []string{DownloadStatusFailed, TaskCanceled}).Updates(map[string]interface{}{"status": TaskWaiting, "error": "", "warning": ""})
+	result := q.db.Model(&DownloadTask{}).Where("id = ? AND status IN ?", id, []string{DownloadStatusFailed, TaskCanceled}).Updates(map[string]interface{}{"status": TaskWaiting, "error": "", "warning": "", "path": "", "remote_path": ""})
 	if result.Error != nil {
 		return result.Error
 	}
@@ -252,7 +262,7 @@ func (q *DownloadQueue) finish(id uint, result DownloadTaskResult, err error) er
 		if err := tx.Where("id = ? AND removed = ?", id, true).Delete(&DownloadTask{}).Error; err != nil {
 			return err
 		}
-		return tx.Model(&DownloadTask{}).Where("id = ? AND status = ?", id, TaskDownloading).Updates(map[string]interface{}{"status": status, "error": message, "warning": result.Warning, "path": result.Path}).Error
+		return tx.Model(&DownloadTask{}).Where("id = ? AND status = ?", id, TaskDownloading).Updates(map[string]interface{}{"status": status, "error": message, "warning": result.Warning, "path": result.Path, "remote_path": result.RemotePath}).Error
 	})
 }
 func processDownloadTask(process DownloadTaskProcessor, input DownloadTaskInput) (result DownloadTaskResult, err error) {

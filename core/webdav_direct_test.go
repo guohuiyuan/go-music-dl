@@ -1,0 +1,183 @@
+package core
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"path"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/guohuiyuan/music-lib/model"
+)
+
+// setupWebDAVDirectTest isolates the config DB and returns settings pointing at
+// a fake WebDAV server. Audio download paths are not exercised here; only the
+// cloud probe and skip logic are tested to avoid hitting real music sources.
+func setupWebDAVDirectTest(t *testing.T, existing []string) *webdavProbeServer {
+	t.Helper()
+	baseDir := t.TempDir()
+	t.Setenv("MUSIC_DL_CONFIG_DB", filepath.Join(baseDir, "data", "settings.db"))
+	t.Setenv("MUSIC_DL_COOKIE_FILE", filepath.Join(baseDir, "data", "cookies.json"))
+	resetConfigStateForTest()
+	t.Cleanup(resetConfigStateForTest)
+
+	rec := newWebDAVProbeServer(t, existing)
+	settings := WebSettings{
+		WebDAVEnabled:         true,
+		WebDAVURL:             rec.server.URL + "/dav",
+		WebDAVUsername:        rec.user,
+		WebDAVPassword:        rec.pass,
+		WebDAVDir:             "music",
+		WebDAVDirectOnly:      true,
+		DownloadLyricsToLocal: true,
+	}
+	if err := SaveWebSettings(settings); err != nil {
+		t.Fatalf("save settings: %v", err)
+	}
+	return rec
+}
+
+type webdavProbeServer struct {
+	t        *testing.T
+	server   *httptest.Server
+	user     string
+	pass     string
+	existing map[string]bool
+	head     []string
+}
+
+func newWebDAVProbeServer(t *testing.T, existing []string) *webdavProbeServer {
+	r := &webdavProbeServer{
+		t:        t,
+		user:     "test",
+		pass:     "123456",
+		existing: map[string]bool{},
+	}
+	for _, p := range existing {
+		r.existing[p] = true
+	}
+	r.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		user, pass, ok := req.BasicAuth()
+		if !ok || user != r.user || pass != r.pass {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if req.Method == http.MethodHead {
+			r.head = append(r.head, req.URL.Path)
+			if r.existing[req.URL.Path] {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if req.Method == "PROPFIND" {
+			// 模拟支持 PROPFIND 的 WebDAV 服务器：Depth:1 列出目录内文件。
+			files := []string{}
+			for p := range r.existing {
+				if path.Dir(p) == path.Clean(req.URL.Path) {
+					files = append(files, path.Base(p))
+				}
+			}
+			var entries strings.Builder
+			for _, name := range files {
+				entries.WriteString(`<D:response><D:href>` + path.Join(req.URL.Path, name) + `</D:href><D:propstat><D:prop></D:prop></D:propstat></D:response>`)
+			}
+			w.Header().Set("Content-Type", "application/xml")
+			w.WriteHeader(http.StatusMultiStatus)
+			_, _ = w.Write([]byte(`<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">` + entries.String() + `</D:multistatus>`))
+			return
+		}
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}))
+	t.Cleanup(r.server.Close)
+	return r
+}
+
+func TestWebDAVFileExistsProbesConfiguredPath(t *testing.T) {
+	rec := setupWebDAVDirectTest(t, []string{"/dav/music/song.flac"})
+	settings := WebSettings{
+		WebDAVEnabled:  true,
+		WebDAVURL:      rec.server.URL + "/dav",
+		WebDAVUsername: rec.user,
+		WebDAVPassword: rec.pass,
+		WebDAVDir:      "music",
+	}
+
+	if ok, err := webDAVFileExists(settings, "song.flac"); err != nil || !ok {
+		t.Fatalf("expected probe to find existing remote file (ok=%v, err=%v)", ok, err)
+	}
+	if ok, err := webDAVFileExists(settings, "missing.flac"); err != nil || ok {
+		t.Fatalf("expected probe to miss non-existing remote file (ok=%v, err=%v)", ok, err)
+	}
+	if len(rec.head) == 0 {
+		t.Fatal("expected HEAD requests against the remote server")
+	}
+}
+
+func TestDownloadSongToWebDAVOnlySkipsWhenCloudFileExists(t *testing.T) {
+	rec := setupWebDAVDirectTest(t, nil)
+	song := &model.Song{ID: "2", Source: "netease", Name: "Existing Song", Artist: "Tester"}
+	base := strings.TrimSpace(BuildDownloadFilename(&model.Song{Name: "Existing Song", Artist: "Tester"}, "", ""))
+	if base == "" {
+		t.Fatal("probe base name should not be empty")
+	}
+	for _, ext := range []string{".flac", ".mp3", ".m4a", ".wav", ".ogg", ".wma"} {
+		rec.existing["/dav/music/"+base+ext] = true
+	}
+
+	result, err := DownloadSongToWebDAVOnly(song, false, false, "")
+	if err != nil {
+		t.Fatalf("DownloadSongToWebDAVOnly: %v", err)
+	}
+	if !result.Skipped {
+		t.Fatal("expected skip when cloud file exists")
+	}
+	if !strings.Contains(result.Warning, "WebDAV") {
+		t.Fatalf("skip warning should mention WebDAV, got %q", result.Warning)
+	}
+}
+
+// 含 {ext} 的模板必须把扩展名传进 BuildDownloadFilename，否则探测会拼出
+// "xx..flac" 双点文件名导致云端去重失效。
+func TestDownloadSongToWebDAVOnlySkipsWithExtTemplate(t *testing.T) {
+	song := &model.Song{ID: "3", Source: "netease", Name: "Ext Song", Artist: "Tester"}
+	tmpl := "{artist} - {name}.{ext}"
+	existing := BuildDownloadFilename(song, "flac", tmpl)
+	if !strings.HasSuffix(existing, ".flac") || strings.Contains(existing, "..") {
+		t.Fatalf("unexpected probe name %q", existing)
+	}
+	rec := setupWebDAVDirectTest(t, nil)
+	rec.existing["/dav/music/"+existing] = true
+
+	result, err := DownloadSongToWebDAVOnly(song, false, false, tmpl)
+	if err != nil {
+		t.Fatalf("DownloadSongToWebDAVOnly: %v", err)
+	}
+	if !result.Skipped {
+		t.Fatalf("expected skip for existing cloud file %q", existing)
+	}
+	if result.Filename != existing {
+		t.Fatalf("probe hit mismatch: got %q want %q", result.Filename, existing)
+	}
+}
+
+// 服务器支持 PROPFIND 时，探测用目录清单命中，不应逐个发 HEAD。
+func TestDownloadSongToWebDAVOnlyUsesPropfindListing(t *testing.T) {
+	song := &model.Song{ID: "4", Source: "netease", Name: "Prop Song", Artist: "Tester"}
+	existing := BuildDownloadFilename(song, "m4a", "")
+	rec := setupWebDAVDirectTest(t, nil)
+	rec.existing["/dav/music/"+existing] = true
+
+	result, err := DownloadSongToWebDAVOnly(song, false, false, "")
+	if err != nil {
+		t.Fatalf("DownloadSongToWebDAVOnly: %v", err)
+	}
+	if !result.Skipped {
+		t.Fatalf("expected skip via PROPFIND listing for %q", existing)
+	}
+	if len(rec.head) != 0 {
+		t.Fatalf("expected no HEAD fallback when PROPFIND works, got %d HEADs: %v", len(rec.head), rec.head)
+	}
+}

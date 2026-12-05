@@ -390,6 +390,10 @@ func TestWebSettingsLegacyPayloadUsesCurrentSwitchDefaults(t *testing.T) {
 	if got.DownloadLyricsToLocal {
 		t.Fatalf("legacy settings should default DownloadLyricsToLocal to false: %#v", got)
 	}
+	// 直传开关是新增字段：老数据反序列化后必须是 false，与旧行为兼容。
+	if got.WebDAVDirectOnly {
+		t.Fatalf("legacy settings should default WebDAVDirectOnly to false: %#v", got)
+	}
 	if got.ShortcutPlayPause != DefaultShortcutPlayPause || got.LyricFontFamily != DefaultLyricFontFamily || got.LyricFontSize != DefaultLyricFontSize {
 		t.Fatalf("legacy settings should receive playback setting defaults: %#v", got)
 	}
