@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -122,34 +123,63 @@ func TestQueuedDownloadTaskPaths(t *testing.T) {
 		_ = core.CloseConfigDB()
 	})
 
-	// 关闭直传（本地 + 同步上传）：处理器应保留真实本地路径，云端位置进 RemotePath。
+	downloadDir := t.TempDir()
+	localFilename := "Local Song.flac"
+	localPath := filepath.Join(downloadDir, localFilename)
+	if err := os.WriteFile(localPath, []byte("audio"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	oldDownloadDirect := queueDownloadSongToWebDAVOnly
+	oldDownloadLocal := queueDownloadWithDedupCheck
+	oldUploadSong := queueUploadSongToWebDAV
+	oldUploadLyric := queueUploadLyricToWebDAV
+	t.Cleanup(func() {
+		queueDownloadSongToWebDAVOnly = oldDownloadDirect
+		queueDownloadWithDedupCheck = oldDownloadLocal
+		queueUploadSongToWebDAV = oldUploadSong
+		queueUploadLyricToWebDAV = oldUploadLyric
+	})
+
+	queueDownloadWithDedupCheck = func(*model.Song, string, bool, bool, string, core.DownloadDedupIndex) (*core.DownloadedSong, error) {
+		return &core.DownloadedSong{
+			Data:      []byte("audio"),
+			Filename:  localFilename,
+			SavedPath: localPath,
+		}, nil
+	}
+	queueDownloadSongToWebDAVOnly = func(*model.Song, bool, bool, string) (*core.DownloadedSong, error) {
+		return &core.DownloadedSong{Data: []byte("audio"), Filename: "Direct Song.flac"}, nil
+	}
+	queueUploadSongToWebDAV = func(core.WebSettings, string, []byte) error { return nil }
+	queueUploadLyricToWebDAV = func(core.WebSettings, string, string) error { return nil }
+
+	// 本地 + 同步上传：Path 保留真实本地路径，云端位置进 RemotePath。
 	if err := core.SaveWebSettings(core.WebSettings{
 		WebDAVEnabled:  true,
 		WebDAVURL:      "http://127.0.0.1:1/dav",
 		WebDAVUsername: "u",
 		WebDAVPassword: "p",
 		WebDAVDir:      "music",
+		DownloadDir:    downloadDir,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	settings := core.GetWebSettings()
 	outcome, err := processQueuedDownload(core.DownloadTaskInput{
 		Song:      model.Song{ID: "q-1", Source: "qq", Name: "Local Song", Artist: "Artist"},
-		Directory: settings.DownloadDir,
+		Directory: downloadDir,
 	})
 	if err != nil {
-		// 音源在 CI 环境不可达：只保证不 panic，路径约定由真实下载验证。
-		t.Skipf("audio download unavailable in test environment: %v", err)
+		t.Fatal(err)
 	}
-	// 上传会失败（端口不可达），但本地路径约定不受影响。
-	if outcome.Status == core.DownloadStatusFailed {
-		t.Skipf("audio download unavailable in test environment: %v", outcome.Warning)
-	}
-	if outcome.Path == "" || strings.HasPrefix(outcome.Path, "WebDAV:") {
+	if outcome.Path != localPath || strings.HasPrefix(outcome.Path, "WebDAV:") {
 		t.Fatalf("local task Path should be a real local path, got %q", outcome.Path)
 	}
+	if outcome.RemotePath != "WebDAV:music/"+localFilename {
+		t.Fatalf("local task RemotePath = %q, want WebDAV:music/%s", outcome.RemotePath, localFilename)
+	}
 
-	// 开启直传：Path 必须为空，云端位置只进 RemotePath。
+	// 直传：Path 必须为空，云端位置只进 RemotePath。
 	if err := core.SaveWebSettings(core.WebSettings{
 		WebDAVEnabled:    true,
 		WebDAVURL:        "http://127.0.0.1:1/dav",
@@ -157,23 +187,21 @@ func TestQueuedDownloadTaskPaths(t *testing.T) {
 		WebDAVPassword:   "p",
 		WebDAVDir:        "music",
 		WebDAVDirectOnly: true,
+		DownloadDir:      downloadDir,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	directOutcome, err := processQueuedDownload(core.DownloadTaskInput{
 		Song:      model.Song{ID: "q-2", Source: "qq", Name: "Direct Song", Artist: "Artist"},
-		Directory: settings.DownloadDir,
+		Directory: downloadDir,
 	})
 	if err != nil {
-		t.Skipf("audio download unavailable in test environment: %v", err)
-	}
-	if directOutcome.Status == core.DownloadStatusFailed {
-		t.Skipf("audio download unavailable in test environment: %v", directOutcome.Warning)
+		t.Fatal(err)
 	}
 	if directOutcome.Path != "" {
 		t.Fatalf("direct task Path should be empty, got %q", directOutcome.Path)
 	}
-	if directOutcome.RemotePath == "" || !strings.HasPrefix(directOutcome.RemotePath, "WebDAV:") {
-		t.Fatalf("direct task RemotePath should hold cloud location, got %q", directOutcome.RemotePath)
+	if directOutcome.RemotePath != "WebDAV:music/Direct Song.flac" {
+		t.Fatalf("direct task RemotePath = %q, want WebDAV:music/Direct Song.flac", directOutcome.RemotePath)
 	}
 }

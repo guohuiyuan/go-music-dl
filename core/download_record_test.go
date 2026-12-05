@@ -145,6 +145,80 @@ func TestDownloadRecordResolvesLegacyRelPathFromDedupIndex(t *testing.T) {
 	}
 }
 
+func TestRemoteOnlyHistoryDoesNotPopulateLocalDedup(t *testing.T) {
+	newDownloadDedupTestDB(t)
+
+	if err := SaveDownloadRecordWithoutDedup("Direct Song", "Artist", "qq", DownloadStatusSuccess, ""); err != nil {
+		t.Fatalf("SaveDownloadRecordWithoutDedup: %v", err)
+	}
+	records, err := GetDownloadRecords()
+	if err != nil || len(records) != 1 {
+		t.Fatalf("GetDownloadRecords: records=%#v err=%v", records, err)
+	}
+	if !records[0].RemoteOnly {
+		t.Fatal("direct-only history should be marked RemoteOnly")
+	}
+	if relPath, err := ResolveDownloadRecordRelPath(records[0]); err != nil || relPath != "" {
+		t.Fatalf("remote-only record resolved local path %q, err=%v", relPath, err)
+	}
+	if DownloadRecordLocalRevealable(records[0]) {
+		t.Fatal("remote-only history must not advertise a local reveal action")
+	}
+
+	index, err := LoadDownloadDedupSet()
+	if err != nil {
+		t.Fatalf("LoadDownloadDedupSet: %v", err)
+	}
+	song := &model.Song{Name: "Direct Song", Artist: "Artist"}
+	if IsSongDownloaded(song, index) || IsSongStillDownloaded(song, index, t.TempDir()) {
+		t.Fatal("remote-only history must not make the song look locally downloaded")
+	}
+}
+
+func TestRemoteOnlyHistoryIgnoresExistingLocalDedup(t *testing.T) {
+	newDownloadDedupTestDB(t)
+
+	if err := SaveDownloadDedupEntry("Same Song", "Artist", "Artist/Same Song.flac"); err != nil {
+		t.Fatalf("SaveDownloadDedupEntry: %v", err)
+	}
+	if err := SaveDownloadRecordWithoutDedup("Same Song", "Artist", "qq", DownloadStatusSuccess, ""); err != nil {
+		t.Fatalf("SaveDownloadRecordWithoutDedup: %v", err)
+	}
+	records, err := GetDownloadRecords()
+	if err != nil || len(records) != 1 {
+		t.Fatalf("GetDownloadRecords: records=%#v err=%v", records, err)
+	}
+	if relPath, err := ResolveDownloadRecordRelPath(records[0]); err != nil || relPath != "" {
+		t.Fatalf("remote-only record must not borrow an old local dedup path, got %q err=%v", relPath, err)
+	}
+	if DownloadRecordLocalRevealable(records[0]) {
+		t.Fatal("remote-only history must not advertise a local reveal action")
+	}
+}
+
+func TestLegacySuccessfulHistoryStillMigratesToDedup(t *testing.T) {
+	newDownloadDedupTestDB(t)
+	if err := initDownloadRecordTable(); err != nil {
+		t.Fatalf("initDownloadRecordTable: %v", err)
+	}
+	if err := configDB.Create(&DownloadRecord{
+		Name:   "Legacy Local Song",
+		Artist: "Artist",
+		Source: "qq",
+		Status: DownloadStatusSuccess,
+	}).Error; err != nil {
+		t.Fatalf("create legacy record: %v", err)
+	}
+
+	index, err := LoadDownloadDedupSet()
+	if err != nil {
+		t.Fatalf("LoadDownloadDedupSet: %v", err)
+	}
+	if !IsSongDownloaded(&model.Song{Name: "Legacy Local Song", Artist: "Artist"}, index) {
+		t.Fatal("legacy local success history should still migrate into the dedup index")
+	}
+}
+
 // 文件被删掉（含在 NAS 后台直接删）以后，这首歌不能再被判成「已下载」，否则再点
 // 下载只会返回「跳过」。
 func TestDeletedDownloadFileStopsBeingSkipped(t *testing.T) {

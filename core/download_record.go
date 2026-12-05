@@ -19,14 +19,15 @@ const (
 
 // DownloadRecord keeps the user-visible download history in SQLite.
 type DownloadRecord struct {
-	ID        uint      `gorm:"primaryKey"`
-	Name      string    `gorm:"size:512;not null;index"`
-	Artist    string    `gorm:"size:512;not null;index"`
-	Source    string    `gorm:"size:64;not null"`
-	Status    string    `gorm:"size:32;not null;index"`
-	Error     string    `gorm:"size:1024"`
-	RelPath   string    `gorm:"size:1024"`
-	CreatedAt time.Time `gorm:"autoCreateTime;index"`
+	ID         uint      `gorm:"primaryKey"`
+	Name       string    `gorm:"size:512;not null;index"`
+	Artist     string    `gorm:"size:512;not null;index"`
+	Source     string    `gorm:"size:64;not null"`
+	Status     string    `gorm:"size:32;not null;index"`
+	Error      string    `gorm:"size:1024"`
+	RelPath    string    `gorm:"size:1024"`
+	RemoteOnly bool      `gorm:"not null;default:false" json:"-"`
+	CreatedAt  time.Time `gorm:"autoCreateTime;index"`
 }
 
 // DownloadDedupEntry is intentionally separate from the visible history. Clearing
@@ -66,12 +67,13 @@ func SaveDownloadRecordWithoutDedup(name, artist, source, status, errStr string)
 		return err
 	}
 	record := DownloadRecord{
-		Name:    cleanDownloadRecordText(name),
-		Artist:  cleanDownloadRecordText(artist),
-		Source:  cleanDownloadRecordText(source),
-		Status:  cleanDownloadRecordText(status),
-		Error:   cleanDownloadRecordText(errStr),
-		RelPath: "",
+		Name:       cleanDownloadRecordText(name),
+		Artist:     cleanDownloadRecordText(artist),
+		Source:     cleanDownloadRecordText(source),
+		Status:     cleanDownloadRecordText(status),
+		Error:      cleanDownloadRecordText(errStr),
+		RelPath:    "",
+		RemoteOnly: true,
 	}
 	return configDB.Create(&record).Error
 }
@@ -196,6 +198,9 @@ func GetDownloadRecord(id uint) (DownloadRecord, error) {
 // row, falling back to the durable de-duplication index for records created by
 // older versions that did not persist RelPath directly.
 func ResolveDownloadRecordRelPath(record DownloadRecord) (string, error) {
+	if record.RemoteOnly {
+		return "", nil
+	}
 	if relPath := cleanDownloadRelPath(record.RelPath); relPath != "" {
 		return relPath, nil
 	}
@@ -205,6 +210,17 @@ func ResolveDownloadRecordRelPath(record DownloadRecord) (string, error) {
 	}
 	_, relPath, _ := lookupSongKey(&model.Song{Name: record.Name, Artist: record.Artist}, index)
 	return cleanDownloadRelPath(relPath), nil
+}
+
+// DownloadRecordLocalRevealable reports whether a history row has a usable
+// local file path.  Remote-only records and legacy rows without a resolvable
+// path must not advertise a local reveal action.
+func DownloadRecordLocalRevealable(record DownloadRecord) bool {
+	if record.RemoteOnly {
+		return false
+	}
+	relPath, err := ResolveDownloadRecordRelPath(record)
+	return err == nil && strings.TrimSpace(relPath) != ""
 }
 
 // ClearDownloadRecords clears only the history displayed in the UI. The durable
@@ -383,7 +399,7 @@ func LoadDownloadDedupSet() (DownloadDedupIndex, error) {
 	}
 	if len(entries) == 0 {
 		var records []DownloadRecord
-		if err := configDB.Select("name", "artist").Where("status = ?", DownloadStatusSuccess).Find(&records).Error; err != nil {
+		if err := configDB.Select("name", "artist").Where("status = ? AND remote_only = ?", DownloadStatusSuccess, false).Find(&records).Error; err != nil {
 			return nil, err
 		}
 		if len(records) > 0 {

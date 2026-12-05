@@ -1223,6 +1223,28 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 		tempSong := &model.Song{ID: id, Source: source, Name: name, Artist: artist, Album: album, Cover: coverURL, Extra: extra}
 
 		if saveLocal {
+			if core.WebDAVConfigured(settings) && settings.WebDAVDirectOnly {
+				result, err := core.DownloadSongToWebDAVOnly(tempSong, embedMeta, embedMeta, settings.DownloadFilenameTemplate)
+				if err != nil {
+					c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+					return
+				}
+				remoteDir := strings.Trim(strings.TrimSpace(settings.WebDAVDir), "/")
+				payload := gin.H{
+					"status":      "ok",
+					"saved":       false,
+					"webdav":      true,
+					"filename":    result.Filename,
+					"remote_path": "WebDAV:" + remoteDir + "/" + result.Filename,
+					"skipped":     result.Skipped,
+				}
+				if result.Warning != "" {
+					payload["warning"] = result.Warning
+				}
+				c.JSON(http.StatusOK, payload)
+				return
+			}
+
 			// 加载 SQLite 去重集合。
 			allSongsSet, _ := core.LoadDownloadDedupSet()
 			// 旧记录只存了歌名+歌手、没有文件路径，先用本地曲库索引反查一次：
@@ -1611,13 +1633,7 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 		}
 		views := make([]recordView, 0, len(records))
 		for _, r := range records {
-			revealable := false
-			if strings.TrimSpace(r.RelPath) != "" {
-				revealable = true
-			} else if _, err := core.ResolveDownloadRecordRelPath(r); err == nil {
-				revealable = true
-			}
-			views = append(views, recordView{DownloadRecord: r, LocalRevealable: revealable})
+			views = append(views, recordView{DownloadRecord: r, LocalRevealable: core.DownloadRecordLocalRevealable(r)})
 		}
 		c.JSON(200, gin.H{
 			"records":     views,
