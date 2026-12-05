@@ -18,6 +18,60 @@ $items = @(
 $outputRootFull = [IO.Path]::GetFullPath($OutputRoot)
 New-Item -ItemType Directory -Path $outputRootFull -Force | Out-Null
 
+function Test-ZipArchive {
+    param([string]$Path)
+
+    try {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
+        $archive = [IO.Compression.ZipFile]::OpenRead($Path)
+        try {
+            return $archive.Entries.Count -gt 0
+        }
+        finally {
+            $archive.Dispose()
+        }
+    }
+    catch {
+        return $false
+    }
+}
+
+function Get-ArchiveWithRetry {
+    param(
+        [string]$Url,
+        [string]$Destination,
+        [int]$MaxAttempts = 6
+    )
+
+    for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
+        Write-Host "Downloading $([IO.Path]::GetFileName($Destination)) (attempt $attempt/$MaxAttempts)"
+
+        # SourceForge often drops the connection mid-transfer. Retry all
+        # errors (including curl exit 18) and resume from the partial file.
+        & curl.exe -L --fail --retry 3 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 900 --speed-limit 1024 --speed-time 60 --continue-at - --output $Destination $Url
+        $curlExitCode = $LASTEXITCODE
+
+        if ($curlExitCode -eq 0) {
+            if (Test-ZipArchive -Path $Destination) {
+                return
+            }
+            Write-Warning "Downloaded archive is invalid, restarting: $Destination"
+            Remove-Item -LiteralPath $Destination -Force -ErrorAction SilentlyContinue
+        }
+        elseif ($curlExitCode -eq 33) {
+            # Invalid resume range (or the file is already complete): drop
+            # the partial file so the next attempt starts fresh.
+            Remove-Item -LiteralPath $Destination -Force -ErrorAction SilentlyContinue
+        }
+
+        if ($attempt -lt $MaxAttempts) {
+            Start-Sleep -Seconds ([Math]::Min(20, 2 * $attempt))
+        }
+    }
+
+    throw "curl failed for $Url after $MaxAttempts attempts"
+}
+
 function Get-LatestNdkRoot {
     param(
         [string]$SdkHome,
@@ -67,11 +121,7 @@ try {
         $abiRoot = Join-Path $outputRootFull $item.Abi
         $url = "$BaseUrl/$($item.Zip)/download"
 
-        Write-Host "Downloading $($item.Zip)"
-        & curl.exe -L --fail --retry 5 --retry-delay 5 -o $zipPath $url
-        if ($LASTEXITCODE -ne 0) {
-            throw "curl failed for $url"
-        }
+        Get-ArchiveWithRetry -Url $url -Destination $zipPath
 
         Expand-Archive -Path $zipPath -DestinationPath $extractRoot -Force
         New-Item -ItemType Directory -Path $abiRoot -Force | Out-Null
