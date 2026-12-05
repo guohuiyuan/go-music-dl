@@ -48,6 +48,18 @@ func TestAppJSMediaSessionArtworkUsesCoverProxy(t *testing.T) {
 	if !strings.Contains(js, "if (shouldPreserveMediaSessionMetadata()) {") {
 		t.Fatal("app.js missing transient metadata preservation logic")
 	}
+	if !strings.Contains(js, "function currentBluetoothLyricLine()") {
+		t.Fatal("app.js missing bluetooth lyric line helper")
+	}
+	if !strings.Contains(js, "function syncBluetoothLyricMediaSession()") {
+		t.Fatal("app.js missing bluetooth lyric media session sync")
+	}
+	if !strings.Contains(js, "window.musicDlBluetoothLyricEnabled = !!webSettings.bluetoothLyric") {
+		t.Fatal("app.js missing bluetooth lyric native bridge flag")
+	}
+	if !strings.Contains(js, "bluetoothLyric: false") || !strings.Contains(js, "webSettings.bluetoothLyric") {
+		t.Fatal("app.js missing bluetooth lyric setting")
+	}
 }
 
 func TestAppJSPlaybackShortcutAndMediaKeys(t *testing.T) {
@@ -97,6 +109,8 @@ func TestPlaybackShortcutAndLyricSettingsUi(t *testing.T) {
 		`id="setting-lyric-font-family"`,
 		`id="setting-lyric-font-size"`,
 		`id="setting-lyric-font-preview"`,
+		`id="setting-bluetooth-lyric"`,
+		`连接车机蓝牙时显示歌词`,
 		`应用内全局快捷键`,
 		`PageUp / PageDown 保留给列表翻页`,
 	} {

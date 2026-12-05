@@ -33,6 +33,9 @@ func TestBridgeReportsPlaybackState(t *testing.T) {
 		`bindAPlayerPlayback`,
 		`window.ap.audio === audio`,
 		`setInterval(notifyPlaybackMetadata, 1000)`,
+		`window.musicDlBluetoothLyricEnabled === true`,
+		`payload.lyric`,
+		`payload.bluetoothLyric`,
 	} {
 		if !strings.Contains(bridgeScript, want) {
 			t.Fatalf("bridgeScript missing playback token %q", want)

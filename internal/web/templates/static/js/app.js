@@ -124,6 +124,7 @@ let webSettings = {
   webdavPassword: "",
   webdavDir: "music-dl",
   disableFloatingLyrics: false,
+  bluetoothLyric: false,
   webPageSize: DEFAULT_WEB_PAGE_SIZE,
   cliPageSize: DEFAULT_CLI_PAGE_SIZE,
   autoCheckUpdate: true,
@@ -183,6 +184,7 @@ function normalizeWebSettings(raw) {
     webdavPassword: "",
     webdavDir: "music-dl",
     disableFloatingLyrics: false,
+    bluetoothLyric: false,
     webPageSize: DEFAULT_WEB_PAGE_SIZE,
     cliPageSize: DEFAULT_CLI_PAGE_SIZE,
     autoCheckUpdate: true,
@@ -280,6 +282,9 @@ function normalizeWebSettings(raw) {
   }
   if (typeof raw.disableFloatingLyrics === "boolean") {
     next.disableFloatingLyrics = raw.disableFloatingLyrics;
+  }
+  if (typeof raw.bluetoothLyric === "boolean") {
+    next.bluetoothLyric = raw.bluetoothLyric;
   }
   if (Number.isInteger(raw.webPageSize) && raw.webPageSize > 0) {
     next.webPageSize = Math.min(raw.webPageSize, 500);
@@ -1588,6 +1593,15 @@ function applyWebSettings(settings) {
   if (floatingLyricsToggle) {
     floatingLyricsToggle.checked = !webSettings.disableFloatingLyrics;
   }
+  const bluetoothLyricToggle = document.getElementById(
+    "setting-bluetooth-lyric",
+  );
+  if (bluetoothLyricToggle) {
+    bluetoothLyricToggle.checked = !!webSettings.bluetoothLyric;
+  }
+  window.musicDlBluetoothLyricEnabled = !!webSettings.bluetoothLyric;
+  lastBluetoothLyricLine = "";
+  syncMediaSession();
   const normalizeVolumeToggle = document.getElementById(
     "setting-normalize-playback-volume",
   );
@@ -7257,6 +7271,8 @@ async function saveCookies() {
       disableFloatingLyrics: !document.getElementById(
         "setting-floating-lyrics",
       )?.checked,
+      bluetoothLyric: !!document.getElementById("setting-bluetooth-lyric")
+        ?.checked,
       webPageSize: parsePositiveInt(
         webPageSizeInput?.value,
         DEFAULT_WEB_PAGE_SIZE,
@@ -7625,6 +7641,7 @@ function floatPageNumClick() {
 let defaultDocumentTitle = document.title;
 let mediaSessionSyncTimer = 0;
 let mediaSessionSyncVersion = 0;
+let lastBluetoothLyricLine = "";
 const mediaSessionCoverCache = new Map();
 
 function mediaSessionControllerSupported() {
@@ -7854,6 +7871,33 @@ function shouldPreserveMediaSessionMetadata() {
   return !!ap?.list?.audios?.length;
 }
 
+// 车机蓝牙通常只读取系统媒体信息的 title/artist。开启后把当前歌词行放到
+// title，原歌曲信息放到 artist；默认关闭，避免影响普通媒体通知。
+function currentBluetoothLyricLine() {
+  if (!webSettings.bluetoothLyric) return "";
+  const node = document.querySelector(".aplayer-lrc-current");
+  if (!node) return "";
+  const text = String(node.textContent || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text.length > 160 ? `${text.slice(0, 157)}...` : text;
+}
+
+function bluetoothLyricMediaArtist(audio) {
+  const name = String(audio?.name || "").trim();
+  const artist = String(audio?.artist || "").trim();
+  if (!name) return artist;
+  return artist ? `${name} - ${artist}` : name;
+}
+
+function syncBluetoothLyricMediaSession() {
+  if (!webSettings.bluetoothLyric) return;
+  const line = currentBluetoothLyricLine();
+  if (line === lastBluetoothLyricLine) return;
+  lastBluetoothLyricLine = line;
+  syncMediaSession();
+}
+
 function updateMediaSessionMetadata(audio = getCurrentAPlayerAudio()) {
   if (!mediaSessionControllerSupported()) return;
 
@@ -7873,9 +7917,10 @@ function updateMediaSessionMetadata(audio = getCurrentAPlayerAudio()) {
     return;
   }
 
+  const lyricLine = currentBluetoothLyricLine();
   const metadata = {
-    title: audio.name || "music-dl",
-    artist: audio.artist || "",
+    title: lyricLine || audio.name || "music-dl",
+    artist: lyricLine ? bluetoothLyricMediaArtist(audio) : audio.artist || "",
   };
 
   if (audio.album) {
@@ -8046,6 +8091,7 @@ function bindMediaSessionAudioEvents() {
   ["play", "pause"].forEach((eventName) => {
     ap.audio.addEventListener(eventName, syncState);
   });
+  ap.audio.addEventListener("timeupdate", syncBluetoothLyricMediaSession);
   ap.audio.addEventListener("loadedmetadata", () => {
     syncMediaSession();
     scheduleMediaSessionSync(getCurrentAPlayerAudio(), 180);

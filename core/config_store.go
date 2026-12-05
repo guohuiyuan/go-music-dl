@@ -71,6 +71,7 @@ type WebSettings struct {
 	WebDAVPassword           string            `json:"webdavPassword"`
 	WebDAVDir                string            `json:"webdavDir"`
 	DisableFloatingLyrics    bool              `json:"disableFloatingLyrics"`
+	BluetoothLyric           bool              `json:"bluetoothLyric"`
 	WebPageSize              int               `json:"webPageSize"`
 	CliPageSize              int               `json:"cliPageSize"`
 	DownloadConcurrency      int               `json:"downloadConcurrency"`
@@ -235,6 +236,7 @@ func defaultWebSettings() WebSettings {
 		DefaultAudioQuality:      DefaultAudioQuality,
 		AudioQualityDefaults:     defaultAudioQualityDefaults(),
 		DisableFloatingLyrics:    false,
+		BluetoothLyric:           false,
 		WebPageSize:              DefaultWebPageSize,
 		CliPageSize:              DefaultCLIPageSize,
 		DownloadConcurrency:      DefaultWebConcurrency,

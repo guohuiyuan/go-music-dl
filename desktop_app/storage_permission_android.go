@@ -332,6 +332,10 @@ func updatePlaybackServiceInfo(metadata playbackMetadata, playing bool) error {
 		if playing {
 			playingValue = 1
 		}
+		bluetoothLyricValue := uint64(0)
+		if metadata.BluetoothLyric {
+			bluetoothLyricValue = 1
+		}
 		serviceClass, err := loadMusicDLJavaClass(env, context, "org.gioui.MusicDLPlaybackService")
 		if err != nil {
 			return err
@@ -340,7 +344,7 @@ func updatePlaybackServiceInfo(metadata playbackMetadata, playing bool) error {
 			env,
 			serviceClass,
 			"updatePlayback",
-			"(Landroid/content/Context;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;JJ)V",
+			"(Landroid/content/Context;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;JJLjava/lang/String;Z)V",
 		)
 		return jni.CallStaticVoidMethod(
 			env,
@@ -353,6 +357,8 @@ func updatePlaybackServiceInfo(metadata playbackMetadata, playing bool) error {
 			jni.Value(jni.JavaString(env, metadata.Album)),
 			jni.Value(uint64(metadata.PositionMS)),
 			jni.Value(uint64(metadata.DurationMS)),
+			jni.Value(jni.JavaString(env, metadata.Lyric)),
+			jni.Value(bluetoothLyricValue),
 		)
 	})
 }

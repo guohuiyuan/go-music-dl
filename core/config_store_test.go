@@ -394,6 +394,9 @@ func TestWebSettingsLegacyPayloadUsesCurrentSwitchDefaults(t *testing.T) {
 	if got.WebDAVDirectOnly {
 		t.Fatalf("legacy settings should default WebDAVDirectOnly to false: %#v", got)
 	}
+	if got.BluetoothLyric {
+		t.Fatalf("legacy settings should default BluetoothLyric to false: %#v", got)
+	}
 	if got.ShortcutPlayPause != DefaultShortcutPlayPause || got.LyricFontFamily != DefaultLyricFontFamily || got.LyricFontSize != DefaultLyricFontSize {
 		t.Fatalf("legacy settings should receive playback setting defaults: %#v", got)
 	}

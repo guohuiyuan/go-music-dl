@@ -84,14 +84,18 @@ public final class MusicDLWebViewSupport {
                 String album,
                 long positionMs,
                 long durationMs,
-                boolean playing) {
+                boolean playing,
+                String lyric,
+                boolean bluetoothLyric) {
             MusicDLPlaybackService.updateFromWebView(
                     title,
                     artist,
                     album,
                     positionMs,
                     durationMs,
-                    playing);
+                    playing,
+                    lyric,
+                    bluetoothLyric);
         }
     }
 }

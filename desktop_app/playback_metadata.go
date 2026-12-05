@@ -7,12 +7,14 @@ import (
 )
 
 type playbackMetadata struct {
-	Title      string `json:"title"`
-	Artist     string `json:"artist"`
-	Album      string `json:"album"`
-	PositionMS int64  `json:"positionMs"`
-	DurationMS int64  `json:"durationMs"`
-	Playing    bool   `json:"playing"`
+	Title          string `json:"title"`
+	Artist         string `json:"artist"`
+	Album          string `json:"album"`
+	PositionMS     int64  `json:"positionMs"`
+	DurationMS     int64  `json:"durationMs"`
+	Playing        bool   `json:"playing"`
+	Lyric          string `json:"lyric"`
+	BluetoothLyric bool   `json:"bluetoothLyric"`
 }
 
 func parsePlaybackMetadata(raw string) (playbackMetadata, error) {
@@ -32,6 +34,7 @@ func parsePlaybackMetadata(raw string) (playbackMetadata, error) {
 	metadata.Title = clampPlaybackText(metadata.Title, 512)
 	metadata.Artist = clampPlaybackText(metadata.Artist, 512)
 	metadata.Album = clampPlaybackText(metadata.Album, 512)
+	metadata.Lyric = clampPlaybackText(metadata.Lyric, 200)
 	if metadata.PositionMS < 0 {
 		metadata.PositionMS = 0
 	}

@@ -129,13 +129,22 @@ const bridgeScript = `(function () {
     }
     var duration = Number(player.audio.duration);
     var position = Number(player.audio.currentTime);
+    var lyric = "";
+    if (window.musicDlBluetoothLyricEnabled === true) {
+      var lyricNode = document.querySelector(".aplayer-lrc-current");
+      if (lyricNode) {
+        lyric = String(lyricNode.textContent || "").replace(/\s+/g, " ").trim().slice(0, 200);
+      }
+    }
     return {
       title: String(audio.name || ""),
       artist: String(audio.artist || ""),
       album: String(audio.album || ""),
       positionMs: Number.isFinite(position) ? Math.max(0, Math.round(position * 1000)) : 0,
       durationMs: Number.isFinite(duration) ? Math.max(0, Math.round(duration * 1000)) : 0,
-      playing: !player.audio.paused && !player.audio.ended
+      playing: !player.audio.paused && !player.audio.ended,
+      lyric: lyric,
+      bluetoothLyric: window.musicDlBluetoothLyricEnabled === true
     };
   }
 
@@ -160,7 +169,9 @@ const bridgeScript = `(function () {
         payload.album,
         payload.positionMs,
         payload.durationMs,
-        payload.playing
+        payload.playing,
+        payload.lyric,
+        payload.bluetoothLyric
       );
     } catch (e) {}
   }

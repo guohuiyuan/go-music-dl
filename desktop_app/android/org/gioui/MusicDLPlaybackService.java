@@ -47,6 +47,8 @@ public final class MusicDLPlaybackService extends Service {
     private static String pendingTitle = "MusicDL";
     private static String pendingArtist = "";
     private static String pendingAlbum = "";
+    private static String pendingLyric = "";
+    private static boolean pendingBluetoothLyric;
     private static long pendingPositionMs;
     private static long pendingDurationMs;
 
@@ -70,6 +72,8 @@ public final class MusicDLPlaybackService extends Service {
     private String title = "MusicDL";
     private String artist = "";
     private String album = "";
+    private String lyric = "";
+    private boolean bluetoothLyric;
     private long positionMs;
     private long durationMs;
     private String lastNotificationKey = "";
@@ -91,13 +95,17 @@ public final class MusicDLPlaybackService extends Service {
             String nextArtist,
             String nextAlbum,
             long nextPositionMs,
-            long nextDurationMs) {
+            long nextDurationMs,
+            String nextLyric,
+            boolean nextBluetoothLyric) {
         MusicDLPlaybackService service;
         synchronized (LOCK) {
             pendingPlaying = nowPlaying;
             pendingTitle = safeText(nextTitle, "MusicDL");
             pendingArtist = safeText(nextArtist, "");
             pendingAlbum = safeText(nextAlbum, "");
+            pendingLyric = safeText(nextLyric, "");
+            pendingBluetoothLyric = nextBluetoothLyric;
             pendingPositionMs = Math.max(0, nextPositionMs);
             pendingDurationMs = Math.max(0, nextDurationMs);
             service = instance;
@@ -109,7 +117,9 @@ public final class MusicDLPlaybackService extends Service {
                     safeText(nextArtist, ""),
                     safeText(nextAlbum, ""),
                     Math.max(0, nextPositionMs),
-                    Math.max(0, nextDurationMs));
+                    Math.max(0, nextDurationMs),
+                    safeText(nextLyric, ""),
+                    nextBluetoothLyric);
         }
     }
 
@@ -119,13 +129,17 @@ public final class MusicDLPlaybackService extends Service {
             String nextAlbum,
             long nextPositionMs,
             long nextDurationMs,
-            boolean nowPlaying) {
+            boolean nowPlaying,
+            String nextLyric,
+            boolean nextBluetoothLyric) {
         MusicDLPlaybackService service;
         synchronized (LOCK) {
             pendingPlaying = nowPlaying;
             pendingTitle = safeText(nextTitle, "MusicDL");
             pendingArtist = safeText(nextArtist, "");
             pendingAlbum = safeText(nextAlbum, "");
+            pendingLyric = safeText(nextLyric, "");
+            pendingBluetoothLyric = nextBluetoothLyric;
             pendingPositionMs = Math.max(0, nextPositionMs);
             pendingDurationMs = Math.max(0, nextDurationMs);
             service = instance;
@@ -137,7 +151,9 @@ public final class MusicDLPlaybackService extends Service {
                     safeText(nextArtist, ""),
                     safeText(nextAlbum, ""),
                     Math.max(0, nextPositionMs),
-                    Math.max(0, nextDurationMs));
+                    Math.max(0, nextDurationMs),
+                    safeText(nextLyric, ""),
+                    nextBluetoothLyric);
         }
     }
 
@@ -212,6 +228,8 @@ public final class MusicDLPlaybackService extends Service {
         String nextTitle;
         String nextArtist;
         String nextAlbum;
+        String nextLyric;
+        boolean nextBluetoothLyric;
         long nextPositionMs;
         long nextDurationMs;
         synchronized (LOCK) {
@@ -219,6 +237,8 @@ public final class MusicDLPlaybackService extends Service {
             nextTitle = pendingTitle;
             nextArtist = pendingArtist;
             nextAlbum = pendingAlbum;
+            nextLyric = pendingLyric;
+            nextBluetoothLyric = pendingBluetoothLyric;
             nextPositionMs = pendingPositionMs;
             nextDurationMs = pendingDurationMs;
         }
@@ -228,7 +248,9 @@ public final class MusicDLPlaybackService extends Service {
                 nextArtist,
                 nextAlbum,
                 nextPositionMs,
-                nextDurationMs);
+                nextDurationMs,
+                nextLyric,
+                nextBluetoothLyric);
     }
 
     private void applyPlayback(
@@ -237,7 +259,9 @@ public final class MusicDLPlaybackService extends Service {
             final String nextArtist,
             final String nextAlbum,
             final long nextPositionMs,
-            final long nextDurationMs) {
+            final long nextDurationMs,
+            final String nextLyric,
+            final boolean nextBluetoothLyric) {
         Runnable update = new Runnable() {
             @Override
             public void run() {
@@ -245,6 +269,8 @@ public final class MusicDLPlaybackService extends Service {
                 title = nextTitle;
                 artist = nextArtist;
                 album = nextAlbum;
+                lyric = nextLyric;
+                bluetoothLyric = nextBluetoothLyric;
                 positionMs = nextPositionMs;
                 durationMs = nextDurationMs;
                 updateWakeLock();
@@ -337,11 +363,15 @@ public final class MusicDLPlaybackService extends Service {
                                 + "if(!p||!p.audio||!p.list||!Array.isArray(p.list.audios))"
                                 + "return '';var a=p.list.audios[p.list.index]||{};"
                                 + "var d=Number(p.audio.duration);var t=Number(p.audio.currentTime);"
+                                + "var l='';if(window.musicDlBluetoothLyricEnabled===true){"
+                                + "var n=document.querySelector('.aplayer-lrc-current');"
+                                + "if(n)l=String(n.textContent||'').replace(/\\s+/g,' ').trim().slice(0,200);}"
                                 + "return JSON.stringify({title:String(a.name||'MusicDL'),"
                                 + "artist:String(a.artist||''),album:String(a.album||''),"
                                 + "positionMs:Number.isFinite(t)?Math.max(0,Math.round(t*1000)):0,"
                                 + "durationMs:Number.isFinite(d)?Math.max(0,Math.round(d*1000)):0,"
-                                + "playing:!p.audio.paused&&!p.audio.ended});"
+                                + "playing:!p.audio.paused&&!p.audio.ended,"
+                                + "lyric:l,bluetoothLyric:window.musicDlBluetoothLyricEnabled===true});"
                                 + "}catch(e){return '';}})()",
                         new ValueCallback<String>() {
                             @Override
@@ -373,7 +403,9 @@ public final class MusicDLPlaybackService extends Service {
                     safeText(data.optString("artist"), ""),
                     safeText(data.optString("album"), ""),
                     Math.max(0, data.optLong("positionMs", positionMs)),
-                    Math.max(0, data.optLong("durationMs", durationMs)));
+                    Math.max(0, data.optLong("durationMs", durationMs)),
+                    safeText(data.optString("lyric"), ""),
+                    data.optBoolean("bluetoothLyric", bluetoothLyric));
         } catch (Exception ignored) {
             // The WebView can briefly return an empty value during navigation.
         }
@@ -397,9 +429,23 @@ public final class MusicDLPlaybackService extends Service {
         long clampedPosition = durationMs > 0
                 ? Math.min(positionMs, durationMs)
                 : positionMs;
+        String metadataTitle = title;
+        String metadataArtist = artist;
+        String displayLyric = lyric == null ? "" : lyric.trim();
+        if (bluetoothLyric && !displayLyric.isEmpty()) {
+            String songTitle = title == null ? "" : title.trim();
+            String songArtist = artist == null ? "" : artist.trim();
+            metadataTitle = displayLyric;
+            metadataArtist = songTitle;
+            if (!songArtist.isEmpty()) {
+                metadataArtist = songTitle.isEmpty()
+                        ? songArtist
+                        : songTitle + " - " + songArtist;
+            }
+        }
         MediaMetadata metadata = new MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, title)
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+                .putString(MediaMetadata.METADATA_KEY_TITLE, metadataTitle)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, metadataArtist)
                 .putString(MediaMetadata.METADATA_KEY_ALBUM, album)
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs)
                 .build();
