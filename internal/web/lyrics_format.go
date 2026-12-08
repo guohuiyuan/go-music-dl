@@ -48,6 +48,11 @@ func classifyLyricFormat(raw string) string {
 		if len(matches) == 0 {
 			continue
 		}
+		// 空歌词行（常见于纯音乐段落）不参与重复时间戳判断，
+		// 否则它会和同一时间点的真实歌词一起被误判为 karaoke。
+		if strings.TrimSpace(lrcTimestampRe.ReplaceAllString(line, "")) == "" {
+			continue
+		}
 		if len(matches) > 1 {
 			return lyricFormatKaraoke
 		}

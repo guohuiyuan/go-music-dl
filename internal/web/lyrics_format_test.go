@@ -38,6 +38,13 @@ func TestLyricOriginalLineOnlyEmptyLineDoesNotHideText(t *testing.T) {
 	}
 }
 
+func TestClassifyLyricFormatIgnoresEmptyTimestampLines(t *testing.T) {
+	raw := "[00:10.00]\n[00:10.00]actual lyric"
+	if got := classifyLyricFormat(raw); got != lyricFormatLine {
+		t.Fatalf("classifyLyricFormat = %q, want %q", got, lyricFormatLine)
+	}
+}
+
 func TestLyricTimestampPrecisionAndNumericOrder(t *testing.T) {
 	bilingual := "[00:01.50]原文\n[00:01.500]translation"
 	if got := classifyLyricFormat(bilingual); got != lyricFormatKaraoke {
