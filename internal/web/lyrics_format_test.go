@@ -29,3 +29,28 @@ func TestLyricOriginalLineOnly(t *testing.T) {
 		t.Fatalf("line-only lyric still contains translation or word timestamp:\n%s", got)
 	}
 }
+
+func TestLyricOriginalLineOnlyEmptyLineDoesNotHideText(t *testing.T) {
+	raw := "[00:10.00]\n[00:10.00]第一句\n[00:10.00]first line"
+	got := lyricOriginalLineOnly(raw)
+	if got != "[00:10.00]第一句" {
+		t.Fatalf("got %q, want %q", got, "[00:10.00]第一句")
+	}
+}
+
+func TestLyricTimestampPrecisionAndNumericOrder(t *testing.T) {
+	bilingual := "[00:01.50]原文\n[00:01.500]translation"
+	if got := classifyLyricFormat(bilingual); got != lyricFormatKaraoke {
+		t.Fatalf("classifyLyricFormat = %q, want %q", got, lyricFormatKaraoke)
+	}
+	if got := lyricOriginalLineOnly(bilingual); got != "[00:01.50]原文" {
+		t.Fatalf("lyricOriginalLineOnly precision dedupe got %q, want %q", got, "[00:01.50]原文")
+	}
+
+	unordered := "[10:00.00]ten\n[2:00.00]two\n[100:00.00]hundred\n[99:00.00]ninety-nine"
+	got := lyricOriginalLineOnly(unordered)
+	want := "[2:00.00]two\n[10:00.00]ten\n[99:00.00]ninety-nine\n[100:00.00]hundred"
+	if got != want {
+		t.Fatalf("lyricOriginalLineOnly order:\ngot:\n%s\nwant:\n%s", got, want)
+	}
+}
