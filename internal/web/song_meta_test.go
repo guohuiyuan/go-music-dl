@@ -128,3 +128,27 @@ func TestPickBestAlbumMatch(t *testing.T) {
 		t.Fatalf("pickBestAlbumMatch selected %q, want %q", got.ID, "2")
 	}
 }
+
+func TestPickBestAlbumMatchIgnoresEmptyAlbumName(t *testing.T) {
+	albums := []model.Playlist{
+		{ID: "empty", Name: "", Creator: "Jay Chou"},
+		{ID: "match", Name: "Fantasy (Deluxe)", Creator: "Various"},
+	}
+
+	got := pickBestAlbumMatch("Fantasy", "Jay Chou", albums)
+	if got == nil || got.ID != "match" {
+		t.Fatalf("pickBestAlbumMatch selected %+v, want ID=match", got)
+	}
+}
+
+func TestPickBestAlbumMatchPrefersExactArtistOverEarlierPartialMatch(t *testing.T) {
+	albums := []model.Playlist{
+		{ID: "partial", Name: "Album", Creator: "Jay Lee"},
+		{ID: "exact", Name: "Album", Creator: "Jay Chou"},
+	}
+
+	got := pickBestAlbumMatch("Album", "Jay / Jay Chou", albums)
+	if got == nil || got.ID != "exact" {
+		t.Fatalf("pickBestAlbumMatch selected %+v, want ID=exact", got)
+	}
+}
