@@ -33,16 +33,22 @@ func pickBestAlbumMatch(name string, artist string, albums []model.Playlist) *mo
 
 	targetName := normalizeLookupText(name)
 	targetArtists := splitArtistTokens(artist)
-	bestIndex := 0
+	bestIndex := -1
 	bestScore := -1
 
 	for i, album := range albums {
-		score := 0
 		albumName := normalizeLookupText(album.Name)
+		if albumName == "" {
+			// 空专辑名没有可用于跳转的有效标题，直接跳过；
+			// 否则仅凭歌手匹配也可能被选中。
+			continue
+		}
+
+		score := 0
 		switch {
 		case targetName != "" && albumName == targetName:
 			score += 100
-		case targetName != "" && albumName != "" && (strings.Contains(albumName, targetName) || strings.Contains(targetName, albumName)):
+		case targetName != "" && (strings.Contains(albumName, targetName) || strings.Contains(targetName, albumName)):
 			score += 60
 		}
 
@@ -78,5 +84,8 @@ func pickBestAlbumMatch(name string, artist string, albums []model.Playlist) *mo
 		}
 	}
 
+	if bestIndex < 0 {
+		return nil
+	}
 	return &albums[bestIndex]
 }

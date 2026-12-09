@@ -141,6 +141,17 @@ func TestPickBestAlbumMatchIgnoresEmptyAlbumName(t *testing.T) {
 	}
 }
 
+func TestPickBestAlbumMatchReturnsNilWhenAllAlbumNamesEmpty(t *testing.T) {
+	albums := []model.Playlist{
+		{ID: "empty", Name: "", Creator: "Jay Chou"},
+		{ID: "blank", Name: "   ", Creator: "Jay Chou"},
+	}
+
+	if got := pickBestAlbumMatch("Fantasy", "Jay Chou", albums); got != nil {
+		t.Fatalf("pickBestAlbumMatch selected %+v, want nil", got)
+	}
+}
+
 func TestPickBestAlbumMatchPrefersExactArtistOverEarlierPartialMatch(t *testing.T) {
 	albums := []model.Playlist{
 		{ID: "partial", Name: "Album", Creator: "Jay Lee"},
