@@ -42,12 +42,13 @@ func pickBestAlbumMatch(name string, artist string, albums []model.Playlist) *mo
 		switch {
 		case targetName != "" && albumName == targetName:
 			score += 100
-		case targetName != "" && (strings.Contains(albumName, targetName) || strings.Contains(targetName, albumName)):
+		case targetName != "" && albumName != "" && (strings.Contains(albumName, targetName) || strings.Contains(targetName, albumName)):
 			score += 60
 		}
 
 		creatorTokens := splitArtistTokens(album.Creator)
 		creatorText := normalizeLookupText(album.Creator)
+		artistScore := 0
 		for _, targetArtist := range targetArtists {
 			normalizedTargetArtist := normalizeArtistToken(targetArtist)
 			if normalizedTargetArtist == "" {
@@ -56,19 +57,21 @@ func pickBestAlbumMatch(name string, artist string, albums []model.Playlist) *mo
 
 			for _, creator := range creatorTokens {
 				if normalizeArtistToken(creator) == normalizedTargetArtist {
-					score += 30
-					goto albumScored
+					artistScore = 30
+					break
 				}
+			}
+			if artistScore == 30 {
+				break
 			}
 
 			targetText := normalizeLookupText(targetArtist)
-			if targetText != "" && creatorText != "" && (strings.Contains(creatorText, targetText) || strings.Contains(targetText, creatorText)) {
-				score += 10
-				goto albumScored
+			if artistScore < 10 && targetText != "" && creatorText != "" && (strings.Contains(creatorText, targetText) || strings.Contains(targetText, creatorText)) {
+				artistScore = 10
 			}
 		}
+		score += artistScore
 
-	albumScored:
 		if score > bestScore {
 			bestScore = score
 			bestIndex = i
