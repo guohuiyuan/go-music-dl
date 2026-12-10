@@ -336,17 +336,25 @@ func parseWebDAVPropfindFiles(body []byte) (map[string]bool, error) {
 		if isDir {
 			continue
 		}
+		rawHref := strings.TrimSpace(node.Href)
+		if rawHref == "" {
+			continue
+		}
 		// href 可能是完整 URL 或带查询串：先取 URL Path 再取基名。
-		hrefPath := node.Href
-		if u, err := url.Parse(node.Href); err == nil && u.Path != "" {
+		hrefPath := rawHref
+		parsed := false
+		if u, err := url.Parse(rawHref); err == nil && u.Path != "" {
 			hrefPath = u.Path
+			parsed = true
 		}
 		name := path.Base(strings.Trim(hrefPath, "/"))
 		if name == "" || name == "." {
 			continue
 		}
-		if decoded, err := url.PathUnescape(name); err == nil {
-			name = decoded
+		if !parsed {
+			if decoded, err := url.PathUnescape(name); err == nil {
+				name = decoded
+			}
 		}
 		files[name] = true
 	}

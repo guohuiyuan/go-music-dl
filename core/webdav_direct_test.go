@@ -181,3 +181,36 @@ func TestDownloadSongToWebDAVOnlyUsesPropfindListing(t *testing.T) {
 		t.Fatalf("expected no HEAD fallback when PROPFIND works, got %d HEADs: %v", len(rec.head), rec.head)
 	}
 }
+
+func TestParseWebDAVPropfindFilesWhitespaceAndPercent(t *testing.T) {
+	body := []byte(`<?xml version="1.0" encoding="utf-8"?>
+<D:multistatus xmlns:D="DAV:">
+  <D:response>
+    <D:href>
+      /dav/music/Song%20Name.flac
+    </D:href>
+    <D:propstat><D:prop><D:resourcetype/></D:prop></D:propstat>
+  </D:response>
+  <D:response>
+    <D:href>/dav/music/50%2520Off.mp3</D:href>
+    <D:propstat><D:prop><D:resourcetype/></D:prop></D:propstat>
+  </D:response>
+  <D:response>
+    <D:href>/dav/music/100%25%20Love.flac</D:href>
+    <D:propstat><D:prop><D:resourcetype/></D:prop></D:propstat>
+  </D:response>
+</D:multistatus>`)
+
+	files, err := parseWebDAVPropfindFiles(body)
+	if err != nil {
+		t.Fatalf("parseWebDAVPropfindFiles: %v", err)
+	}
+	for _, want := range []string{"Song Name.flac", "50%20Off.mp3", "100% Love.flac"} {
+		if !files[want] {
+			t.Fatalf("missing expected file %q in parsed listing %v", want, files)
+		}
+	}
+	if files["50 Off.mp3"] {
+		t.Fatalf("filename was double-unescaped in %v", files)
+	}
+}
