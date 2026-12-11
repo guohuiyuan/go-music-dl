@@ -191,6 +191,16 @@ func IsPublicIP(ip net.IP) bool {
 		return false
 	}
 	if len(ip) == net.IPv6len {
+		// ::/96 IPv4-compatible address (deprecated, reserved)
+		if ip[0] == 0 && ip[1] == 0 && ip[2] == 0 && ip[3] == 0 &&
+			ip[4] == 0 && ip[5] == 0 && ip[6] == 0 && ip[7] == 0 &&
+			ip[8] == 0 && ip[9] == 0 && ip[10] == 0 && ip[11] == 0 {
+			return false
+		}
+		// 2001::/32 Teredo
+		if ip[0] == 0x20 && ip[1] == 0x01 && ip[2] == 0 && ip[3] == 0 {
+			return false
+		}
 		// 100::/64 (RFC 6666)
 		if ip[0] == 0x01 && ip[1] == 0 && ip[2] == 0 && ip[3] == 0 &&
 			ip[4] == 0 && ip[5] == 0 && ip[6] == 0 && ip[7] == 0 {
