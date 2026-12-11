@@ -10,8 +10,12 @@ import (
 func TestValidateURLRejectsUnsafeTargets(t *testing.T) {
 	for _, raw := range []string{
 		"http://127.0.0.1/x.png",
+		"http://127.0.0.1../x.png",
 		"http://[::1]/x.png",
+		"http://[::1%25lo]/x.png",
+		"http://[fe80::1%25eth0]/x.png",
 		"http://localhost/x.png",
+		"http://localhost../x.png",
 		"http://169.254.169.254/latest/meta-data/",
 		"http://10.0.0.1/x.png",
 		"file:///etc/passwd",
@@ -66,7 +70,14 @@ func TestIsPublicIP(t *testing.T) {
 		{"::1", false},
 		{"fc00::1", false},
 		{"fe80::1", false},
+		{"fec0::1", false},
 		{"2001:db8::1", false},
+		{"100::1", false},
+		{"64:ff9b::127.0.0.1", false},
+		{"64:ff9b:1::1", false},
+		{"::ffff:0:127.0.0.1", false},
+		{"2002:7f00:1::1", false},
+		{"2002:0808:0808::1", true},
 		{"2001:4860:4860::8888", true},
 	}
 	for _, test := range tests {
