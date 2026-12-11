@@ -100,8 +100,8 @@ func ValidateURL(parsed *url.URL) error {
 	if parsed.User != nil {
 		return ErrUnsafeURL
 	}
-	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
-	if host == "" {
+	host := strings.ToLower(strings.TrimRight(parsed.Hostname(), "."))
+	if host == "" || strings.Contains(host, "%") {
 		return ErrUnsafeURL
 	}
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") ||
@@ -189,6 +189,33 @@ func IsPublicIP(ip net.IP) bool {
 	// 2001:db8::/32 文档地址
 	if len(ip) == net.IPv6len && ip[0] == 0x20 && ip[1] == 0x01 && ip[2] == 0x0d && ip[3] == 0xb8 {
 		return false
+	}
+	if len(ip) == net.IPv6len {
+		// 100::/64 (RFC 6666)
+		if ip[0] == 0x01 && ip[1] == 0 && ip[2] == 0 && ip[3] == 0 &&
+			ip[4] == 0 && ip[5] == 0 && ip[6] == 0 && ip[7] == 0 {
+			return false
+		}
+		// 64:ff9b::/96 (RFC 6052) and 64:ff9b:1::/48 (RFC 8215)
+		if ip[0] == 0x00 && ip[1] == 0x64 && ip[2] == 0xff && ip[3] == 0x9b {
+			if ip[4] == 0x00 && ip[5] == 0x01 {
+				return false
+			}
+			if ip[4] == 0 && ip[5] == 0 && ip[6] == 0 && ip[7] == 0 &&
+				ip[8] == 0 && ip[9] == 0 && ip[10] == 0 && ip[11] == 0 {
+				return false
+			}
+		}
+		// ::ffff:0:0/96 (RFC 2765)
+		if ip[0] == 0 && ip[1] == 0 && ip[2] == 0 && ip[3] == 0 &&
+			ip[4] == 0 && ip[5] == 0 && ip[6] == 0 && ip[7] == 0 &&
+			ip[8] == 0xff && ip[9] == 0xff && ip[10] == 0 && ip[11] == 0 {
+			return false
+		}
+		// 2002::/16 (RFC 3056 6to4)
+		if ip[0] == 0x20 && ip[1] == 0x02 && !IsPublicIP(net.IP(ip[2:6])) {
+			return false
+		}
 	}
 	return true
 }
