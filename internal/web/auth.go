@@ -343,8 +343,9 @@ func siteAccessRequired() gin.HandlerFunc {
 // aiTokenProvided 从请求里取 AI API token 并与当前配置比对（恒定时间）。
 func aiTokenProvided(c *gin.Context) bool {
 	provided := ""
-	if h := c.GetHeader("Authorization"); strings.HasPrefix(h, "Bearer ") {
-		provided = strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
+	// RFC 6750：auth-scheme 大小写不敏感。
+	if h := c.GetHeader("Authorization"); len(h) >= 7 && strings.EqualFold(h[:7], "Bearer ") {
+		provided = strings.TrimSpace(h[7:])
 	}
 	if provided == "" {
 		provided = strings.TrimSpace(c.GetHeader("X-API-Key"))
