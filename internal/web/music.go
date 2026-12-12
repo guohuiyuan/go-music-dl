@@ -127,6 +127,50 @@ type playlistCategoryCurrent struct {
 	CategoryName string
 }
 
+const (
+	categoryPlaylistPageSize = 100
+	maxCategoryPlaylistPages = 20
+)
+
+// fetchCategoryPlaylistsAllPages 逐页拉取分类歌单。Netease 的分类接口单页最多
+// 返回 100 条，但一个分类通常远不止 100 条，需要继续翻页。
+func fetchCategoryPlaylistsAllPages(fn core.CategoryPlaylistsFunc, categoryID string, pageSize, maxPages int) ([]model.Playlist, error) {
+	if pageSize <= 0 {
+		pageSize = categoryPlaylistPageSize
+	}
+	if maxPages <= 0 {
+		maxPages = 1
+	}
+
+	all := make([]model.Playlist, 0, pageSize)
+	seen := make(map[string]struct{}, pageSize)
+	for page := 1; page <= maxPages; page++ {
+		batch, err := fn(categoryID, page, pageSize)
+		if err != nil {
+			return all, err
+		}
+		added := 0
+		for _, playlist := range batch {
+			id := strings.TrimSpace(playlist.ID)
+			key := strings.TrimSpace(playlist.Source) + "\x00" + id
+			if id == "" {
+				key = strings.TrimSpace(playlist.Name) + "\x00" + strings.TrimSpace(playlist.Link)
+			}
+			if _, exists := seen[key]; exists {
+				continue
+			}
+			seen[key] = struct{}{}
+			all = append(all, playlist)
+			added++
+		}
+		// 返回不足一页，或下一页全是重复数据，说明已经到底。
+		if len(batch) < pageSize || added == 0 {
+			break
+		}
+	}
+	return all, nil
+}
+
 func playlistCategorySourcesFromQuery(c *gin.Context) []string {
 	requested := c.QueryArray("sources")
 	if len(requested) == 0 {
@@ -726,7 +770,13 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 			return
 		}
 
-		playlists, err := fn(categoryID, 1, 120)
+		var playlists []model.Playlist
+		var err error
+		if source == "netease" {
+			playlists, err = fetchCategoryPlaylistsAllPages(fn, categoryID, categoryPlaylistPageSize, maxCategoryPlaylistPages)
+		} else {
+			playlists, err = fn(categoryID, 1, 120)
+		}
 		for i := range playlists {
 			playlists[i].Source = source
 		}
