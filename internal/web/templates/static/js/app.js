@@ -111,6 +111,7 @@ function isLocalMusicSourceValue(source) {
 
 let webSettings = {
   embedDownload: true,
+  requireAuth: false,
   downloadLyricsToLocal: false,
   webdavDirectOnly: false,
   downloadDir: "data/downloads",
@@ -171,6 +172,7 @@ let lanControlRuntime = null;
 function normalizeWebSettings(raw) {
   const next = {
     embedDownload: true,
+    requireAuth: false,
     downloadLyricsToLocal: false,
     webdavDirectOnly: false,
     downloadDir: "data/downloads",
@@ -258,6 +260,9 @@ function normalizeWebSettings(raw) {
     next.audioQualityDefaults = normalizeAudioQualityDefaults(
       raw.audioQualityDefaults,
     );
+  }
+  if (typeof raw.requireAuth === "boolean") {
+    next.requireAuth = raw.requireAuth;
   }
   if (typeof raw.webdavEnabled === "boolean") {
     next.webdavEnabled = raw.webdavEnabled;
@@ -1494,6 +1499,10 @@ function applyWebSettings(settings) {
   appearancePreviewSettings = null;
   persistWebSettingsCache();
 
+  const requireAuthToggle = document.getElementById("setting-require-auth");
+  if (requireAuthToggle) {
+    requireAuthToggle.checked = webSettings.requireAuth;
+  }
   const embedToggle = document.getElementById("setting-embed-download");
   if (embedToggle) {
     embedToggle.checked = webSettings.embedDownload;
@@ -7243,6 +7252,7 @@ async function saveCookies() {
   let nextSettings;
   try {
     nextSettings = normalizeWebSettings({
+      requireAuth: !!document.getElementById("setting-require-auth")?.checked,
       embedDownload: !!document.getElementById("setting-embed-download")
         ?.checked,
       downloadLyricsToLocal: !!document.getElementById(

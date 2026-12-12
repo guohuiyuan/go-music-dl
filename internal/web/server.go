@@ -656,6 +656,10 @@ func StartWithOptions(port string, opts StartOptions) {
 
 	api := r.Group(RoutePrefix)
 
+	// 可选「远程访问密码」：开关打开时全站需要管理员登录，关闭时为 no-op。
+	// 必须在任何 api 路由注册前挂载——gin 在注册路由时组合 middleware。
+	api.Use(siteAccessRequired())
+
 	RegisterAIRoutes(api)
 	RegisterRemoteControlRoutes(api)
 
