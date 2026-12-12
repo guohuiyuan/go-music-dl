@@ -9,6 +9,10 @@ import (
 )
 
 func TestDetectAudioExtBySignature(t *testing.T) {
+	id3Flac := append([]byte{'I', 'D', '3', 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 'T', 'A', 'G', 'S'}, []byte{'f', 'L', 'a', 'C', 0x00}...)
+	id3FooterFlac := append([]byte{'I', 'D', '3', 0x04, 0x00, 0x10, 0x00, 0x00, 0x00, 0x02, 'A', 'B', '3', 'D', 'I', 0x04, 0x00, 0x10, 0x00, 0x00, 0x00, 0x02}, []byte{'f', 'L', 'a', 'C', 0x00}...)
+	id3Mp3 := append([]byte{'I', 'D', '3', 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00}, []byte{0xFF, 0xFB, 0x90, 0x64}...)
+
 	tests := []struct {
 		name string
 		data []byte
@@ -16,6 +20,13 @@ func TestDetectAudioExtBySignature(t *testing.T) {
 	}{
 		{name: "flac", data: []byte{'f', 'L', 'a', 'C', 0x00}, want: "flac"},
 		{name: "id3 mp3", data: []byte{'I', 'D', '3', 0x04}, want: "mp3"},
+		{name: "id3 tagged mp3", data: id3Mp3, want: "mp3"},
+		{name: "id3 tagged flac", data: id3Flac, want: "flac"},
+		{name: "id3v2.4 footer tagged flac", data: id3FooterFlac, want: "flac"},
+		{name: "mpeg1 layer3 sync", data: []byte{0xFF, 0xFB, 0x90, 0x64}, want: "mp3"},
+		{name: "mpeg2 layer3 sync", data: []byte{0xFF, 0xF3, 0x48, 0xC4}, want: "mp3"},
+		{name: "adts aac is not mp3", data: []byte{0xFF, 0xF1, 0x50, 0x80}, want: ""},
+		{name: "reserved mpeg version is not mp3", data: []byte{0xFF, 0xEB, 0x90, 0x64}, want: ""},
 		{name: "unknown", data: []byte("not-audio"), want: ""},
 	}
 
