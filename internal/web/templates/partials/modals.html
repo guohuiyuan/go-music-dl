@@ -23,6 +23,37 @@
 
             <section id="settings-panel-general" class="settings-tab-panel" role="tabpanel" aria-labelledby="settings-tab-general" data-settings-panel="general">
                 <div class="cookie-item setting-item">
+                    <label class="setting-toggle" for="setting-require-auth">
+                        <input type="checkbox" id="setting-require-auth">
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">远程访问需要密码</span>
+                    </label>
+                    <p class="setting-hint">开启后全站需管理员登录；关闭时仅设置与 Cookie 需登录。与下方 AI 密钥开关互不依赖。<strong>切换需再次输入管理员密码。</strong></p>
+                </div>
+                <div class="cookie-item setting-item">
+                    <label class="setting-toggle" for="setting-ai-token-required">
+                        <input type="checkbox" id="setting-ai-token-required">
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">AI 接口需要密钥</span>
+                    </label>
+                    <p class="setting-hint">开启后 AI 专属接口（/api/ai/*、/llms.txt）需带密钥，网页不受影响；可与全站密码独立开启。<strong>切换需再次输入管理员密码。</strong></p>
+                </div>
+                <div id="ai-token-section" class="cookie-item setting-item" style="display: none;">
+                    <div class="settings-section-heading">
+                        <span class="settings-section-icon"><i class="fa-solid fa-key"></i></span>
+                        <span>
+                            <strong>AI 访问密钥</strong>
+                            <small>供 AI 客户端调用接口，独立于管理员密码</small>
+                        </span>
+                    </div>
+                    <p class="setting-hint">AI 客户端在请求头带 <code>Authorization: Bearer &lt;密钥&gt;</code> 或 <code>X-API-Key</code> 访问 AI 接口。查看、刷新需再次输入管理员密码，刷新后旧密钥失效。</p>
+                    <div class="ai-token-actions">
+                        <button type="button" class="btn-pill" onclick="requestAIToken('view')"><i class="fa-solid fa-eye"></i> 查看密钥</button>
+                        <button type="button" class="btn-pill btn-pill-danger" onclick="requestAIToken('refresh')"><i class="fa-solid fa-rotate"></i> 刷新密钥</button>
+                    </div>
+                    <div id="ai-token-value" class="ai-token-value" style="display: none;"></div>
+                </div>
+                <div class="cookie-item setting-item">
                     <label class="setting-toggle" for="setting-floating-lyrics">
                         <input type="checkbox" id="setting-floating-lyrics">
                         <span class="setting-switch" aria-hidden="true"></span>
@@ -710,6 +741,29 @@
             </div>
             <div id="playback-history-list" class="utility-modal-list playback-history-list"></div>
             <nav id="playback-history-pagination" class="utility-modal-pagination" aria-label="播放历史分页"></nav>
+        </div>
+    </div>
+</div>
+
+<!-- 敏感操作二次密码确认 -->
+<div id="passwordConfirmModal" class="modal-overlay" style="z-index: 1100;">
+    <div class="modal app-update-modal">
+        <div class="modal-header">
+            <div>
+                <h3 id="pwdConfirmTitle">请输入管理员密码</h3>
+                <p id="pwdConfirmDesc" class="app-update-summary">此操作需要再次验证身份</p>
+            </div>
+            <div class="modal-close" onclick="closePasswordConfirm()"><i class="fa-solid fa-xmark"></i></div>
+        </div>
+        <div class="modal-body">
+            <label class="auth-field">
+                <span>管理员密码</span>
+                <input type="password" id="pwdConfirmInput" autocomplete="current-password" placeholder="请输入管理员密码">
+            </label>
+            <p id="pwdConfirmError" class="error-msg auth-error" style="display: none;"></p>
+            <button type="button" class="search-btn auth-submit" onclick="submitPasswordConfirm()">
+                <i class="fa-solid fa-check"></i> 确认
+            </button>
         </div>
     </div>
 </div>

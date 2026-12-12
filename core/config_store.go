@@ -102,17 +102,24 @@ type WebSettings struct {
 	ThemeMode                string            `json:"themeMode"`
 	AccentColor              string            `json:"accentColor"`
 	LyricHighlightColor      string            `json:"lyricHighlightColor"`
-	CloseToTray              bool              `json:"closeToTray"`
-	AutoStart                bool              `json:"autoStart"`
-	StartMinimized           bool              `json:"startMinimized"`
-	LanControlEnabled        bool              `json:"lanControlEnabled"`
-	NormalizePlaybackVolume  bool              `json:"normalizePlaybackVolume"`
+	// RequireAuth 开启后，整个 Web 站点（搜索/下载/浏览/AI 接口）都需要管理员登录。
+	// 关闭时保持原有行为：仅系统设置与 Cookie 需要登录。默认关闭。
+	RequireAuth bool `json:"requireAuth"`
+	// AITokenRequired 开启后，AI 专属接口（/api/ai/* 与 /llms.txt）必须携带有效 API 密钥。
+	// 与 RequireAuth 完全独立：全局密码关闭时也能单独启用 AI 密钥保护。默认关闭。
+	AITokenRequired         bool `json:"aiTokenRequired"`
+	CloseToTray             bool `json:"closeToTray"`
+	AutoStart               bool `json:"autoStart"`
+	StartMinimized          bool `json:"startMinimized"`
+	LanControlEnabled       bool `json:"lanControlEnabled"`
+	NormalizePlaybackVolume bool `json:"normalizePlaybackVolume"`
 }
 
 type WebAuthSettings struct {
-	Username      string `json:"username"`
-	PasswordHash  string `json:"passwordHash"`
-	SessionSecret string `json:"sessionSecret"`
+	Username         string `json:"username"`
+	PasswordHash     string `json:"passwordHash"`
+	SessionSecret    string `json:"sessionSecret"`
+	AITokenEncrypted string `json:"aiTokenEncrypted,omitempty"`
 }
 
 var (
@@ -257,6 +264,8 @@ func defaultWebSettings() WebSettings {
 		ThemeMode:                DefaultThemeMode,
 		AccentColor:              DefaultAccentColor,
 		LyricHighlightColor:      DefaultLyricHighlightColor,
+		RequireAuth:              false,
+		AITokenRequired:          false,
 		CloseToTray:              true,
 		AutoStart:                false,
 		StartMinimized:           false,
@@ -601,6 +610,7 @@ func normalizeWebAuthSettings(settings WebAuthSettings) WebAuthSettings {
 	}
 	settings.PasswordHash = strings.TrimSpace(settings.PasswordHash)
 	settings.SessionSecret = strings.TrimSpace(settings.SessionSecret)
+	settings.AITokenEncrypted = strings.TrimSpace(settings.AITokenEncrypted)
 	return settings
 }
 
