@@ -102,11 +102,14 @@ type WebSettings struct {
 	ThemeMode                string            `json:"themeMode"`
 	AccentColor              string            `json:"accentColor"`
 	LyricHighlightColor      string            `json:"lyricHighlightColor"`
-	CloseToTray              bool              `json:"closeToTray"`
-	AutoStart                bool              `json:"autoStart"`
-	StartMinimized           bool              `json:"startMinimized"`
-	LanControlEnabled        bool              `json:"lanControlEnabled"`
-	NormalizePlaybackVolume  bool              `json:"normalizePlaybackVolume"`
+	// RequireAuth 开启后，整个 Web 站点（搜索/下载/浏览/AI 接口）都需要管理员登录。
+	// 关闭时保持原有行为：仅系统设置与 Cookie 需要登录。默认关闭。
+	RequireAuth             bool `json:"requireAuth"`
+	CloseToTray             bool `json:"closeToTray"`
+	AutoStart               bool `json:"autoStart"`
+	StartMinimized          bool `json:"startMinimized"`
+	LanControlEnabled       bool `json:"lanControlEnabled"`
+	NormalizePlaybackVolume bool `json:"normalizePlaybackVolume"`
 }
 
 type WebAuthSettings struct {
@@ -257,6 +260,7 @@ func defaultWebSettings() WebSettings {
 		ThemeMode:                DefaultThemeMode,
 		AccentColor:              DefaultAccentColor,
 		LyricHighlightColor:      DefaultLyricHighlightColor,
+		RequireAuth:              false,
 		CloseToTray:              true,
 		AutoStart:                false,
 		StartMinimized:           false,

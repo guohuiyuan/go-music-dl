@@ -284,6 +284,54 @@ func authRequired(provider authSettingsProvider) gin.HandlerFunc {
 	}
 }
 
+// isPublicSitePath 列出开启「远程访问密码」后仍需匿名访问的路径。
+// 登录/初始化页与它依赖的静态资源必须放行，否则用户会被锁在门外。
+func isPublicSitePath(path string) bool {
+	switch path {
+	case "/healthz", "/setup", "/login", "/logout",
+		"/icon.png", "/style.css", "/videogen.css", "/videogen.js", "/app.js":
+		return true
+	}
+	return strings.HasPrefix(path, "/vendor/")
+}
+
+// siteAccessRequired 实现可选的「远程访问密码」：当 WebSettings.RequireAuth
+// 打开时，整个站点（搜索/下载/浏览/AI 接口）都需要管理员 session；关闭时
+// 完全不介入，保持项目默认的免登录行为。
+func siteAccessRequired() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		settings := core.GetWebSettings()
+		if !settings.RequireAuth {
+			c.Next()
+			return
+		}
+
+		path := strings.TrimPrefix(c.Request.URL.Path, RoutePrefix)
+		if isPublicSitePath(path) {
+			c.Next()
+			return
+		}
+
+		authSettings, authErr := core.GetWebAuthSettings()
+		if authErr == nil && authConfigured(authSettings) {
+			if value, cookieErr := c.Cookie(authCookieName); cookieErr == nil &&
+				validateSessionValue(authSettings, value, time.Now()) {
+				c.Set("AuthUsername", authSettings.Username)
+				c.Next()
+				return
+			}
+		}
+
+		clearAuthCookie(c)
+		if wantsHTML(c) {
+			c.Redirect(http.StatusFound, loginRedirectTarget(c))
+		} else {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "请先登录"})
+		}
+		c.Abort()
+	}
+}
+
 func renderAuthPage(c *gin.Context, mode string, errMsg string, username string) {
 	title := "登录 music-dl"
 	action := RoutePrefix + "/login"
