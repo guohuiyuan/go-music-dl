@@ -112,6 +112,7 @@ function isLocalMusicSourceValue(source) {
 let webSettings = {
   embedDownload: true,
   requireAuth: false,
+  aiTokenRequired: false,
   downloadLyricsToLocal: false,
   webdavDirectOnly: false,
   downloadDir: "data/downloads",
@@ -173,6 +174,7 @@ function normalizeWebSettings(raw) {
   const next = {
     embedDownload: true,
     requireAuth: false,
+    aiTokenRequired: false,
     downloadLyricsToLocal: false,
     webdavDirectOnly: false,
     downloadDir: "data/downloads",
@@ -263,6 +265,9 @@ function normalizeWebSettings(raw) {
   }
   if (typeof raw.requireAuth === "boolean") {
     next.requireAuth = raw.requireAuth;
+  }
+  if (typeof raw.aiTokenRequired === "boolean") {
+    next.aiTokenRequired = raw.aiTokenRequired;
   }
   if (typeof raw.webdavEnabled === "boolean") {
     next.webdavEnabled = raw.webdavEnabled;
@@ -1502,7 +1507,20 @@ function applyWebSettings(settings) {
   const requireAuthToggle = document.getElementById("setting-require-auth");
   if (requireAuthToggle) {
     requireAuthToggle.checked = webSettings.requireAuth;
+    if (!requireAuthToggle.dataset.bound) {
+      requireAuthToggle.dataset.bound = "1";
+      requireAuthToggle.addEventListener("change", onRequireAuthToggle);
+    }
   }
+  const aiTokenToggle = document.getElementById("setting-ai-token-required");
+  if (aiTokenToggle) {
+    aiTokenToggle.checked = webSettings.aiTokenRequired;
+    if (!aiTokenToggle.dataset.bound) {
+      aiTokenToggle.dataset.bound = "1";
+      aiTokenToggle.addEventListener("change", onAITokenRequiredToggle);
+    }
+  }
+  syncAITokenSection();
   const embedToggle = document.getElementById("setting-embed-download");
   if (embedToggle) {
     embedToggle.checked = webSettings.embedDownload;
@@ -7240,6 +7258,141 @@ function openCookieModal() {
   openSystemConfig();
 }
 
+// ===== 敏感操作：二次密码确认 + AI 访问密钥 =====
+let pendingSensitiveAction = null;
+
+function showPasswordConfirm(title, desc, action) {
+  pendingSensitiveAction = action;
+  const modal = document.getElementById("passwordConfirmModal");
+  if (!modal) return;
+  const t = document.getElementById("pwdConfirmTitle");
+  const d = document.getElementById("pwdConfirmDesc");
+  const err = document.getElementById("pwdConfirmError");
+  const input = document.getElementById("pwdConfirmInput");
+  if (t) t.textContent = title || "请输入管理员密码";
+  if (d) d.textContent = desc || "此操作需要再次验证身份";
+  if (err) { err.style.display = "none"; err.textContent = ""; }
+  if (input) { input.value = ""; }
+  modal.style.display = "flex";
+  if (input && !input.dataset.enterBound) {
+    input.dataset.enterBound = "1";
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); submitPasswordConfirm(); }
+    });
+  }
+  setTimeout(() => input && input.focus(), 50);
+}
+
+function closePasswordConfirm() {
+  const modal = document.getElementById("passwordConfirmModal");
+  if (modal) modal.style.display = "none";
+  pendingSensitiveAction = null;
+}
+
+async function postSensitive(url, body) {
+  const resp = await fetch(API_ROOT + url, {
+    method: "POST",
+    headers: {"Content-Type": "application/json", Accept: "application/json", "X-Requested-With": "XMLHttpRequest"},
+    body: JSON.stringify(body || {}),
+  });
+  const payload = await resp.json().catch(() => null);
+  if (!resp.ok || (payload && payload.error)) {
+    throw new Error((payload && payload.error) || "操作失败");
+  }
+  return payload;
+}
+
+async function submitPasswordConfirm() {
+  const input = document.getElementById("pwdConfirmInput");
+  const err = document.getElementById("pwdConfirmError");
+  const password = input ? input.value : "";
+  if (!password) {
+    if (err) { err.textContent = "请输入密码"; err.style.display = "block"; }
+    return;
+  }
+  const action = pendingSensitiveAction;
+  if (!action) return;
+  const btn = document.querySelector("#passwordConfirmModal .auth-submit");
+  if (btn) btn.disabled = true;
+  try {
+    if (action.type === "require-auth") {
+      await postSensitive("/auth/require-auth", {password, enabled: action.enabled});
+      webSettings.requireAuth = action.enabled;
+      const cb = document.getElementById("setting-require-auth");
+      if (cb) cb.checked = action.enabled;
+      syncAITokenSection();
+      showToast(action.enabled ? "已开启远程访问密码" : "已关闭远程访问密码", "", "success");
+    } else if (action.type === "ai-token-toggle") {
+      await postSensitive("/auth/ai-token-toggle", {password, enabled: action.enabled});
+      webSettings.aiTokenRequired = action.enabled;
+      const cb = document.getElementById("setting-ai-token-required");
+      if (cb) cb.checked = action.enabled;
+      syncAITokenSection();
+      showToast(action.enabled ? "已开启 AI 接口密钥" : "已关闭 AI 接口密钥", "", "success");
+    } else if (action.type === "token-view" || action.type === "token-refresh") {
+      const url = action.type === "token-view" ? "/auth/ai-token/view" : "/auth/ai-token/refresh";
+      const payload = await postSensitive(url, {password});
+      const box = document.getElementById("ai-token-value");
+      if (box) { box.style.display = "block"; box.textContent = payload.token || ""; }
+      showToast(action.type === "token-view" ? "密钥已显示" : "密钥已刷新，旧密钥已失效", "", "success");
+    }
+    closePasswordConfirm();
+  } catch (e) {
+    if (err) { err.textContent = e.message || "验证失败"; err.style.display = "block"; }
+    if (action.type === "require-auth") {
+      const cb = document.getElementById("setting-require-auth");
+      if (cb) cb.checked = !action.enabled;
+    } else if (action.type === "ai-token-toggle") {
+      const cb = document.getElementById("setting-ai-token-required");
+      if (cb) cb.checked = !action.enabled;
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function requestAIToken(kind) {
+  if (kind === "view") {
+    showPasswordConfirm("查看 AI 密钥", "再次输入管理员密码以显示密钥明文", {type: "token-view"});
+  } else if (kind === "refresh") {
+    showPasswordConfirm("刷新 AI 密钥", "刷新后旧密钥立即失效，再次输入管理员密码确认", {type: "token-refresh"});
+  }
+}
+
+function onRequireAuthToggle() {
+  const cb = document.getElementById("setting-require-auth");
+  if (!cb) return;
+  const next = cb.checked;
+  cb.checked = webSettings.requireAuth;
+  showPasswordConfirm(
+    next ? "开启远程访问密码" : "关闭远程访问密码",
+    (next ? "开启后全站需登录。" : "关闭后恢复免登录。") + "再次输入管理员密码确认",
+    {type: "require-auth", enabled: next}
+  );
+}
+
+function onAITokenRequiredToggle() {
+  const cb = document.getElementById("setting-ai-token-required");
+  if (!cb) return;
+  const next = cb.checked;
+  cb.checked = webSettings.aiTokenRequired;
+  showPasswordConfirm(
+    next ? "开启 AI 接口密钥" : "关闭 AI 接口密钥",
+    (next ? "开启后 AI 专属接口必须带密钥。" : "关闭后 AI 接口恢复免密钥。") + "再次输入管理员密码确认",
+    {type: "ai-token-toggle", enabled: next}
+  );
+}
+
+function syncAITokenSection() {
+  const section = document.getElementById("ai-token-section");
+  if (!section) return;
+  section.style.display = webSettings.aiTokenRequired ? "block" : "none";
+  if (!webSettings.aiTokenRequired) {
+    const box = document.getElementById("ai-token-value");
+    if (box) { box.style.display = "none"; box.textContent = ""; }
+  }
+}
+
 async function saveCookies() {
   const webPageSizeInput = document.getElementById("setting-web-page-size");
   const cliPageSizeInput = document.getElementById("setting-cli-page-size");
@@ -7252,7 +7405,9 @@ async function saveCookies() {
   let nextSettings;
   try {
     nextSettings = normalizeWebSettings({
-      requireAuth: !!document.getElementById("setting-require-auth")?.checked,
+      // requireAuth / aiTokenRequired 不随普通设置保存，只走各自的二次密码验证接口
+      requireAuth: webSettings.requireAuth,
+      aiTokenRequired: webSettings.aiTokenRequired,
       embedDownload: !!document.getElementById("setting-embed-download")
         ?.checked,
       downloadLyricsToLocal: !!document.getElementById(

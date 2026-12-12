@@ -656,6 +656,10 @@ func StartWithOptions(port string, opts StartOptions) {
 
 	api := r.Group(RoutePrefix)
 
+	// 独立「AI 接口需要密钥」：仅保护 /api/ai/* 与 /llms.txt，与全局密码开关互不依赖。
+	// 必须先于 siteAccessRequired 挂载——命中 AI 接口且密钥通过时会打 AITokenBypass 标记。
+	api.Use(aiTokenRequired())
+
 	// 可选「远程访问密码」：开关打开时全站需要管理员登录，关闭时为 no-op。
 	// 必须在任何 api 路由注册前挂载——gin 在注册路由时组合 middleware。
 	api.Use(siteAccessRequired())
@@ -713,6 +717,10 @@ func StartWithOptions(port string, opts StartOptions) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid settings payload"})
 			return
 		}
+		// 全局密码开关只能通过带二次密码验证的 /auth/require-auth 改，
+		// 防止普通设置保存绕过密码确认。
+		req.RequireAuth = core.GetWebSettings().RequireAuth
+		req.AITokenRequired = core.GetWebSettings().AITokenRequired
 		previousLAN := core.GetWebSettings().LanControlEnabled
 		if err := core.SaveWebSettings(req); err != nil {
 			status := http.StatusInternalServerError
@@ -804,5 +812,6 @@ func bindAuthMiddleware(api *gin.RouterGroup, opts StartOptions) *gin.RouterGrou
 	}
 	configAPI := api.Group("")
 	configAPI.Use(authRequired(core.GetWebAuthSettings))
+	bindSensitiveAuthRoutes(configAPI)
 	return configAPI
 }
