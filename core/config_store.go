@@ -113,9 +113,10 @@ type WebSettings struct {
 }
 
 type WebAuthSettings struct {
-	Username      string `json:"username"`
-	PasswordHash  string `json:"passwordHash"`
-	SessionSecret string `json:"sessionSecret"`
+	Username         string `json:"username"`
+	PasswordHash     string `json:"passwordHash"`
+	SessionSecret    string `json:"sessionSecret"`
+	AITokenEncrypted string `json:"aiTokenEncrypted,omitempty"`
 }
 
 var (
@@ -605,6 +606,7 @@ func normalizeWebAuthSettings(settings WebAuthSettings) WebAuthSettings {
 	}
 	settings.PasswordHash = strings.TrimSpace(settings.PasswordHash)
 	settings.SessionSecret = strings.TrimSpace(settings.SessionSecret)
+	settings.AITokenEncrypted = strings.TrimSpace(settings.AITokenEncrypted)
 	return settings
 }
 

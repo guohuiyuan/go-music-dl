@@ -28,7 +28,22 @@
                         <span class="setting-switch" aria-hidden="true"></span>
                         <span class="setting-toggle-text">远程访问需要密码</span>
                     </label>
-                    <p class="setting-hint">开启后，任何人访问本站（搜索、播放、下载、歌单）都需要先用管理员账号登录。适合把服务暴露到公网或未信任网络时使用；关闭时仅系统设置与 Cookie 需要登录。账号密码沿用管理员账号（首次启动终端里的 setup token 创建）。</p>
+                    <p class="setting-hint">开启后，任何人访问本站（搜索、播放、下载、歌单、AI 与控制接口）都需要先用管理员账号登录，或通过下方 AI 密钥访问。关闭时仅系统设置与 Cookie 需要登录。账号密码沿用管理员账号（首次启动终端里的 setup token 创建）。<strong>切换开关需再次输入管理员密码。</strong></p>
+                </div>
+                <div id="ai-token-section" class="cookie-item setting-item" style="display: none;">
+                    <div class="settings-section-heading">
+                        <span class="settings-section-icon"><i class="fa-solid fa-key"></i></span>
+                        <span>
+                            <strong>AI 访问密钥</strong>
+                            <small>供 AI 客户端调用接口，独立于管理员密码</small>
+                        </span>
+                    </div>
+                    <p class="setting-hint">AI 客户端在请求头带 <code>Authorization: Bearer &lt;密钥&gt;</code> 即可访问，无需管理员密码。查看、刷新密钥都需要再次输入管理员密码；刷新后旧密钥立即失效。</p>
+                    <div class="ai-token-actions">
+                        <button type="button" class="btn-pill" onclick="requestAIToken('view')"><i class="fa-solid fa-eye"></i> 查看密钥</button>
+                        <button type="button" class="btn-pill btn-pill-danger" onclick="requestAIToken('refresh')"><i class="fa-solid fa-rotate"></i> 刷新密钥</button>
+                    </div>
+                    <div id="ai-token-value" class="ai-token-value" style="display: none;"></div>
                 </div>
                 <div class="cookie-item setting-item">
                     <label class="setting-toggle" for="setting-floating-lyrics">
@@ -718,6 +733,29 @@
             </div>
             <div id="playback-history-list" class="utility-modal-list playback-history-list"></div>
             <nav id="playback-history-pagination" class="utility-modal-pagination" aria-label="播放历史分页"></nav>
+        </div>
+    </div>
+</div>
+
+<!-- 敏感操作二次密码确认 -->
+<div id="passwordConfirmModal" class="modal-overlay" style="z-index: 1100;">
+    <div class="modal app-update-modal">
+        <div class="modal-header">
+            <div>
+                <h3 id="pwdConfirmTitle">请输入管理员密码</h3>
+                <p id="pwdConfirmDesc" class="app-update-summary">此操作需要再次验证身份</p>
+            </div>
+            <div class="modal-close" onclick="closePasswordConfirm()"><i class="fa-solid fa-xmark"></i></div>
+        </div>
+        <div class="modal-body">
+            <label class="auth-field">
+                <span>管理员密码</span>
+                <input type="password" id="pwdConfirmInput" autocomplete="current-password" placeholder="请输入管理员密码">
+            </label>
+            <p id="pwdConfirmError" class="error-msg auth-error" style="display: none;"></p>
+            <button type="button" class="search-btn auth-submit" onclick="submitPasswordConfirm()">
+                <i class="fa-solid fa-check"></i> 确认
+            </button>
         </div>
     </div>
 </div>

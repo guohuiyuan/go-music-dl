@@ -312,6 +312,14 @@ func siteAccessRequired() gin.HandlerFunc {
 			return
 		}
 
+		// AI 客户端用独立 API token（Authorization: Bearer / X-API-Key）通行，
+		// 与管理员密码隔离；浏览器页面仍走下面的 session cookie。
+		if aiTokenProvided(c) {
+			c.Set("AuthClient", "ai-token")
+			c.Next()
+			return
+		}
+
 		authSettings, authErr := core.GetWebAuthSettings()
 		if authErr == nil && authConfigured(authSettings) {
 			if value, cookieErr := c.Cookie(authCookieName); cookieErr == nil &&
@@ -330,6 +338,147 @@ func siteAccessRequired() gin.HandlerFunc {
 		}
 		c.Abort()
 	}
+}
+
+// aiTokenProvided 从请求里取 AI API token 并与当前配置比对（恒定时间）。
+func aiTokenProvided(c *gin.Context) bool {
+	provided := ""
+	if h := c.GetHeader("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		provided = strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
+	}
+	if provided == "" {
+		provided = strings.TrimSpace(c.GetHeader("X-API-Key"))
+	}
+	if provided == "" {
+		return false
+	}
+	current, err := core.CurrentAIToken()
+	if err != nil || current == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(provided), []byte(current)) == 1
+}
+
+type sensitiveAuthRequest struct {
+	Password string `json:"password"`
+	Enabled  *bool  `json:"enabled"`
+}
+
+func sensitiveAttemptKey(c *gin.Context, action string) string {
+	return "sensitive|" + action + "|" + c.ClientIP()
+}
+
+// verifyAdminPassword 校验管理员密码，失败时直接回 401 并返回 false。
+// 密码不做 TrimSpace——创建账号时也没 trim，前后空格可能就是密码的一部分。
+func verifyAdminPassword(c *gin.Context, password string) (core.WebAuthSettings, bool) {
+	settings, err := core.GetWebAuthSettings()
+	if err != nil || !authConfigured(settings) {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取登录配置失败"})
+		return settings, false
+	}
+	if password == "" || bcrypt.CompareHashAndPassword([]byte(settings.PasswordHash), []byte(password)) != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "管理员密码不正确"})
+		return settings, false
+	}
+	return settings, true
+}
+
+func bindSensitiveAuthRoutes(api *gin.RouterGroup) {
+	// 查询 token 是否已配置（不泄露明文），只需登录
+	api.GET("/auth/ai-token/status", func(c *gin.Context) {
+		current, err := core.CurrentAIToken()
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "读取密钥配置失败"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"configured": current != ""})
+	})
+
+	// 查看 token 明文，需再次输入管理员密码
+	api.POST("/auth/ai-token/view", func(c *gin.Context) {
+		key := sensitiveAttemptKey(c, "token-view")
+		if until, locked := loginLockedUntil(key, time.Now()); locked {
+			wait := int(time.Until(until).Seconds()) + 1
+			c.JSON(http.StatusTooManyRequests, gin.H{"error": fmt.Sprintf("尝试次数过多，请 %d 秒后重试", wait)})
+			return
+		}
+		var req sensitiveAuthRequest
+		_ = c.ShouldBindJSON(&req)
+		if _, ok := verifyAdminPassword(c, req.Password); !ok {
+			recordLoginFailure(key, time.Now())
+			return
+		}
+		clearLoginFailures(key)
+		token, err := core.CurrentAIToken()
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "读取密钥失败"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"token": token})
+	})
+
+	// 刷新 token：旧的立即失效，需再次输入管理员密码
+	api.POST("/auth/ai-token/refresh", func(c *gin.Context) {
+		key := sensitiveAttemptKey(c, "token-refresh")
+		if until, locked := loginLockedUntil(key, time.Now()); locked {
+			wait := int(time.Until(until).Seconds()) + 1
+			c.JSON(http.StatusTooManyRequests, gin.H{"error": fmt.Sprintf("尝试次数过多，请 %d 秒后重试", wait)})
+			return
+		}
+		var req sensitiveAuthRequest
+		_ = c.ShouldBindJSON(&req)
+		settings, ok := verifyAdminPassword(c, req.Password)
+		if !ok {
+			recordLoginFailure(key, time.Now())
+			return
+		}
+		clearLoginFailures(key)
+		newToken, err := core.GenerateAIToken()
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "生成密钥失败"})
+			return
+		}
+		enc, err := core.EncryptAIToken(settings.SessionSecret, newToken)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "加密密钥失败"})
+			return
+		}
+		settings.AITokenEncrypted = enc
+		if err := core.SaveWebAuthSettings(settings); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "保存密钥失败"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"token": newToken})
+	})
+
+	// 开关「远程访问需要密码」，需再次输入管理员密码
+	api.POST("/auth/require-auth", func(c *gin.Context) {
+		key := sensitiveAttemptKey(c, "require-auth")
+		if until, locked := loginLockedUntil(key, time.Now()); locked {
+			wait := int(time.Until(until).Seconds()) + 1
+			c.JSON(http.StatusTooManyRequests, gin.H{"error": fmt.Sprintf("尝试次数过多，请 %d 秒后重试", wait)})
+			return
+		}
+		var req sensitiveAuthRequest
+		_ = c.ShouldBindJSON(&req)
+		settings, ok := verifyAdminPassword(c, req.Password)
+		if !ok {
+			recordLoginFailure(key, time.Now())
+			return
+		}
+		clearLoginFailures(key)
+		if req.Enabled == nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "缺少 enabled 参数"})
+			return
+		}
+		web := core.GetWebSettings()
+		web.RequireAuth = *req.Enabled
+		if err := core.SaveWebSettings(web); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "保存设置失败"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"requireAuth": web.RequireAuth, "username": settings.Username})
+	})
 }
 
 func renderAuthPage(c *gin.Context, mode string, errMsg string, username string) {

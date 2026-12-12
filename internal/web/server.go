@@ -713,6 +713,9 @@ func StartWithOptions(port string, opts StartOptions) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid settings payload"})
 			return
 		}
+		// 全局密码开关只能通过带二次密码验证的 /auth/require-auth 改，
+		// 防止普通设置保存绕过密码确认。
+		req.RequireAuth = core.GetWebSettings().RequireAuth
 		previousLAN := core.GetWebSettings().LanControlEnabled
 		if err := core.SaveWebSettings(req); err != nil {
 			status := http.StatusInternalServerError
@@ -804,5 +807,6 @@ func bindAuthMiddleware(api *gin.RouterGroup, opts StartOptions) *gin.RouterGrou
 	}
 	configAPI := api.Group("")
 	configAPI.Use(authRequired(core.GetWebAuthSettings))
+	bindSensitiveAuthRoutes(configAPI)
 	return configAPI
 }
