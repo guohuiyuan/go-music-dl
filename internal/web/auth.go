@@ -300,14 +300,23 @@ func isPublicSitePath(path string) bool {
 // 完全不介入，保持项目默认的免登录行为。
 func siteAccessRequired() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		settings := core.GetWebSettings()
-		if !settings.RequireAuth {
-			c.Next()
+		path := strings.TrimPrefix(c.Request.URL.Path, RoutePrefix)
+		public := isPublicSitePath(path)
+
+		settings, err := core.GetWebSettingsStrict()
+		if err != nil {
+			// Fail closed: a broken config store or corrupt JSON must never
+			// silently turn off the remote-access password (zero value false).
+			// Keep public paths reachable so the operator can still log in and
+			// recover, but refuse every other path with 503.
+			if public {
+				c.Next()
+				return
+			}
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "读取站点配置失败，请稍后重试"})
 			return
 		}
-
-		path := strings.TrimPrefix(c.Request.URL.Path, RoutePrefix)
-		if isPublicSitePath(path) {
+		if !settings.RequireAuth || public {
 			c.Next()
 			return
 		}

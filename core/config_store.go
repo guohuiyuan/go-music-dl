@@ -630,24 +630,34 @@ func normalizeSodaClientDir(dir string) string {
 	return filepath.Clean(dir)
 }
 
-func GetWebSettings() WebSettings {
+// GetWebSettingsStrict reads the same settings as GetWebSettings but does not
+// swallow errors. Security switches such as RequireAuth must distinguish
+// "explicitly disabled" from "read failed": treating a read failure as the
+// zero value would silently disable the remote-access password when the
+// config database is broken or the JSON is corrupt.
+func GetWebSettingsStrict() (WebSettings, error) {
 	settings := defaultWebSettings()
 	if err := ensureConfigDB(); err != nil {
-		return settings
+		return settings, err
 	}
 
 	var row configKV
 	if err := configDB.Where("key = ?", webSettingsKey).Limit(1).Find(&row).Error; err != nil {
-		return settings
+		return settings, err
 	}
 	if row.Key == "" {
-		return settings
+		return settings, nil
 	}
 
 	if err := json.Unmarshal([]byte(row.Value), &settings); err != nil {
-		return defaultWebSettings()
+		return defaultWebSettings(), err
 	}
-	return normalizeWebSettings(settings)
+	return normalizeWebSettings(settings), nil
+}
+
+func GetWebSettings() WebSettings {
+	settings, _ := GetWebSettingsStrict()
+	return settings
 }
 
 func SaveWebSettings(settings WebSettings) error {
