@@ -132,13 +132,13 @@ func TestQueuedDownloadTaskPaths(t *testing.T) {
 
 	oldDownloadDirect := queueDownloadSongToWebDAVOnly
 	oldDownloadLocal := queueDownloadWithDedupCheck
-	oldUploadSong := queueUploadSongToWebDAV
-	oldUploadLyric := queueUploadLyricToWebDAV
+	oldUploadSongTargets := queueUploadSongToWebDAVTargets
+	oldUploadLyricTargets := queueUploadLyricToWebDAVTargets
 	t.Cleanup(func() {
 		queueDownloadSongToWebDAVOnly = oldDownloadDirect
 		queueDownloadWithDedupCheck = oldDownloadLocal
-		queueUploadSongToWebDAV = oldUploadSong
-		queueUploadLyricToWebDAV = oldUploadLyric
+		queueUploadSongToWebDAVTargets = oldUploadSongTargets
+		queueUploadLyricToWebDAVTargets = oldUploadLyricTargets
 	})
 
 	queueDownloadWithDedupCheck = func(*model.Song, string, bool, bool, string, core.DownloadDedupIndex) (*core.DownloadedSong, error) {
@@ -151,8 +151,12 @@ func TestQueuedDownloadTaskPaths(t *testing.T) {
 	queueDownloadSongToWebDAVOnly = func(*model.Song, bool, bool, string) (*core.DownloadedSong, error) {
 		return &core.DownloadedSong{Data: []byte("audio"), Filename: "Direct Song.flac"}, nil
 	}
-	queueUploadSongToWebDAV = func(core.WebSettings, string, []byte) error { return nil }
-	queueUploadLyricToWebDAV = func(core.WebSettings, string, string) error { return nil }
+	queueUploadSongToWebDAVTargets = func(core.WebSettings, string, []byte) core.WebDAVUploadResult {
+		return core.WebDAVUploadResult{Total: 1, Succeeded: []string{"target #1"}}
+	}
+	queueUploadLyricToWebDAVTargets = func(core.WebSettings, string, string) core.WebDAVUploadResult {
+		return core.WebDAVUploadResult{Total: 1, Succeeded: []string{"target #1"}}
+	}
 
 	// 本地 + 同步上传：Path 保留真实本地路径，云端位置进 RemotePath。
 	if err := core.SaveWebSettings(core.WebSettings{

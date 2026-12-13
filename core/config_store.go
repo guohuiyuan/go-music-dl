@@ -107,6 +107,11 @@ type WebSettings struct {
 	StartMinimized           bool              `json:"startMinimized"`
 	LanControlEnabled        bool              `json:"lanControlEnabled"`
 	NormalizePlaybackVolume  bool              `json:"normalizePlaybackVolume"`
+
+	// WebDAVTargets 支持同时上传到多个 WebDAV 目标（新增字段，omitempty）。
+	// 为空时完全沿用上面的单目标字段（webdavEnabled/webdavUrl/webdavUsername/
+	// webdavPassword/webdavDir），旧配置文件零改动可用。
+	WebDAVTargets []WebDAVTarget `json:"webdavTargets,omitempty"`
 }
 
 type WebAuthSettings struct {
@@ -291,6 +296,7 @@ func normalizeWebSettings(settings WebSettings) WebSettings {
 	if settings.WebDAVDir == "" {
 		settings.WebDAVDir = DefaultWebDAVDir
 	}
+	settings.WebDAVTargets = normalizeWebDAVTargets(settings.WebDAVTargets)
 	if settings.WebPageSize <= 0 {
 		settings.WebPageSize = DefaultWebPageSize
 	}
@@ -530,7 +536,7 @@ func validateWebSettings(settings WebSettings) error {
 		}
 		seen[shortcut.value] = shortcut.name
 	}
-	return nil
+	return validateWebDAVTargets(settings)
 }
 
 func normalizeDefaultAudioQuality(value string) string {
@@ -651,12 +657,16 @@ func SaveWebSettings(settings WebSettings) error {
 		return err
 	}
 
+	previous := GetWebSettings()
 	if strings.TrimSpace(settings.WebDAVPassword) == "" {
-		settings.WebDAVPassword = GetWebSettings().WebDAVPassword
+		settings.WebDAVPassword = previous.WebDAVPassword
 	}
 	if strings.TrimSpace(settings.SodaSignerToken) == "" {
-		settings.SodaSignerToken = GetWebSettings().SodaSignerToken
+		settings.SodaSignerToken = previous.SodaSignerToken
 	}
+	// 页面从不回显密码，多目标保存时密码字段必然为空：按 URL+Dir 继承旧值，
+	// 兼容的旧单目标密码也参与继承（第一次切到多目标时不会丢密码）。
+	settings.WebDAVTargets = inheritWebDAVTargetPasswords(settings.WebDAVTargets, previous)
 	settings = normalizeWebSettings(settings)
 	if err := validateWebSettings(settings); err != nil {
 		return err

@@ -14,10 +14,10 @@ import (
 // These seams keep the queue path contract testable without downloading from a
 // real music source. Production values are the core implementations.
 var (
-	queueDownloadSongToWebDAVOnly = core.DownloadSongToWebDAVOnly
-	queueDownloadWithDedupCheck   = core.DownloadWithDedupCheckWithTemplate
-	queueUploadSongToWebDAV       = core.UploadSongToWebDAV
-	queueUploadLyricToWebDAV      = core.UploadLyricToWebDAV
+	queueDownloadSongToWebDAVOnly   = core.DownloadSongToWebDAVOnly
+	queueDownloadWithDedupCheck     = core.DownloadWithDedupCheckWithTemplate
+	queueUploadSongToWebDAVTargets  = core.UploadSongToWebDAVTargets
+	queueUploadLyricToWebDAVTargets = core.UploadLyricToWebDAVTargets
 )
 
 type queueSongRequest struct {
@@ -165,8 +165,7 @@ func processQueuedDownload(input core.DownloadTaskInput) (core.DownloadTaskResul
 		if err != nil {
 			return core.DownloadTaskResult{}, err
 		}
-		remoteDir := strings.Trim(strings.TrimSpace(settings.WebDAVDir), "/")
-		remoteDisplay := "WebDAV:" + remoteDir + "/" + result.Filename
+		remoteDisplay := core.WebDAVRemoteDisplay(settings, result.Filename)
 		if result.Skipped {
 			return core.DownloadTaskResult{Status: core.DownloadStatusSkipped, RemotePath: remoteDisplay, Warning: result.Warning}, nil
 		}
@@ -183,17 +182,20 @@ func processQueuedDownload(input core.DownloadTaskInput) (core.DownloadTaskResul
 	}
 	indexSavedLocalMusicFile(result, input.Directory)
 	if core.WebDAVConfigured(settings) {
-		if err := queueUploadSongToWebDAV(settings, result.Filename, result.Data); err != nil {
-			outcome.Warning += " WebDAV: " + err.Error()
-		} else {
+		// 多目标：逐个上传、失败隔离。部分目标失败时任务仍算成功，
+		// 但只要有一个目标收到文件就写 RemotePath，失败清单进 Warning。
+		uploads := queueUploadSongToWebDAVTargets(settings, result.Filename, result.Data)
+		if uploads.AnySucceeded() {
 			// 本地 + 云端双写：Path 保留真实本地路径（reveal 可用），云端位置放 RemotePath
-			remoteDir := strings.Trim(strings.TrimSpace(settings.WebDAVDir), "/")
-			outcome.RemotePath = "WebDAV:" + remoteDir + "/" + result.Filename
-			if strings.TrimSpace(result.Lyric) != "" && settings.DownloadLyricsToLocal {
-				lrcName := strings.TrimSuffix(result.Filename, path.Ext(result.Filename)) + ".lrc"
-				if err := queueUploadLyricToWebDAV(settings, lrcName, result.Lyric); err != nil {
-					outcome.Warning += " WebDAV lyric: " + err.Error()
-				}
+			outcome.RemotePath = core.WebDAVRemoteDisplay(settings, result.Filename)
+		}
+		if err := uploads.Error(); err != nil {
+			outcome.Warning += " WebDAV: " + err.Error()
+		}
+		if uploads.AnySucceeded() && strings.TrimSpace(result.Lyric) != "" && settings.DownloadLyricsToLocal {
+			lrcName := strings.TrimSuffix(result.Filename, path.Ext(result.Filename)) + ".lrc"
+			if err := queueUploadLyricToWebDAVTargets(settings, lrcName, result.Lyric).Error(); err != nil {
+				outcome.Warning += " WebDAV lyric: " + err.Error()
 			}
 		}
 	}

@@ -1573,6 +1573,99 @@ body.vg-open .aplayer.aplayer-fixed {
 }
 .cookie-input-row { display: flex; align-items: center; gap: 8px; }
 .cookie-input-row input { flex: 1; min-width: 0; }
+/* 多 WebDAV 目标编辑区：复用 .cookie-item / .setting-toggle / .setting-hint 的既有样式 */
+.webdav-targets-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+.webdav-targets-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: #718096;
+}
+.webdav-target-add {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: #fff;
+    color: var(--primary-deep);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.webdav-target-add:hover {
+    border-color: var(--primary-color);
+    background: var(--primary-faint);
+}
+.webdav-target-row {
+    padding: 10px;
+    margin-bottom: 10px;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    background: #fff;
+}
+.webdav-target-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+.webdav-target-head-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+.webdav-target-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: #4a5568;
+    flex-shrink: 0;
+}
+.webdav-target-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: #fff;
+    color: #94a3b8;
+    cursor: pointer;
+}
+.webdav-target-remove:hover {
+    color: #ef4444;
+    border-color: #fecaca;
+}
+.webdav-target-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 10px;
+}
+.webdav-target-grid .cookie-item { margin-bottom: 10px; }
+.webdav-target-grid .webdav-target-wide { grid-column: 1 / -1; }
+html[data-theme="dark"] .webdav-targets-title { color: #94a3b8; }
+html[data-theme="dark"] :is(.webdav-target-row, .webdav-target-add, .webdav-target-remove) {
+    border-color: #253247;
+    background-color: #111827;
+    color: #cbd5e1;
+}
+html[data-theme="dark"] .webdav-target-remove:hover {
+    color: #f87171;
+    border-color: #7f1d1d;
+}
+@media (max-width: 640px) {
+    .webdav-target-grid { grid-template-columns: 1fr; }
+}
 .cookie-qr-btn {
     flex-shrink: 0;
     border: none;

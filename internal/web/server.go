@@ -110,6 +110,10 @@ func setDownloadHeader(c *gin.Context, filename string) {
 func publicWebSettings() core.WebSettings {
 	settings := core.GetWebSettings()
 	settings.WebDAVPassword = ""
+	// 多目标同样不回显密码：留空保存时由 core 按 URL+Dir 继承已保存的密码。
+	for index := range settings.WebDAVTargets {
+		settings.WebDAVTargets[index].Password = ""
+	}
 	// 签名服务 token 等同取流能力，不回显到页面（留空保存时保留旧值）。
 	settings.SodaSignerToken = ""
 	return settings

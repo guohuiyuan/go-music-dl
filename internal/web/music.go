@@ -1279,13 +1279,12 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 					c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
 					return
 				}
-				remoteDir := strings.Trim(strings.TrimSpace(settings.WebDAVDir), "/")
 				payload := gin.H{
 					"status":      "ok",
 					"saved":       false,
 					"webdav":      true,
 					"filename":    result.Filename,
-					"remote_path": "WebDAV:" + remoteDir + "/" + result.Filename,
+					"remote_path": core.WebDAVRemoteDisplay(settings, result.Filename),
 					"skipped":     result.Skipped,
 				}
 				if result.Warning != "" {
@@ -1312,13 +1311,22 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 
 			webdavError := ""
 			if !result.Skipped && core.WebDAVConfigured(settings) {
-				if err := core.UploadSongToWebDAV(settings, result.Filename, result.Data); err != nil {
+				// 多目标：逐个上传、失败隔离；部分目标失败时本地文件仍可用，
+				// 失败清单汇总进 webdav_error 供前端提示。
+				uploads := core.UploadSongToWebDAVTargets(settings, result.Filename, result.Data)
+				if err := uploads.Error(); err != nil {
 					webdavError = err.Error()
-				} else if strings.TrimSpace(result.Lyric) != "" && settings.DownloadLyricsToLocal {
+				}
+				if uploads.AnySucceeded() && strings.TrimSpace(result.Lyric) != "" && settings.DownloadLyricsToLocal {
 					// 与批量队列双写行为对齐：单曲保存本地时也同步上传 .lrc sidecar
 					lrcName := strings.TrimSuffix(result.Filename, path.Ext(result.Filename)) + ".lrc"
-					if err := core.UploadLyricToWebDAV(settings, lrcName, result.Lyric); err != nil {
-						webdavError = "WebDAV lyric: " + err.Error()
+					if err := core.UploadLyricToWebDAVTargets(settings, lrcName, result.Lyric).Error(); err != nil {
+						lyricError := "WebDAV lyric: " + err.Error()
+						if webdavError == "" {
+							webdavError = lyricError
+						} else {
+							webdavError += "; " + lyricError
+						}
 					}
 				}
 			}
