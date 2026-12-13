@@ -4,11 +4,16 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
 )
 
-// maxWebDAVTargets 限制单份配置里的目标数量：每个目标都是一次串行 PUT，
+// maxWebDAVTargets 限制单份配置里的目标数量：每个目标都是一次 PUT，
 // 数量失控会成倍放大下载收尾耗时，也几乎不可能是真实需求。
 const maxWebDAVTargets = 16
+
+// webDAVUploadConcurrencyLimit 是多目标上传的并发上限。
+// 目标可能指向同一台云端，同时打开的连接太多容易被限流，因此固定在 4 路以内。
+const webDAVUploadConcurrencyLimit = 4
 
 // WebDAVTarget 描述一个 WebDAV 上传目标。
 //
@@ -226,12 +231,53 @@ func UploadLyricToWebDAVTargets(settings WebSettings, filename string, lyric str
 	return uploadBytesToWebDAVTargets(settings, filename, []byte(content))
 }
 
+// webDAVUploadWorkers 返回一次上传实际要同时运行的目标数。
+// 单目标保持原来的同步路径，不额外开 goroutine；多目标最多 4 路并发。
+func webDAVUploadWorkers(targetCount int) int {
+	if targetCount <= 1 {
+		return targetCount
+	}
+	return min(targetCount, webDAVUploadConcurrencyLimit)
+}
+
 func uploadBytesToWebDAVTargets(settings WebSettings, filename string, data []byte) WebDAVUploadResult {
 	targets := WebDAVEnabledTargets(settings)
+	if len(targets) == 0 {
+		return WebDAVUploadResult{}
+	}
+
+	// 单目标不走并发：绝大多数用户只配一个目标，没必要为它开 goroutine。
+	if len(targets) == 1 {
+		errs := []error{uploadBytesToTarget(targets[0], filename, data)}
+		return aggregateWebDAVUploadResult(targets, errs)
+	}
+
+	// 每个目标只写自己下标的 errs，任务之间不共享状态；wg.Wait 保证函数返回时
+	// 所有 goroutine 都已经结束。每个 PUT 受 webDAVHTTPClient 的超时约束，
+	// 目标无响应时 goroutine 也会在超时后退出，不会泄漏。
+	errs := make([]error, len(targets))
+	sem := make(chan struct{}, webDAVUploadWorkers(len(targets)))
+	var wg sync.WaitGroup
+	for index := range targets {
+		wg.Add(1)
+		go func(index int) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			errs[index] = uploadBytesToTarget(targets[index], filename, data)
+		}(index)
+	}
+	wg.Wait()
+	return aggregateWebDAVUploadResult(targets, errs)
+}
+
+// aggregateWebDAVUploadResult 按配置顺序汇总结果：
+// Succeeded / Failed 的顺序只取决于 targets，与各目标的完成先后无关。
+func aggregateWebDAVUploadResult(targets []WebDAVTarget, errs []error) WebDAVUploadResult {
 	result := WebDAVUploadResult{Total: len(targets)}
 	for index, target := range targets {
 		name := webDAVTargetName(target, index)
-		if err := uploadBytesToTarget(target, filename, data); err != nil {
+		if err := errs[index]; err != nil {
 			result.Failed = append(result.Failed, WebDAVUploadFailure{
 				Name: name,
 				URL:  target.URL,
