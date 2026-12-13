@@ -954,17 +954,26 @@ func DetectAudioExt(data []byte) string {
 }
 
 func DetectAudioExtBySignature(data []byte) string {
+	if ext := detectRawAudioExtBySignature(data); ext != "" {
+		return ext
+	}
+	if len(data) >= 3 && bytes.Equal(data[:3], []byte{'I', 'D', '3'}) {
+		if payload, ok := skipLeadingID3v2(data); ok {
+			if ext := detectRawAudioExtBySignature(payload); ext != "" {
+				return ext
+			}
+		}
+		return "mp3"
+	}
+	return ""
+}
+
+func detectRawAudioExtBySignature(data []byte) string {
 	if len(data) >= 16 && bytes.Equal(data[:16], []byte{0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11, 0xA6, 0xD9, 0x00, 0xAA, 0x00, 0x62, 0xCE, 0x6C}) {
 		return "wma"
 	}
 	if len(data) >= 4 && bytes.Equal(data[:4], []byte{'f', 'L', 'a', 'C'}) {
 		return "flac"
-	}
-	if len(data) >= 3 && bytes.Equal(data[:3], []byte{'I', 'D', '3'}) {
-		return "mp3"
-	}
-	if len(data) >= 2 && data[0] == 0xFF && (data[1]&0xE0) == 0xE0 {
-		return "mp3"
 	}
 	if len(data) >= 4 && bytes.Equal(data[:4], []byte{'O', 'g', 'g', 'S'}) {
 		return "ogg"
@@ -972,7 +981,31 @@ func DetectAudioExtBySignature(data []byte) string {
 	if len(data) >= 12 && bytes.Equal(data[4:8], []byte{'f', 't', 'y', 'p'}) {
 		return "m4a"
 	}
+	if len(data) >= 2 && data[0] == 0xFF && (data[1]&0xE0) == 0xE0 && (data[1]&0x18) != 0x08 && (data[1]&0x06) != 0 {
+		return "mp3"
+	}
 	return ""
+}
+
+func skipLeadingID3v2(data []byte) ([]byte, bool) {
+	rest := data
+	skipped := false
+	for len(rest) >= 10 && bytes.Equal(rest[:3], []byte{'I', 'D', '3'}) {
+		if rest[3] == 0xFF || rest[4] == 0xFF || (rest[6]|rest[7]|rest[8]|rest[9])&0x80 != 0 {
+			break
+		}
+		size := int(rest[6])<<21 | int(rest[7])<<14 | int(rest[8])<<7 | int(rest[9])
+		tagLen := 10 + size
+		if rest[5]&0x10 != 0 {
+			tagLen += 10
+		}
+		if tagLen > len(rest) {
+			break
+		}
+		rest = rest[tagLen:]
+		skipped = true
+	}
+	return rest, skipped
 }
 
 func DetectAudioExtByContentType(contentType string) string {
