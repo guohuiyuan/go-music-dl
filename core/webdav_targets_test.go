@@ -310,7 +310,83 @@ func TestSaveWebSettingsRejectsDuplicateWebDAVTargets(t *testing.T) {
 	}
 }
 
-// 页面不回显密码：保存时密码为空必须按 URL+Dir 继承（含旧单目标字段）。
+// 同一实例、同一 URL、同一远端目录，用户名不同就是不同目标：
+// 不同用户各自有 base_path，远端目录相同也不冲突，保存必须放行。
+func TestSaveWebSettingsAllowsSameEndpointDifferentUsers(t *testing.T) {
+	setupWebDAVSettingsDB(t)
+
+	settings := WebSettings{
+		WebDAVEnabled: true,
+		WebDAVTargets: []WebDAVTarget{
+			{Name: "有道", URL: "http://127.0.0.1:5244/dav/", Username: "music-ydc", Password: "pass-ydc", Dir: "music", Enabled: true},
+			{Name: "本地", URL: "http://127.0.0.1:5244/dav", Username: "music", Password: "pass-local", Dir: "music", Enabled: true},
+			{Name: "R2", URL: "http://127.0.0.1:5244/dav/", Username: "music-r2", Password: "pass-r2", Dir: "music", Enabled: true},
+		},
+	}
+	if err := SaveWebSettings(settings); err != nil {
+		t.Fatalf("targets differing only by username should be allowed: %v", err)
+	}
+	saved := GetWebSettings()
+	if len(saved.WebDAVTargets) != 3 {
+		t.Fatalf("saved targets = %#v, want all 3 rows kept", saved.WebDAVTargets)
+	}
+	for index, want := range []string{"pass-ydc", "pass-local", "pass-r2"} {
+		if got := saved.WebDAVTargets[index].Password; got != want {
+			t.Fatalf("target %d password = %q, want %q", index, got, want)
+		}
+	}
+}
+
+// 用户名也相同才是真正的重复目标；用户名大小写不同按同一个用户处理。
+func TestSaveWebSettingsRejectsDuplicateTargetsWithSameUsername(t *testing.T) {
+	setupWebDAVSettingsDB(t)
+
+	settings := WebSettings{
+		WebDAVEnabled: true,
+		WebDAVTargets: []WebDAVTarget{
+			{Name: "A", URL: "https://dav.example.com/dav", Username: "music", Dir: "music", Enabled: true},
+			{Name: "B", URL: "https://DAV.example.com/dav/", Username: "Music", Dir: "/music/", Enabled: true},
+		},
+	}
+	err := SaveWebSettings(settings)
+	if !errors.Is(err, ErrInvalidWebSettings) {
+		t.Fatalf("same url+dir+username should be rejected with ErrInvalidWebSettings, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "duplicates") {
+		t.Fatalf("duplicate error should explain the conflict, got %v", err)
+	}
+
+	// 只改用户名，就是另一份合法目标。
+	settings.WebDAVTargets[1].Username = "music-r2"
+	if err := SaveWebSettings(settings); err != nil {
+		t.Fatalf("target with a different username should be allowed: %v", err)
+	}
+}
+
+// 匿名 WebDAV（用户名为空）仍然只靠 URL+Dir 判重，两个空用户名不能并存。
+func TestSaveWebSettingsRejectsDuplicateAnonymousTargets(t *testing.T) {
+	setupWebDAVSettingsDB(t)
+
+	settings := WebSettings{
+		WebDAVEnabled: true,
+		WebDAVTargets: []WebDAVTarget{
+			{Name: "A", URL: "https://dav.example.com/dav", Dir: "music", Enabled: true},
+			{Name: "B", URL: "https://dav.example.com/dav/", Dir: "/music/", Enabled: true},
+		},
+	}
+	err := SaveWebSettings(settings)
+	if !errors.Is(err, ErrInvalidWebSettings) {
+		t.Fatalf("two anonymous targets with same url+dir should be rejected, got %v", err)
+	}
+
+	// 匿名目标旁边可以再挂一个带用户名的目标。
+	settings.WebDAVTargets[1].Username = "backup"
+	if err := SaveWebSettings(settings); err != nil {
+		t.Fatalf("anonymous target plus named target should be allowed: %v", err)
+	}
+}
+
+// 页面不回显密码：保存时密码为空必须按 URL+Dir+Username 继承（含旧单目标字段）。
 func TestSaveWebSettingsInheritsWebDAVTargetPasswords(t *testing.T) {
 	setupWebDAVSettingsDB(t)
 
@@ -361,6 +437,74 @@ func TestSaveWebSettingsInheritsWebDAVTargetPasswords(t *testing.T) {
 	migrated := GetWebSettings()
 	if got := migrated.WebDAVTargets[0].Password; got != "legacy-secret" {
 		t.Fatalf("migrated target password = %q, want legacy-secret", got)
+	}
+}
+
+// 同 URL+Dir、不同用户时，密码必须按用户名分别继承，不能串到别的目标上。
+func TestSaveWebSettingsInheritsPasswordsPerUser(t *testing.T) {
+	setupWebDAVSettingsDB(t)
+
+	if err := SaveWebSettings(WebSettings{
+		WebDAVEnabled: true,
+		WebDAVTargets: []WebDAVTarget{
+			{URL: "http://127.0.0.1:5244/dav", Username: "music-ydc", Password: "pass-ydc", Dir: "music", Enabled: true},
+			{URL: "http://127.0.0.1:5244/dav", Username: "music", Password: "pass-local", Dir: "music", Enabled: true},
+			{URL: "http://127.0.0.1:5244/dav", Username: "music-r2", Password: "pass-r2", Dir: "music", Enabled: true},
+		},
+	}); err != nil {
+		t.Fatalf("initial save: %v", err)
+	}
+
+	// 模拟 GET /music/settings 脱敏后原样回存。
+	saved := GetWebSettings()
+	for index := range saved.WebDAVTargets {
+		saved.WebDAVTargets[index].Password = ""
+	}
+	if err := SaveWebSettings(saved); err != nil {
+		t.Fatalf("save without passwords: %v", err)
+	}
+	reloaded := GetWebSettings()
+	for index, want := range []string{"pass-ydc", "pass-local", "pass-r2"} {
+		if got := reloaded.WebDAVTargets[index].Password; got != want {
+			t.Fatalf("target %d password = %q, want %q", index, got, want)
+		}
+	}
+}
+
+// 判重键的归一化：URL 的 scheme/host 与用户名不区分大小写，URL 末尾斜杠和目录首尾
+// 斜杠忽略，目录本身大小写敏感，空用户名可用。
+func TestWebDAVTargetKeyNormalization(t *testing.T) {
+	equivalent := []WebDAVTarget{
+		{URL: "https://DAV.example.com/dav/", Username: " Music ", Dir: "/music/"},
+		{URL: "https://dav.example.com/dav", Username: "music", Dir: "music"},
+	}
+	if left, right := webDAVTargetKey(equivalent[0]), webDAVTargetKey(equivalent[1]); left != right {
+		t.Fatalf("equivalent targets should share a key: %q != %q", left, right)
+	}
+
+	distinct := []WebDAVTarget{
+		{URL: "https://dav.example.com/dav", Username: "music", Dir: "music"},
+		{URL: "https://dav.example.com/dav", Username: "music", Dir: "Music"},
+		{URL: "https://dav.example.com/dav", Username: "music-r2", Dir: "music"},
+		{URL: "https://dav.example.com/dav", Dir: "music"},
+		{URL: "https://other.example.com/dav", Username: "music", Dir: "music"},
+	}
+	seen := map[string]bool{}
+	for _, target := range distinct {
+		key := webDAVTargetKey(target)
+		if seen[key] {
+			t.Fatalf("distinct targets collided on key %q: %#v", key, target)
+		}
+		seen[key] = true
+	}
+
+	// 没有 scheme/host 的地址沿用原来的 TrimRight 兜底。
+	noScheme := []WebDAVTarget{
+		{URL: "dav.example.com/dav/", Username: "music", Dir: "music"},
+		{URL: "dav.example.com/dav", Username: "music", Dir: "music"},
+	}
+	if left, right := webDAVTargetKey(noScheme[0]), webDAVTargetKey(noScheme[1]); left != right {
+		t.Fatalf("trailing slash should be ignored without scheme: %q != %q", left, right)
 	}
 }
 

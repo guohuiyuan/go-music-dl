@@ -664,7 +664,7 @@ func SaveWebSettings(settings WebSettings) error {
 	if strings.TrimSpace(settings.SodaSignerToken) == "" {
 		settings.SodaSignerToken = previous.SodaSignerToken
 	}
-	// 页面从不回显密码，多目标保存时密码字段必然为空：按 URL+Dir 继承旧值，
+	// 页面从不回显密码，多目标保存时密码字段必然为空：按 URL+Dir+Username 继承旧值，
 	// 兼容的旧单目标密码也参与继承（第一次切到多目标时不会丢密码）。
 	settings.WebDAVTargets = inheritWebDAVTargetPasswords(settings.WebDAVTargets, previous)
 	settings = normalizeWebSettings(settings)

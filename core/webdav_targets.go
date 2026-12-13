@@ -101,6 +101,10 @@ func normalizeWebDAVTargets(targets []WebDAVTarget) []WebDAVTarget {
 
 // webDAVTargetKey 生成「同一目标」的判重键：URL 的 scheme/host 不区分大小写、
 // 路径去掉末尾斜杠，远端目录按原样比较（大小写敏感，避免误伤合法目录）。
+//
+// 用户名必须参与判重，并且与 internal/web/auth.go 的登录逻辑一样不区分大小写：
+// 同一个 WebDAV 实例上，不同用户可以有各自的 base_path，远端目录相同也不冲突，
+// 只按 URL+Dir 判重会把这种合法的多目标配置误判成重复。
 func webDAVTargetKey(target WebDAVTarget) string {
 	base := strings.TrimSpace(target.URL)
 	if parsed, err := url.Parse(base); err == nil && parsed.Scheme != "" && parsed.Host != "" {
@@ -117,7 +121,8 @@ func webDAVTargetKey(target WebDAVTarget) string {
 		base = strings.TrimRight(base, "/")
 	}
 	dir := strings.Trim(strings.TrimSpace(target.Dir), "/")
-	return base + "|" + dir
+	username := strings.ToLower(strings.TrimSpace(target.Username))
+	return base + "|" + dir + "|" + username
 }
 
 // webDAVTargetName 返回目标的展示名：优先用用户填写的名称，否则用序号兜底。
@@ -167,8 +172,9 @@ func WebDAVEnabledTargets(settings WebSettings) []WebDAVTarget {
 }
 
 // inheritWebDAVTargetPasswords 为「密码留空」的目标继承已保存的密码。
-// 页面从不回显密码，保存时密码字段必然为空；这里按 URL+Dir 匹配旧配置
-// （含旧单目标字段合成的目标），从而做到「不回显也不丢密码」。
+// 页面从不回显密码，保存时密码字段必然为空；这里按 URL+Dir+Username 匹配旧配置
+// （含旧单目标字段合成的目标），从而做到「不回显也不丢密码」。用户名也参与匹配，
+// 同一实例上不同用户的密码才不会串到别的目标上。
 func inheritWebDAVTargetPasswords(targets []WebDAVTarget, previous WebSettings) []WebDAVTarget {
 	if len(targets) == 0 {
 		return targets
@@ -256,7 +262,7 @@ func WebDAVRemoteDisplay(settings WebSettings, filename string) string {
 	return display
 }
 
-// validateWebDAVTargets 校验多目标配置：数量上限 + 启用目标不得重复（同 URL+Dir）。
+// validateWebDAVTargets 校验多目标配置：数量上限 + 启用目标不得重复（同 URL+Dir+Username）。
 // 禁用的重复行允许保留，方便用户临时关闭某个目标而不必删除配置。
 func validateWebDAVTargets(settings WebSettings) error {
 	if len(settings.WebDAVTargets) > maxWebDAVTargets {
@@ -270,7 +276,7 @@ func validateWebDAVTargets(settings WebSettings) error {
 		key := webDAVTargetKey(target)
 		name := webDAVTargetName(target, index)
 		if previous, exists := seen[key]; exists {
-			return fmt.Errorf("%w: webdav target %q duplicates %q (same url and dir)", ErrInvalidWebSettings, name, previous)
+			return fmt.Errorf("%w: webdav target %q duplicates %q (same url, dir and username)", ErrInvalidWebSettings, name, previous)
 		}
 		seen[key] = name
 	}
