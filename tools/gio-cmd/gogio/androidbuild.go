@@ -493,6 +493,7 @@ func exeAndroid(tmpDir string, tools *androidTools, bi *buildInfo, extraJars, pe
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
 	<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+	<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
 	<application {{.IconSnip}} android:label="{{.AppName}}"  android:usesCleartextTraffic="true">
 		<activity android:name="org.gioui.GioActivity"
 			android:label="{{.AppName}}"
@@ -519,6 +520,9 @@ func exeAndroid(tmpDir string, tools *androidTools, bi *buildInfo, extraJars, pe
 		<service android:name="org.gioui.MusicDLPlaybackService"
 			android:exported="false"
 			android:foregroundServiceType="mediaPlayback" />
+		<provider android:name="org.gioui.MusicDLUpdateProvider"
+			android:authorities="{{.AppID}}.updates"
+			android:exported="false" android:grantUriPermissions="true" />
 	</application>
 </manifest>`)
 	var manifestBuffer bytes.Buffer

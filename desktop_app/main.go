@@ -344,6 +344,7 @@ func main() {
 	}
 	os.Setenv("MUSIC_DL_CONFIG_DB", path+"/settings.db")
 	os.Setenv("MUSIC_DL_COOKIE_FILE", path+"/cookies.json")
+	configureAppUpdates(path)
 
 	initialNav := startInitialNavigation(appshell.DefaultPort)
 

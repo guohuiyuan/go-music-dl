@@ -23,16 +23,19 @@ const githubRequestTimeout = 5 * time.Second
 var githubAPIBaseURL = "https://api.github.com"
 
 type githubRelease struct {
-	TagName string `json:"tag_name"`
-	Name    string `json:"name"`
-	HTMLURL string `json:"html_url"`
-	Body    string `json:"body"`
-	Assets  []struct {
-		Name               string `json:"name"`
-		BrowserDownloadURL string `json:"browser_download_url"`
-		Size               int64  `json:"size"`
-		ContentType        string `json:"content_type"`
-	} `json:"assets"`
+	TagName string        `json:"tag_name"`
+	Name    string        `json:"name"`
+	HTMLURL string        `json:"html_url"`
+	Body    string        `json:"body"`
+	Assets  []githubAsset `json:"assets"`
+}
+
+type githubAsset struct {
+	Name               string `json:"name"`
+	BrowserDownloadURL string `json:"browser_download_url"`
+	Size               int64  `json:"size"`
+	ContentType        string `json:"content_type"`
+	Digest             string `json:"digest"`
 }
 
 type updateAsset struct {
@@ -49,6 +52,10 @@ type updateCheckResponse struct {
 	CurrentVersion  string        `json:"current_version"`
 	LatestVersion   string        `json:"latest_version"`
 	UpdateAvailable bool          `json:"update_available"`
+	CanInstall      bool          `json:"can_install"`
+	InstallSize     string        `json:"install_size,omitempty"`
+	InstallMode     string        `json:"install_mode,omitempty"`
+	RestartRequired bool          `json:"restart_required"`
 	ReleaseName     string        `json:"release_name"`
 	ReleaseURL      string        `json:"release_url"`
 	DownloadURL     string        `json:"download_url"`
@@ -61,7 +68,22 @@ type updateCheckResponse struct {
 	CheckedAt       time.Time     `json:"checked_at"`
 }
 
-func RegisterUpdateRoutes(api *gin.RouterGroup) {
+func RegisterUpdateRoutes(api *gin.RouterGroup, desktop bool) {
+	var installer *desktopInstaller
+	if desktop {
+		installer = currentDesktopInstaller()
+	}
+	if installer != nil {
+		api.POST("/app_update/install", installer.install)
+		api.GET("/app_update/progress", func(c *gin.Context) {
+			if !isLoopbackOpenDownloadRequest(c.Request) {
+				c.AbortWithStatus(http.StatusForbidden)
+				return
+			}
+			c.Header("Cache-Control", "no-store")
+			c.JSON(http.StatusOK, gin.H{"percent": installer.progress.Load()})
+		})
+	}
 	api.GET("/app_update/check", func(c *gin.Context) {
 		settings := core.GetWebSettings()
 		repoURL := strings.TrimSpace(c.DefaultQuery("repo", settings.UpdateRepoURL))
@@ -75,6 +97,40 @@ func RegisterUpdateRoutes(api *gin.RouterGroup) {
 		if err != nil {
 			c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
 			return
+		}
+		if result.UpdateAvailable && result.RepoURL == core.DefaultUpdateRepoURL {
+			if os.Getenv("MUSIC_DL_CONTAINER") == "1" {
+				result.InstallMode = "compose"
+			} else if !desktop {
+				result.InstallMode = "cli"
+			} else if runtime.GOOS == "ios" {
+				for _, asset := range result.Assets {
+					if asset.Name == "music-dl-ios-unsigned.ipa" {
+						result.InstallMode = "ios"
+						result.DownloadURL = core.DefaultUpdateRepoURL + "/releases/download/v" + result.LatestVersion + "/" + asset.Name
+						break
+					}
+				}
+			}
+		}
+		if installer != nil && isLoopbackOpenDownloadRequest(c.Request) {
+			result.RestartRequired = installer.installed.Load()
+			if result.RestartRequired {
+				result.InstallMode = runtime.GOOS
+			}
+			if !result.RestartRequired && result.UpdateAvailable && result.RepoURL == core.DefaultUpdateRepoURL {
+				for _, asset := range result.Assets {
+					if asset.Name == installer.archive {
+						result.CanInstall = true
+						result.InstallSize = asset.SizeText
+						result.InstallMode = runtime.GOOS
+						if installer.openPackage != nil && runtime.GOOS != "android" {
+							result.InstallMode = "package"
+						}
+						break
+					}
+				}
+			}
 		}
 		c.JSON(http.StatusOK, result)
 	})
@@ -354,12 +410,7 @@ func versionNumberParts(version string) []int {
 	return parts
 }
 
-func preferredUpdateAssetIndex(assets []struct {
-	Name               string `json:"name"`
-	BrowserDownloadURL string `json:"browser_download_url"`
-	Size               int64  `json:"size"`
-	ContentType        string `json:"content_type"`
-}) int {
+func preferredUpdateAssetIndex(assets []githubAsset) int {
 	if len(assets) == 0 {
 		return -1
 	}

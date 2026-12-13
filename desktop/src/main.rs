@@ -427,6 +427,10 @@ fn start_backend(
 
     // Use the verified writable data directory for every backend-owned file.
     cmd.env("MUSIC_DL_DATA_DIR", app_data_dir);
+    // Update the launcher (or its application package), never the extracted backend.
+    if let Ok(exe) = env::current_exe() {
+        cmd.env("MUSIC_DL_DESKTOP_EXE", exe);
+    }
 
     if let Some(file) = log_file {
         if let Ok(stdout) = file.try_clone() {

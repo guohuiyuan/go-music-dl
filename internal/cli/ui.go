@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/guohuiyuan/go-music-dl/core"
+	"github.com/guohuiyuan/go-music-dl/internal/web"
 	"github.com/guohuiyuan/music-lib/apple"
 	"github.com/guohuiyuan/music-lib/bilibili"
 	"github.com/guohuiyuan/music-lib/fivesing"
@@ -603,8 +605,10 @@ type modelState struct {
 	switchTotal int
 	switched    int
 
-	err       error
-	statusMsg string // 底部状态栏消息
+	err                        error
+	statusMsg                  string // 底部状态栏消息
+	cancelUpdate               context.CancelFunc
+	updateOffer, updateMessage string
 
 	// 试听播放 (ffplay)
 	playCmd      *exec.Cmd // 当前 ffplay 进程
@@ -675,9 +679,25 @@ func (m modelState) Init() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
+type updateResult struct{ message, version string }
+
 func (m modelState) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case updateResult:
+		m.cancelUpdate = nil
+		m.updateOffer, m.updateMessage = msg.version, msg.message
+		if msg.version != "" {
+			m.updateMessage += "，再按 F8 安装，Esc 取消"
+		}
+		return m, nil
 	case tea.KeyMsg:
+		if m.cancelUpdate != nil {
+			if msg.Type == tea.KeyEsc || msg.String() == "ctrl+c" {
+				m.cancelUpdate()
+				m.updateMessage = "正在取消更新…"
+			}
+			return m, nil
+		}
 		if msg.String() == "ctrl+c" {
 			m.stopPlayback()
 			return m, tea.Quit
@@ -717,6 +737,32 @@ func (m modelState) updateInput(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
+		if msg.Type == tea.KeyF8 {
+			expected := m.updateOffer
+			ctx, cancel := context.WithCancel(context.Background())
+			m.cancelUpdate = cancel
+			m.updateMessage = "正在检查新版…"
+			if expected != "" {
+				m.updateMessage = "正在下载、校验并安装，Esc 取消…"
+			}
+			return m, func() tea.Msg {
+				defer cancel()
+				message, version, err := web.UpdateCLI(ctx, expected == "", expected)
+				if err != nil && ctx.Err() != nil {
+					return updateResult{message: "已取消更新"}
+				}
+				if err != nil {
+					return updateResult{message: err.Error()}
+				}
+				return updateResult{message: message, version: version}
+			}
+		}
+		if m.updateOffer != "" {
+			m.updateOffer, m.updateMessage = "", ""
+			if msg.Type == tea.KeyEsc {
+				return m, nil
+			}
+		}
 		if msg.Type == tea.KeyTab {
 			m.searchType = nextSearchType(m.searchType)
 			m.textInput.Placeholder = placeholderForSearchType(m.searchType)
@@ -1806,7 +1852,10 @@ func (m modelState) renderInputView() string {
 	s.WriteString(m.textInput.View())
 	s.WriteString(fmt.Sprintf("\n\n(当前源: %v)", getSourceDisplay(m.sources)))
 	s.WriteString(fmt.Sprintf("\n(当前模式: %s搜索)", searchTypeLabel(m.searchType)))
-	s.WriteString("\n(按 Enter 搜索/解析, Tab 切换单曲/歌单/专辑, w 每日推荐, Ctrl+C 退出)")
+	s.WriteString("\n(按 Enter 搜索/解析, Tab 切换单曲/歌单/专辑, w 每日推荐, F8 检查更新, Ctrl+C 退出)")
+	if m.updateMessage != "" {
+		s.WriteString("\n" + m.updateMessage)
+	}
 
 	cookies := cm.GetAll()
 	if len(cookies) > 0 {

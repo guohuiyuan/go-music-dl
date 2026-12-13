@@ -25,6 +25,22 @@ Go Music DL 是一个多平台音乐搜索与下载工具，支持 **Web**、**T
 Android 用户优先选择 `arm64-v8a` APK，只有分片 APK 无法安装时再使用全 ABI 兼容包。
 iOS 的 `unsigned IPA` 不能直接安装，需要使用 SideStore、AltStore 或自己的开发者证书重签。
 
+### 应用内更新
+
+先手动安装一次带更新功能的版本。桌面和移动端默认每 6 小时检查一次新版，启动时也会检查距上次是否已满 6 小时。随时可以打开「系统配置 → 关于 go-music-dl」手动检查。发现新版后，由你决定何时安装。
+
+| 使用方式 | 更新步骤 |
+| --- | --- |
+| Windows Rust / Go、Linux AppImage、Linux Go 便携版 | 点击「下载并安装」。完成后退出并重新打开应用。使用托盘时请从托盘退出。 |
+| Linux DEB / RPM、macOS Rust / Go | 下载后按系统提示完成安装。若系统未关联安装器，请按提示打开已校验的安装包。macOS 的 PKG 安装到「应用程序」，请从该目录启动。 |
+| Android | 按当前架构选择 APK。若系统提示授权，请确认安装来源后返回应用，再次点击安装。覆盖更新需要使用相同的签名。 |
+| iOS | 点击「下载 IPA」，使用原签名工具重新签名并安装。 |
+| CLI / TUI | 运行 `music-dl update --check` 仅检查，运行 `music-dl update` 安装。TUI 搜索页按 F8 检查，再按 F8 安装，Esc 取消。 |
+| Web 服务 | 在服务器上运行 `music-dl update`，完成后重启服务。网页提供命令复制入口。 |
+| Docker Compose | 在宿主机的项目目录执行 `docker compose up -d --pull always --no-deps music-dl`。装有新版 CLI 时也可执行 `music-dl update --compose`。服务会短暂中断。 |
+
+内置安装器从官方 GitHub Release 核对版本和 SHA-256，下载失败会切换直连或镜像。必须能访问 GitHub API 才能核实安装包。便携版请保留原始文件名并放在可写目录，替换程序时会在同目录保留后缀为 `.musicdl-previous` 的上一版备份。系统安装包由系统管理。自定义仓库和不支持的安装方式仍可通过「打开发布页」手动更新。
+
 ## 🚀 快速开始
 
 ### 桌面端 / 移动端

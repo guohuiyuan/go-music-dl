@@ -19,6 +19,7 @@ RUN apk --no-cache add ca-certificates tzdata ffmpeg su-exec \
     && ffprobe -version >/dev/null
 
 ENV TZ=Asia/Shanghai
+ENV MUSIC_DL_CONTAINER=1
 
 RUN adduser -D -s /bin/sh appuser
 

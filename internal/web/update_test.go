@@ -55,7 +55,13 @@ func TestUpdateCheckRouteUsesGitHubReleaseResponse(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	RegisterUpdateRoutes(router.Group(RoutePrefix))
+	RegisterUpdateRoutes(router.Group(RoutePrefix), false)
+	install := httptest.NewRequest(http.MethodPost, RoutePrefix+"/app_update/install?version=9.9.9", nil)
+	installRec := httptest.NewRecorder()
+	router.ServeHTTP(installRec, install)
+	if installRec.Code != http.StatusNotFound {
+		t.Fatal("standalone web server should not expose desktop installation")
+	}
 
 	req := httptest.NewRequest(http.MethodGet, RoutePrefix+"/app_update/check?repo=https://github.com/guohuiyuan/go-music-dl", nil)
 	rec := httptest.NewRecorder()
@@ -68,6 +74,7 @@ func TestUpdateCheckRouteUsesGitHubReleaseResponse(t *testing.T) {
 	for _, want := range []string{
 		`"latest_version":"9.9.9"`,
 		`"update_available":true`,
+		`"can_install":false`,
 		`music-dl-windows-amd64.zip`,
 	} {
 		if !strings.Contains(body, want) {

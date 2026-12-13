@@ -2029,10 +2029,13 @@ body.vg-open .aplayer.aplayer-fixed {
 }
 .setting-inline-status.success { color: var(--primary-deep); }
 .setting-inline-status.error { color: #c53030; }
-.app-update-modal { max-width: 380px; padding: 18px 20px; }
+.app-update-modal { box-sizing: border-box; max-width: 420px; padding: 18px 20px; }
+.app-update-modal .modal-close { border: 0; background: transparent; padding: 6px; }
 .app-update-modal .modal-header { margin-bottom: 8px; }
 .app-update-modal .modal-header h3 { font-size: 16px; }
 .app-update-modal .modal-body { display: flex; flex-direction: column; gap: 12px; }
+.update-modal-actions button[hidden] { display: none; }
+.app-update-modal .setting-inline-status { overflow-wrap: anywhere; }
 .app-update-summary {
     margin: 2px 0 0;
     color: var(--text-sub);

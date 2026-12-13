@@ -644,7 +644,7 @@ func TestInspectQueueUsesAdaptivePerSourceLimitingAndIsCancelable(t *testing.T) 
 	}
 }
 
-func TestAppUpdateModalIsAboutOnly(t *testing.T) {
+func TestAppUpdateModalOffersOptionalInstall(t *testing.T) {
 	content, err := templateFS.ReadFile("templates/partials/modals.html")
 	if err != nil {
 		t.Fatalf("ReadFile(modals.html): %v", err)
@@ -655,6 +655,7 @@ func TestAppUpdateModalIsAboutOnly(t *testing.T) {
 		`id="appUpdateTitle"`,
 		`id="appUpdateSummary"`,
 		`id="updateCheckStatus"`,
+		`id="appUpdateInstallBtn" class="btn-pill btn-pill-primary" hidden onclick="installUpdateFromModal()"`,
 		`onclick="closeUpdateModal()"`,
 		`onclick="openLatestUpdatePage('release')"`,
 	} {
@@ -678,8 +679,6 @@ func TestAppUpdateModalIsAboutOnly(t *testing.T) {
 		`onclick="refreshUpdateModalCheck()"`,
 		`onclick="openLatestUpdatePage('download')"`,
 		`onchange="applyUpdateProxyVisibility()"`,
-		`installUpdateFromModal`,
-		`appUpdateInstallBtn`,
 		`重新检查`,
 		`前往 GitHub 下载`,
 		`从文件安装`,
@@ -961,7 +960,7 @@ func TestPlayerVolumeIconUsesCenteredLineBoxFreeLayout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadFile(style.css): %v", err)
 	}
-	css := string(cssContent)
+	css := strings.ReplaceAll(string(cssContent), "\r\n", "\n")
 	for _, want := range []string{
 		".aplayer .aplayer-time .aplayer-volume-wrap .aplayer-icon {\n    line-height: 0;\n}",
 		".aplayer .aplayer-time .aplayer-volume-wrap .aplayer-icon svg {\n    display: block;\n}",

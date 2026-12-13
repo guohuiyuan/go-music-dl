@@ -742,7 +742,7 @@ func StartWithOptions(port string, opts StartOptions) {
 	RegisterCollectionRoutes(api)
 	RegisterLocalMusicRoutes(api)
 	RegisterVideogenRoutes(api, videoDir)
-	RegisterUpdateRoutes(api)
+	RegisterUpdateRoutes(api, opts.DesktopMode)
 
 	queue, err := core.OpenDownloadQueue()
 	if err != nil {

@@ -558,20 +558,21 @@
     </div>
 </div>
 
-<div id="appUpdateModal" class="modal-overlay" style="z-index: 1008;">
+<div id="appUpdateModal" class="modal-overlay" style="z-index: 10021;">
     <div class="modal app-update-modal">
         <div class="modal-header">
             <div>
                 <h3 id="appUpdateTitle">检查更新</h3>
                 <p id="appUpdateSummary" class="app-update-summary">正在读取 GitHub 版本信息</p>
             </div>
-            <div class="modal-close" onclick="closeUpdateModal()"><i class="fa-solid fa-xmark"></i></div>
+            <button type="button" class="modal-close" aria-label="关闭更新窗口" onclick="closeUpdateModal()"><i class="fa-solid fa-xmark"></i></button>
         </div>
         <div class="modal-body">
-            <span id="updateCheckStatus" class="setting-inline-status"></span>
+            <span id="updateCheckStatus" class="setting-inline-status" role="status"></span>
             <div class="update-modal-actions">
-                <button type="button" class="btn-pill btn-pill-dl" onclick="closeUpdateModal()">关闭</button>
+                <button type="button" id="appUpdateCloseBtn" class="btn-pill btn-pill-dl" onclick="closeUpdateModal()">关闭</button>
                 <button type="button" id="appUpdateOpenRepoBtn" class="btn-pill btn-pill-primary" onclick="openLatestUpdatePage('release')"><i class="fa-solid fa-arrow-up-right-from-square"></i> 打开发布页</button>
+                <button type="button" id="appUpdateInstallBtn" class="btn-pill btn-pill-primary" hidden onclick="installUpdateFromModal()"><i class="fa-solid fa-download"></i> 下载并安装</button>
             </div>
         </div>
     </div>

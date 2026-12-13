@@ -324,6 +324,10 @@ jobs:
           </plist>
           EOF
 
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            plutil -replace CFBundleVersion -string "$version" "${app_dir}/Contents/Info.plist"
+            plutil -replace CFBundleShortVersionString -string "$version" "${app_dir}/Contents/Info.plist"
+          fi
           plutil -lint "${app_dir}/Contents/Info.plist"
           codesign --force --deep --sign - "${app_dir}"
           codesign --verify --deep --strict "${app_dir}"
@@ -830,6 +834,11 @@ jobs:
           </plist>
           EOF
 
+          version="${GITHUB_REF_NAME#v}"
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            plutil -insert CFBundleVersion -string "$version" bundle/music-dl-desktop-rust.app/Contents/Info.plist
+            plutil -replace CFBundleShortVersionString -string "$version" bundle/music-dl-desktop-rust.app/Contents/Info.plist
+          fi
           plutil -lint bundle/music-dl-desktop-rust.app/Contents/Info.plist
           codesign --force --deep --sign - bundle/music-dl-desktop-rust.app
           codesign --verify --deep --strict bundle/music-dl-desktop-rust.app
@@ -897,6 +906,11 @@ jobs:
       - name: Package Desktop (Deb, RPM, AppImage)
         run: |
           cd desktop
+          # Package managers must see a higher version on each release.
+          version="${GITHUB_REF_NAME#v}"
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            sed -i "0,/^version = .*/s//version = \"$version\"/" Cargo.toml
+          fi
           cargo deb --no-build --output ../music-dl-desktop-rust-linux-amd64.deb
 
           cargo generate-rpm

@@ -4066,6 +4066,7 @@ document.addEventListener("DOMContentLoaded", function () {
   bindAuthFloat();
   refreshAuthFloat();
   fetchWebSettings().finally(() => maybeAutoCheckUpdate());
+  setInterval(maybeAutoCheckUpdate, UPDATE_CHECK_INTERVAL);
   bindPageNavigationEvents();
   initializePageContent(document);
   syncTVFocusableElements(document);
@@ -6284,6 +6285,11 @@ function drawQRCodeToCanvas(text, canvas) {
   }
 }
 
+const UPDATE_CHECK_INTERVAL = 6 * 60 * 60 * 1000;
+let installingUpdate = false;
+let updateInstalled = false;
+let notifiedVersion = "";
+
 async function checkAppUpdate(options = {}) {
   const status = document.getElementById("updateCheckStatus");
   const repoURL =
@@ -6310,13 +6316,15 @@ async function checkAppUpdate(options = {}) {
     if (!response.ok || !payload || payload.error) {
       throw new Error((payload && payload.error) || "检查更新失败");
     }
+    if (installingUpdate || updateInstalled) return payload;
     if (status) {
       status.textContent = payload.update_available
         ? `发现新版本 v${payload.latest_version}`
         : `已是最新版本 v${payload.current_version}`;
       status.className = `setting-inline-status ${payload.update_available ? "success" : ""}`;
     }
-    if (payload.update_available || options.showNoUpdate) {
+    if (options.showNoUpdate || (payload.update_available && payload.latest_version !== notifiedVersion)) {
+      notifiedVersion = payload.latest_version;
       openUpdateModal(payload);
     }
     return payload;
@@ -6333,12 +6341,12 @@ async function checkAppUpdate(options = {}) {
 }
 
 function maybeAutoCheckUpdate() {
-  if (!webSettings.autoCheckUpdate) return;
+  if (!webSettings.autoCheckUpdate || installingUpdate || updateInstalled) return;
   const key = "musicdl:update_checked_at";
   const now = Date.now();
   try {
     const last = Number(localStorage.getItem(key) || "0");
-    if (Number.isFinite(last) && now - last < 6 * 60 * 60 * 1000) {
+    if (Number.isFinite(last) && now - last < UPDATE_CHECK_INTERVAL) {
       return;
     }
     localStorage.setItem(key, String(now));
@@ -6359,26 +6367,144 @@ function openUpdateModal(updateInfo = null) {
       updateInfo.release_url ||
       "";
     modal.dataset.releaseUrl = updateInfo.release_url || "";
+    modal.dataset.version = updateInfo.latest_version || "";
+    const mode = updateInfo.install_mode || "";
+    modal.dataset.mode = mode;
+    updateInstalled = !!updateInfo.restart_required;
+    const external = ["ios", "compose", "cli"].includes(mode);
+    showInstallAction((updateInfo.can_install || external) && !updateInstalled);
+    const button = document.getElementById("appUpdateInstallBtn");
+    const copy = mode === "compose" || mode === "cli";
+    button.innerHTML = copy
+      ? '<i class="fa-solid fa-copy"></i> 复制更新命令'
+      : mode === "ios"
+        ? '<i class="fa-solid fa-download"></i> 下载 IPA'
+        : '<i class="fa-solid fa-download"></i> 下载并安装';
     const title = document.getElementById("appUpdateTitle");
     const summary = document.getElementById("appUpdateSummary");
     if (title) {
-      title.textContent = `关于 go-music-dl v${updateInfo.current_version || "-"}`;
+      title.textContent = updateInfo.update_available && mode
+        ? `发现新版本 v${updateInfo.latest_version}`
+        : "关于 go-music-dl";
     }
     if (summary) {
-      summary.textContent = `当前版本 v${updateInfo.current_version || "-"}，GitHub 最新版本 v${updateInfo.latest_version || "-"}`;
+      const size = updateInfo.install_size ? ` · 更新包 ${updateInfo.install_size}` : "";
+      summary.textContent = `当前版本 v${updateInfo.current_version || "-"}${size}`;
     }
+    if (mode) {
+      const hint = {
+        ios: "下载未签名的 IPA 后，请使用原签名工具重新签名安装。",
+        compose: "请在宿主机的 Compose 项目目录执行更新命令，服务会短暂中断。",
+        cli: "请在服务器上执行更新命令，然后重启 Web 服务。",
+        android: "下载后请在 Android 系统安装界面确认更新。",
+        package: "下载后请在系统安装器中确认更新。",
+      };
+      document.getElementById("updateCheckStatus").textContent =
+        hint[mode] || "安装后重新打开应用即可生效。";
+    }
+    if (updateInstalled) showUpdateInstalled();
   }
 
   modal.style.display = "flex";
 }
 
+function showInstallAction(available) {
+  document.getElementById("appUpdateInstallBtn").hidden = !available;
+  document.getElementById("appUpdateCloseBtn").hidden = !!available;
+  const release = document.getElementById("appUpdateOpenRepoBtn");
+  release.classList.toggle("btn-pill-primary", !available);
+  release.classList.toggle("btn-pill-dl", !!available);
+}
+
+function showUpdateInstalled() {
+  document.getElementById("appUpdateTitle").textContent = "更新已安装";
+  const status = document.getElementById("updateCheckStatus");
+  status.className = "setting-inline-status success";
+  status.textContent = document.getElementById("appUpdateModal").dataset.mode === "windows"
+    ? "请从托盘退出应用后重新打开，新版本即可生效。"
+    : "请退出应用后重新打开，新版本即可生效。";
+}
+
+async function installUpdateFromModal() {
+  const modal = document.getElementById("appUpdateModal");
+  const button = document.getElementById("appUpdateInstallBtn");
+  if (installingUpdate || updateInstalled || button.hidden) return;
+  const mode = modal.dataset.mode;
+  const status = document.getElementById("updateCheckStatus");
+  if (mode === "ios") {
+    return openClientExternalURL(modal.dataset.rawDownloadUrl);
+  }
+  if (mode === "compose" || mode === "cli") {
+    const command = mode === "compose"
+      ? "docker compose up -d --pull always --no-deps music-dl"
+      : "music-dl update";
+    try {
+      await copyTextToClipboard(command);
+      showToast("已复制更新命令", command, "success");
+    } catch (_) {
+      status.textContent = command;
+    }
+    return;
+  }
+  installingUpdate = true;
+  button.disabled = true;
+  button.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 更新中';
+  status.className = "setting-inline-status";
+  status.textContent = "正在核实官方版本，请勿退出应用。";
+  const progressTimer = setInterval(async () => {
+    try {
+      const response = await fetch(`${API_ROOT}/app_update/progress`, { cache: "no-store" });
+      const { percent } = await response.json();
+      if (installingUpdate && percent > 0) {
+        status.textContent = percent < 100
+          ? `正在下载更新包 ${percent}%，请勿退出应用。`
+          : "下载完成，正在校验并准备安装。";
+      }
+    } catch (_) {}
+  }, 1000);
+  try {
+    const version = encodeURIComponent(modal.dataset.version);
+    const response = await fetch(`${API_ROOT}/app_update/install?version=${version}`, {
+      method: "POST",
+      referrerPolicy: "same-origin",
+      headers: { "X-Requested-With": "XMLHttpRequest" },
+    });
+    const result = await response.json();
+    if (response.ok && result.installer_opened) {
+      status.textContent = "已打开安装包，请在系统安装器中完成更新。";
+      status.className = "setting-inline-status success";
+      if (modal.style.display === "none") showToast("安装包已就绪", status.textContent, "success");
+      return;
+    }
+    if (!response.ok || !result.restart_required) {
+      throw new Error(result.error || "安装更新失败，请重试或打开发布页手动下载");
+    }
+    updateInstalled = true;
+    showInstallAction(false);
+    showUpdateInstalled();
+    if (modal.style.display === "none") showToast("更新已安装", status.textContent, "success");
+  } catch (error) {
+    status.className = "setting-inline-status error";
+    status.textContent = error.message || "安装更新失败，请稍后重试";
+    if (modal.style.display === "none") showToast("更新失败", status.textContent, "error");
+  } finally {
+    clearInterval(progressTimer);
+    installingUpdate = false;
+    button.disabled = false;
+    button.innerHTML = '<i class="fa-solid fa-download"></i> 下载并安装';
+  }
+}
+
 async function openAboutAppModal() {
+  if (installingUpdate || updateInstalled) return openUpdateModal();
+  showInstallAction(false);
   const title = document.getElementById("appUpdateTitle");
   if (title) title.textContent = "关于 go-music-dl";
   const summary = document.getElementById("appUpdateSummary");
   if (summary) summary.textContent = "正在读取 GitHub 版本信息...";
   openUpdateModal();
-  await checkAppUpdate({ showNoUpdate: true, silent: true });
+  const result = await checkAppUpdate({ showNoUpdate: true, silent: true });
+  if (!result && summary) summary.textContent = "暂时无法读取 GitHub 版本信息";
 }
 
 function closeUpdateModal() {
