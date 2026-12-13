@@ -685,6 +685,48 @@ func SaveWebSettings(settings WebSettings) error {
 	}).Error
 }
 
+// WebSettingsPatch 是保存设置请求的载荷。
+//
+// 除 webdavTargets 外的字段和 WebSettings 一样整体替换；webdavTargets 单独用
+// 指针接收，因为 JSON 里「字段缺失」和「显式空数组」按切片反序列化后都是空，
+// 但语义不同：
+//   - nil：请求没带这个字段。旧客户端、第三方脚本走这里，保存时保留库里的目标。
+//   - 空数组：用户把目标全删了，保存后回退到旧的单目标字段。
+//   - 非空数组：整体替换目标列表。
+type WebSettingsPatch struct {
+	Settings      WebSettings
+	WebDAVTargets *[]WebDAVTarget
+}
+
+// UnmarshalJSON 先按 WebSettings 解析整份载荷，再单独探测 webdavTargets 是否存在。
+// 字段缺失和显式 null 都按「没带」处理；显式 [] 才表示清空。
+func (patch *WebSettingsPatch) UnmarshalJSON(data []byte) error {
+	if err := json.Unmarshal(data, &patch.Settings); err != nil {
+		return err
+	}
+	var probe struct {
+		WebDAVTargets *[]WebDAVTarget `json:"webdavTargets"`
+	}
+	if err := json.Unmarshal(data, &probe); err != nil {
+		return err
+	}
+	patch.WebDAVTargets = probe.WebDAVTargets
+	return nil
+}
+
+// SaveWebSettingsPatch 按 WebSettingsPatch 的语义保存设置。
+// 多目标只认 WebDAVTargets 字段，Settings 里同名字段会被忽略；字段缺失时保留库里
+// 已有的目标，避免旧客户端保存设置时把多目标配置清空。
+func SaveWebSettingsPatch(patch WebSettingsPatch) error {
+	settings := patch.Settings
+	if patch.WebDAVTargets == nil {
+		settings.WebDAVTargets = GetWebSettings().WebDAVTargets
+	} else {
+		settings.WebDAVTargets = *patch.WebDAVTargets
+	}
+	return SaveWebSettings(settings)
+}
+
 func GetWebAuthSettings() (WebAuthSettings, error) {
 	settings := defaultWebAuthSettings()
 	if err := ensureConfigDB(); err != nil {

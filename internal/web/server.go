@@ -143,6 +143,49 @@ func publicWebSettingsPayload() webSettingsPayload {
 	return payload
 }
 
+// applySettingsRequest 解析并保存 POST /music/settings 的载荷。
+// 载荷用 core.WebSettingsPatch 接收：webdavTargets 字段缺失时保留原有目标，
+// 显式空数组才清空。解析或校验失败时直接写回错误响应并返回 false。
+func applySettingsRequest(c *gin.Context) (core.WebSettings, bool) {
+	var req core.WebSettingsPatch
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid settings payload"})
+		return core.WebSettings{}, false
+	}
+	if err := core.SaveWebSettingsPatch(req); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, core.ErrInvalidWebSettings) {
+			status = http.StatusBadRequest
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
+		return core.WebSettings{}, false
+	}
+	return core.GetWebSettings(), true
+}
+
+// saveWebSettingsHandler 处理设置保存。桌面模式下顺带通知桌面端，
+// 并在局域网开关变化后重绑监听。
+func saveWebSettingsHandler(desktopMode bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		previousLAN := core.GetWebSettings().LanControlEnabled
+		saved, ok := applySettingsRequest(c)
+		if !ok {
+			return
+		}
+		notifyDesktopSettingsObserver(saved)
+		payload := publicWebSettingsPayload()
+		if desktopMode && saved.LanControlEnabled != previousLAN {
+			payload.LanControl.Listening = saved.LanControlEnabled
+			nextLAN := saved.LanControlEnabled
+			go func() {
+				time.Sleep(120 * time.Millisecond)
+				requestDesktopLANRebind(nextLAN)
+			}()
+		}
+		c.JSON(200, payload)
+	}
+}
+
 func asciiDownloadFilenameFallback(filename string) string {
 	filename = strings.TrimSpace(filename)
 	if filename == "" {
@@ -707,34 +750,7 @@ func StartWithOptions(port string, opts StartOptions) {
 	api.GET("/settings", func(c *gin.Context) {
 		c.JSON(200, publicWebSettingsPayload())
 	})
-	configAPI.POST("/settings", func(c *gin.Context) {
-		var req core.WebSettings
-		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid settings payload"})
-			return
-		}
-		previousLAN := core.GetWebSettings().LanControlEnabled
-		if err := core.SaveWebSettings(req); err != nil {
-			status := http.StatusInternalServerError
-			if errors.Is(err, core.ErrInvalidWebSettings) {
-				status = http.StatusBadRequest
-			}
-			c.JSON(status, gin.H{"error": err.Error()})
-			return
-		}
-		saved := core.GetWebSettings()
-		notifyDesktopSettingsObserver(saved)
-		payload := publicWebSettingsPayload()
-		if opts.DesktopMode && saved.LanControlEnabled != previousLAN {
-			payload.LanControl.Listening = saved.LanControlEnabled
-			nextLAN := saved.LanControlEnabled
-			go func() {
-				time.Sleep(120 * time.Millisecond)
-				requestDesktopLANRebind(nextLAN)
-			}()
-		}
-		c.JSON(200, payload)
-	})
+	configAPI.POST("/settings", saveWebSettingsHandler(opts.DesktopMode))
 	configAPI.POST("/open_download_dir", openDownloadDirectoryHandler)
 
 	RegisterMusicRoutes(api, configAPI)
