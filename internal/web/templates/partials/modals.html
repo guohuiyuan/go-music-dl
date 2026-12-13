@@ -423,6 +423,17 @@
                         <p class="setting-hint" style="margin-left: 0;">上传到 WebDAV 下的子目录，默认 <code>music-dl</code>。</p>
                     </div>
                 </div>
+                <div class="cookie-item setting-item" id="webdav-targets-block">
+                    <div class="webdav-targets-head">
+                        <span class="webdav-targets-title">多 WebDAV 目标</span>
+                        <button type="button" class="webdav-target-add" id="webdav-target-add">
+                            <i class="fa-solid fa-plus" aria-hidden="true"></i> 添加目标
+                        </button>
+                    </div>
+                    <p class="setting-hint" style="margin-left: 0;">配置后每首歌会同时上传到所有启用的目标；单个目标失败不影响其他目标，下载任务会显示“下载完成，有警告”。</p>
+                    <p class="setting-hint" id="webdav-targets-hint" style="margin-left: 0; display: none;">已配置多目标：上面的单目标设置不再参与上传，清空本列表即可恢复。</p>
+                    <div id="webdav-targets-list"></div>
+                </div>
             </section>
 
             <section id="settings-panel-cookies" class="settings-tab-panel" role="tabpanel" aria-labelledby="settings-tab-cookies" data-settings-panel="cookies" hidden>

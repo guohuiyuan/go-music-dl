@@ -123,6 +123,7 @@ let webSettings = {
   webdavUsername: "",
   webdavPassword: "",
   webdavDir: "music-dl",
+  webdavTargets: [],
   disableFloatingLyrics: false,
   bluetoothLyric: false,
   webPageSize: DEFAULT_WEB_PAGE_SIZE,
@@ -183,6 +184,7 @@ function normalizeWebSettings(raw) {
     webdavUsername: "",
     webdavPassword: "",
     webdavDir: "music-dl",
+    webdavTargets: [],
     disableFloatingLyrics: false,
     bluetoothLyric: false,
     webPageSize: DEFAULT_WEB_PAGE_SIZE,
@@ -279,6 +281,11 @@ function normalizeWebSettings(raw) {
   }
   if (typeof raw.webdavDir === "string" && raw.webdavDir.trim() !== "") {
     next.webdavDir = raw.webdavDir.trim().replace(/^\/+|\/+$/g, "");
+  }
+  if (Array.isArray(raw.webdavTargets)) {
+    next.webdavTargets = raw.webdavTargets
+      .filter((target) => target && typeof target === "object")
+      .map((target) => normalizeWebDAVTarget(target));
   }
   if (typeof raw.disableFloatingLyrics === "boolean") {
     next.disableFloatingLyrics = raw.disableFloatingLyrics;
@@ -813,10 +820,202 @@ function applyVideoGenFeatureVisibility() {
   });
 }
 
+function normalizeWebDAVTarget(target) {
+  const dir = String(target.dir || "")
+    .trim()
+    .replace(/^\/+|\/+$/g, "");
+  return {
+    name: String(target.name || "").trim(),
+    url: String(target.url || "").trim(),
+    username: String(target.username || "").trim(),
+    password: typeof target.password === "string" ? target.password : "",
+    dir: dir || "music-dl",
+    enabled: target.enabled !== false,
+  };
+}
+
+function webDAVTargetRows() {
+  return Array.from(
+    document.querySelectorAll("#webdav-targets-list .webdav-target-row"),
+  );
+}
+
+function webDAVConfiguredTargets() {
+  const targets = Array.isArray(webSettings.webdavTargets)
+    ? webSettings.webdavTargets
+    : [];
+  return targets.filter(
+    (target) => target.enabled !== false && String(target.url || "").trim() !== "",
+  );
+}
+
+// 下载任务等待态的云端目录展示：多目标时用第一个目标的目录，与后端 RemotePath 对齐。
+function webDAVDisplayDir() {
+  const targets = webDAVConfiguredTargets();
+  if (targets.length) return String(targets[0].dir || "").trim();
+  return String(webSettings.webdavDir || "").trim();
+}
+
+function webDAVDirectOnlyConfigured() {
+  if (!webSettings.webdavEnabled || !webSettings.webdavDirectOnly) return false;
+  if (webDAVConfiguredTargets().length) return true;
+  return String(webSettings.webdavUrl || "").trim() !== "";
+}
+
+function refreshWebDAVTargetRowLabels() {
+  webDAVTargetRows().forEach((row, index) => {
+    const title = row.querySelector(".webdav-target-title");
+    if (title) title.textContent = `目标 ${index + 1}`;
+  });
+}
+
+function createWebDAVTargetField(field, labelText, value, type, placeholder, wide) {
+  const wrapper = document.createElement("div");
+  wrapper.className = wide ? "cookie-item webdav-target-wide" : "cookie-item";
+  const label = document.createElement("label");
+  label.textContent = labelText;
+  const input = document.createElement("input");
+  input.type = type;
+  input.value = value;
+  input.dataset.webdavField = field;
+  if (placeholder) input.placeholder = placeholder;
+  if (field === "password") input.autocomplete = "new-password";
+  if (field === "url") input.autocomplete = "off";
+  if (field === "username") input.autocomplete = "username";
+  wrapper.append(label, input);
+  return wrapper;
+}
+
+function createWebDAVTargetRow(target, index) {
+  const normalized = normalizeWebDAVTarget(target || {});
+  const row = document.createElement("div");
+  row.className = "webdav-target-row";
+
+  const head = document.createElement("div");
+  head.className = "webdav-target-head";
+  const headLeft = document.createElement("div");
+  headLeft.className = "webdav-target-head-left";
+  const title = document.createElement("span");
+  title.className = "webdav-target-title";
+  title.textContent = `目标 ${index + 1}`;
+  const toggle = document.createElement("label");
+  toggle.className = "setting-toggle";
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.checked = normalized.enabled;
+  checkbox.dataset.webdavField = "enabled";
+  const switchSpan = document.createElement("span");
+  switchSpan.className = "setting-switch";
+  switchSpan.setAttribute("aria-hidden", "true");
+  const toggleText = document.createElement("span");
+  toggleText.className = "setting-toggle-text";
+  toggleText.textContent = "启用";
+  toggle.append(checkbox, switchSpan, toggleText);
+  headLeft.append(title, toggle);
+
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "webdav-target-remove";
+  remove.dataset.webdavRemove = "1";
+  remove.title = "删除该目标";
+  remove.setAttribute("aria-label", "删除该目标");
+  remove.innerHTML = '<i class="fa-solid fa-trash-can" aria-hidden="true"></i>';
+  head.append(headLeft, remove);
+
+  const grid = document.createElement("div");
+  grid.className = "webdav-target-grid";
+  grid.append(
+    createWebDAVTargetField("name", "名称（可选）", normalized.name, "text", "如：主 NAS"),
+    createWebDAVTargetField("url", "WebDAV 地址", normalized.url, "url", "http://127.0.0.1:18081/dav"),
+    createWebDAVTargetField("username", "用户名", normalized.username, "text", ""),
+    createWebDAVTargetField("password", "密码", normalized.password, "password", "留空则保留已保存密码"),
+    createWebDAVTargetField("dir", "远端目录", normalized.dir, "text", "music-dl"),
+  );
+
+  row.append(head, grid);
+  return row;
+}
+
+function renderWebDAVTargetRows(targets) {
+  const list = document.getElementById("webdav-targets-list");
+  if (!list) return;
+  list.textContent = "";
+  const rows = Array.isArray(targets) ? targets : [];
+  rows.forEach((target, index) => {
+    list.appendChild(createWebDAVTargetRow(target, index));
+  });
+  refreshWebDAVTargetRowLabels();
+}
+
+function addWebDAVTargetRow() {
+  const list = document.getElementById("webdav-targets-list");
+  if (!list) return;
+  let seed = { name: "", url: "", username: "", password: "", dir: "music-dl", enabled: true };
+  if (!webDAVTargetRows().length) {
+    // 第一次添加：用旧单目标字段预填，平滑迁移成 targets 的第一条。
+    const legacyUrl = (document.getElementById("setting-webdav-url")?.value || "").trim();
+    if (legacyUrl) {
+      seed = {
+        name: "",
+        url: legacyUrl,
+        username: (document.getElementById("setting-webdav-username")?.value || "").trim(),
+        password: document.getElementById("setting-webdav-password")?.value || "",
+        dir: (document.getElementById("setting-webdav-dir")?.value || "").trim() || "music-dl",
+        enabled: true,
+      };
+    }
+  }
+  list.appendChild(createWebDAVTargetRow(seed, webDAVTargetRows().length));
+  refreshWebDAVTargetRowLabels();
+  const masterToggle = document.getElementById("setting-webdav-enabled");
+  if (masterToggle && !masterToggle.checked) masterToggle.checked = true;
+  syncWebDAVVisibility();
+  syncDownloadTargetHint();
+}
+
+function readWebDAVTargetsFromForm() {
+  const targets = [];
+  webDAVTargetRows().forEach((row) => {
+    const field = (name) => row.querySelector(`[data-webdav-field="${name}"]`);
+    const url = String(field("url")?.value || "").trim();
+    if (!url) return; // 空地址行不提交（后端同样会丢弃占位行）
+    targets.push({
+      name: String(field("name")?.value || "").trim(),
+      url,
+      username: String(field("username")?.value || "").trim(),
+      password: field("password")?.value || "",
+      dir: String(field("dir")?.value || "").trim(),
+      enabled: !!field("enabled")?.checked,
+    });
+  });
+  return targets;
+}
+
+function countEnabledWebDAVTargetsInForm() {
+  const rows = webDAVTargetRows();
+  if (!rows.length) {
+    const toggle = document.getElementById("setting-webdav-enabled");
+    const url = (document.getElementById("setting-webdav-url")?.value || "").trim();
+    return toggle?.checked && url !== "" ? 1 : 0;
+  }
+  return rows.filter((row) => {
+    const enabled = row.querySelector('[data-webdav-field="enabled"]')?.checked;
+    const url = String(row.querySelector('[data-webdav-field="url"]')?.value || "").trim();
+    return !!enabled && url !== "";
+  }).length;
+}
+
 function syncWebDAVVisibility() {
   const fields = document.getElementById("webdav-settings-fields");
+  const masterToggle = document.getElementById("setting-webdav-enabled");
+  const hasTargets = webDAVTargetRows().length > 0;
+  // 配置了多目标时旧单目标字段不再参与上传，直接隐藏避免误编辑。
   if (fields) {
-    fields.style.display = webSettings.webdavEnabled ? "block" : "none";
+    fields.style.display = masterToggle?.checked && !hasTargets ? "block" : "none";
+  }
+  const targetsHint = document.getElementById("webdav-targets-hint");
+  if (targetsHint) {
+    targetsHint.style.display = hasTargets ? "block" : "none";
   }
 }
 
@@ -848,8 +1047,7 @@ function bindWebDAVSettingEvents() {
   if (!toggle || toggle.dataset.bound === "1") return;
   toggle.dataset.bound = "1";
   toggle.addEventListener("change", () => {
-    const fields = document.getElementById("webdav-settings-fields");
-    if (fields) fields.style.display = toggle.checked ? "block" : "none";
+    syncWebDAVVisibility();
     syncDownloadTargetHint();
   });
   const localToggle = document.getElementById("setting-webdav-direct-only");
@@ -862,6 +1060,30 @@ function bindWebDAVSettingEvents() {
     webdavUrlInput.dataset.bound = "1";
     webdavUrlInput.addEventListener("input", syncDownloadTargetHint);
   }
+  const addButton = document.getElementById("webdav-target-add");
+  if (addButton && addButton.dataset.bound !== "1") {
+    addButton.dataset.bound = "1";
+    addButton.addEventListener("click", addWebDAVTargetRow);
+  }
+  const list = document.getElementById("webdav-targets-list");
+  if (list && list.dataset.bound !== "1") {
+    list.dataset.bound = "1";
+    list.addEventListener("input", syncDownloadTargetHint);
+    list.addEventListener("change", () => {
+      syncDownloadTargetHint();
+      syncWebDAVVisibility();
+    });
+    list.addEventListener("click", (event) => {
+      const remove = event.target.closest("[data-webdav-remove]");
+      if (!remove) return;
+      const row = remove.closest(".webdav-target-row");
+      if (!row) return;
+      row.remove();
+      refreshWebDAVTargetRowLabels();
+      syncWebDAVVisibility();
+      syncDownloadTargetHint();
+    });
+  }
 }
 
 function syncDownloadTargetHint() {
@@ -871,24 +1093,31 @@ function syncDownloadTargetHint() {
   // 「仅直传 WebDAV」开关（webdavDirectOnly）：开启后音频不落本地磁盘。
   // WebDAV 未配置时开关不生效，下载保持原有本地保存 + 同步上传行为。
   const directOnly = directToggle ? directToggle.checked : false;
-  const webdavToggle = document.getElementById("setting-webdav-enabled");
-  const webdavEnabled = webdavToggle ? webdavToggle.checked : false;
-  const webdavUrlInput = document.getElementById("setting-webdav-url");
-  const webdavUrl = webdavUrlInput ? webdavUrlInput.value.trim() : "";
-  const webdav = webdavEnabled && webdavUrl !== "";
-  if (directOnly && !webdav) {
-    hint.textContent = webdavEnabled
+  const masterToggle = document.getElementById("setting-webdav-enabled");
+  const masterEnabled = masterToggle ? masterToggle.checked : false;
+  const targetCount = countEnabledWebDAVTargetsInForm();
+  const hasTargets = webDAVTargetRows().length > 0;
+  if (directOnly && targetCount === 0) {
+    hint.textContent = masterEnabled
       ? "[注意] WebDAV 服务器地址未填写，下载将回落到本地目录保存。"
       : "[注意] 未启用 WebDAV，下载将回落到本地目录保存。";
     return;
   }
-  if (directOnly && webdav) {
-    hint.textContent = "当前配置：仅上传 WebDAV，不写入本地磁盘。";
-  } else if (webdav) {
-    hint.textContent = "当前配置：保存到本地目录，并同步上传 WebDAV。";
-  } else {
-    hint.textContent = "当前配置：仅保存到本地目录。";
+  if (directOnly) {
+    hint.textContent =
+      targetCount > 1
+        ? `当前配置：仅上传 WebDAV（${targetCount} 个目标），不写入本地磁盘。`
+        : "当前配置：仅上传 WebDAV，不写入本地磁盘。";
+    return;
   }
+  if (targetCount === 0) {
+    hint.textContent = "当前配置：仅保存到本地目录。";
+    return;
+  }
+  hint.textContent =
+    hasTargets || targetCount > 1
+      ? `当前配置：保存到本地目录，并同步上传 ${targetCount} 个 WebDAV 目标。`
+      : "当前配置：保存到本地目录，并同步上传 WebDAV。";
 }
 
 function floatingLyricsEnabled() {
@@ -1540,6 +1769,7 @@ function applyWebSettings(settings) {
   if (webdavDirInput) {
     webdavDirInput.value = webSettings.webdavDir;
   }
+  renderWebDAVTargetRows(webSettings.webdavTargets);
   syncDownloadTargetHint();
   const sodaSignerUrlInput = document.getElementById("setting-soda-signer-url");
   if (sodaSignerUrlInput) {
@@ -6474,8 +6704,8 @@ async function loadDownloadQueue(page = downloadQueuePage) {
         if (String(task.RemotePath || "").trim() !== "") pathParts.push(task.RemotePath);
         if (String(task.Path || "").trim() !== "") pathParts.push(task.Path);
         const detail = task.Error || task.Warning || (pathParts.join(" | ") || (task.Status === "downloading"
-          ? (webSettings.webdavEnabled && webSettings.webdavDirectOnly && (webSettings.webdavUrl || "").trim() !== ""
-            ? "WebDAV:" + (webSettings.webdavDir || "") + "/…"
+          ? (webDAVDirectOnlyConfigured()
+            ? "WebDAV:" + webDAVDisplayDir() + "/…"
             : (task.Directory || "") + "/…")
           : task.Directory || ""));
         const detailHTML = String(detail).split(" | ").map((s) => escapeHtml(s)).join("<br>");
@@ -7240,6 +7470,7 @@ async function saveCookies() {
     filterShortTracks: webSettings.filterShortTracks,
   };
 
+  const webdavTargets = readWebDAVTargetsFromForm();
   let nextSettings;
   try {
     nextSettings = normalizeWebSettings({
@@ -7260,14 +7491,16 @@ async function saveCookies() {
       ),
       defaultAudioQuality: normalizeAudioQuality(webSettings.defaultAudioQuality),
       audioQualityDefaults: readAudioQualityDefaultsFromForm(),
-      webdavEnabled: !!document.getElementById("setting-webdav-enabled")
-        ?.checked,
+      webdavEnabled:
+        !!document.getElementById("setting-webdav-enabled")?.checked ||
+        webdavTargets.some((target) => target.enabled),
       webdavUrl: document.getElementById("setting-webdav-url")?.value || "",
       webdavUsername:
         document.getElementById("setting-webdav-username")?.value || "",
       webdavPassword:
         document.getElementById("setting-webdav-password")?.value || "",
       webdavDir: document.getElementById("setting-webdav-dir")?.value || "",
+      webdavTargets,
       disableFloatingLyrics: !document.getElementById(
         "setting-floating-lyrics",
       )?.checked,

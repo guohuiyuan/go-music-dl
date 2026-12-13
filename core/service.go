@@ -1258,7 +1258,30 @@ func id3TextFramePayload(value string) []byte {
 	return payload
 }
 
+// id3FrameTextPayload returns a text frame payload for the given tag version.
+// ID3v2.3 only allows Latin-1/UTF-16, so it keeps the UTF-16LE + BOM encoding the
+// code already wrote; ID3v2.4 allows UTF-8, which is far more compact for lyrics
+// and is what every mainstream parser expects from a v2.4 tag.
+func id3FrameTextPayload(version byte, value string) []byte {
+	if version >= 4 {
+		return append([]byte{0x03}, []byte(value)...)
+	}
+	return id3TextFramePayload(value)
+}
+
 func id3USLTPayload(lyric string) []byte {
+	return id3USLTPayloadForVersion(3, lyric)
+}
+
+// id3USLTPayloadForVersion builds a standard USLT (unsynchronised lyrics) frame
+// payload: encoding byte, three-byte language, a NUL-terminated descriptor and the
+// lyrics themselves. The frame has to be encoded exactly like the tag version that
+// wraps it, otherwise players decode the leading bytes as part of the lyrics.
+func id3USLTPayloadForVersion(version byte, lyric string) []byte {
+	if version >= 4 {
+		payload := []byte{0x03, 'e', 'n', 'g', 0x00}
+		return append(payload, []byte(lyric)...)
+	}
 	payload := []byte{0x01, 'e', 'n', 'g'}
 	payload = append(payload, id3UTF16LEText("")...)
 	payload = append(payload, 0x00, 0x00)
@@ -1275,16 +1298,30 @@ func id3APICPayload(coverData []byte, coverMime string) []byte {
 	return payload
 }
 
-func id3v23Frame(id string, payload []byte) []byte {
-	if id == "" || len(payload) == 0 {
+// id3Frame serialises one ID3v2 frame. The 32-bit size field is NOT the same in
+// both tag versions: ID3v2.3 stores a plain big-endian uint32 while ID3v2.4
+// requires syncsafe bytes (7 bits per byte). Writing v2.3-sized frames into a
+// v2.4 tag (or the reverse) makes every parser misread the following frames, so
+// the size encoding always follows the tag version this frame will live in.
+func id3Frame(version byte, id string, payload []byte) []byte {
+	if len(id) != 4 || len(payload) == 0 {
 		return nil
 	}
 	frame := make([]byte, 0, 10+len(payload))
-	frame = append(frame, []byte(id)...)
-	frame = binary.BigEndian.AppendUint32(frame, uint32(len(payload)))
+	frame = append(frame, id...)
+	if version >= 4 {
+		size := id3SynchsafeSize(len(payload))
+		frame = append(frame, size[:]...)
+	} else {
+		frame = binary.BigEndian.AppendUint32(frame, uint32(len(payload)))
+	}
 	frame = append(frame, 0x00, 0x00)
 	frame = append(frame, payload...)
 	return frame
+}
+
+func id3v23Frame(id string, payload []byte) []byte {
+	return id3Frame(3, id, payload)
 }
 
 func isID3v23FrameID(id []byte) bool {
@@ -1300,11 +1337,29 @@ func isID3v23FrameID(id []byte) bool {
 	return true
 }
 
-func preservedID3v23Frames(audioData []byte, replace map[string]bool) []byte {
-	if len(audioData) < 10 || string(audioData[:3]) != "ID3" || audioData[3] != 0x03 {
+// id3TagVersion reports the leading ID3v2 tag version (3 or 4) of audioData,
+// or 0 when there is no plain v2.3/v2.4 tag to rewrite.
+func id3TagVersion(audioData []byte) byte {
+	if len(audioData) < 10 || string(audioData[:3]) != "ID3" {
+		return 0
+	}
+	if version := audioData[3]; version == 3 || version == 4 {
+		return version
+	}
+	return 0
+}
+
+func preservedID3Frames(audioData []byte, version byte, replace map[string]bool) []byte {
+	if len(audioData) < 10 || string(audioData[:3]) != "ID3" || audioData[3] != version {
 		return nil
 	}
-	if audioData[5]&0x40 != 0 {
+	// Unsynchronisation and extended headers change how the frame area has to be
+	// interpreted; drop everything and write a clean tag instead of guessing.
+	if audioData[5]&0x80 != 0 || audioData[5]&0x40 != 0 {
+		return nil
+	}
+	if version >= 4 && audioData[5]&0x10 != 0 {
+		// Footer present: it already lives outside the tag size.
 		return nil
 	}
 	tagSize, ok := decodeID3SynchsafeSize(audioData[6:10])
@@ -1326,7 +1381,16 @@ func preservedID3v23Frames(audioData []byte, replace map[string]bool) []byte {
 		if !isID3v23FrameID(header[:4]) {
 			break
 		}
-		frameSize := int(binary.BigEndian.Uint32(header[4:8]))
+		var frameSize int
+		if version >= 4 {
+			syncsafeSize, ok := decodeID3SynchsafeSize(header[4:8])
+			if !ok {
+				break
+			}
+			frameSize = syncsafeSize
+		} else {
+			frameSize = int(binary.BigEndian.Uint32(header[4:8]))
+		}
 		if frameSize <= 0 || pos+10+frameSize > len(tagData) {
 			break
 		}
@@ -1339,7 +1403,16 @@ func preservedID3v23Frames(audioData []byte, replace map[string]bool) []byte {
 	return preserved
 }
 
-func embedMP3ID3v23Metadata(audioData []byte, title, artist, album, lyric string, coverData []byte, coverMime string) ([]byte, error) {
+// embedMP3ID3Metadata rewrites the leading ID3v2 tag of an MP3 (or prepends one
+// when the file has none). Frames are written in the same version as the source
+// tag -- v2.3 keeps big-endian frame sizes, v2.4 uses syncsafe ones -- because a
+// size encoding that disagrees with the tag version makes players misparse every
+// frame after the first one whose length exceeds 127 bytes (typically the lyrics
+// frame itself).
+func embedMP3ID3Metadata(audioData []byte, version byte, title, artist, album, lyric string, coverData []byte, coverMime string) ([]byte, error) {
+	if version != 3 && version != 4 {
+		version = 3
+	}
 	var frames bytes.Buffer
 	replaceFrames := map[string]bool{}
 	if title != "" {
@@ -1357,22 +1430,22 @@ func embedMP3ID3v23Metadata(audioData []byte, title, artist, album, lyric string
 	if len(coverData) > 0 {
 		replaceFrames["APIC"] = true
 	}
-	frames.Write(preservedID3v23Frames(audioData, replaceFrames))
+	frames.Write(preservedID3Frames(audioData, version, replaceFrames))
 
 	if title != "" {
-		frames.Write(id3v23Frame("TIT2", id3TextFramePayload(title)))
+		frames.Write(id3Frame(version, "TIT2", id3FrameTextPayload(version, title)))
 	}
 	if artist != "" {
-		frames.Write(id3v23Frame("TPE1", id3TextFramePayload(artist)))
+		frames.Write(id3Frame(version, "TPE1", id3FrameTextPayload(version, artist)))
 	}
 	if album != "" {
-		frames.Write(id3v23Frame("TALB", id3TextFramePayload(album)))
+		frames.Write(id3Frame(version, "TALB", id3FrameTextPayload(version, album)))
 	}
 	if lyric != "" {
-		frames.Write(id3v23Frame("USLT", id3USLTPayload(lyric)))
+		frames.Write(id3Frame(version, "USLT", id3USLTPayloadForVersion(version, lyric)))
 	}
 	if len(coverData) > 0 {
-		frames.Write(id3v23Frame("APIC", id3APICPayload(coverData, coverMime)))
+		frames.Write(id3Frame(version, "APIC", id3APICPayload(coverData, coverMime)))
 	}
 
 	frameData := frames.Bytes()
@@ -1382,7 +1455,7 @@ func embedMP3ID3v23Metadata(audioData []byte, title, artist, album, lyric string
 
 	size := id3SynchsafeSize(len(frameData))
 	out := make([]byte, 0, 10+len(frameData)+len(audioData))
-	out = append(out, 'I', 'D', '3', 0x03, 0x00, 0x00)
+	out = append(out, 'I', 'D', '3', version, 0x00, 0x00)
 	out = append(out, size[:]...)
 	out = append(out, frameData...)
 	out = append(out, stripID3v2Prefix(audioData)...)
@@ -1795,7 +1868,11 @@ func EmbedSongMetadata(audioData []byte, song *model.Song, lyric string, coverDa
 	}
 
 	if ext == "mp3" {
-		return embedMP3ID3v23Metadata(audioData, title, artist, album, lyric, coverData, coverMime)
+		version := id3TagVersion(audioData)
+		if version == 0 {
+			version = 3
+		}
+		return embedMP3ID3Metadata(audioData, version, title, artist, album, lyric, coverData, coverMime)
 	}
 
 	return embedAudioMetadataByFFmpeg(audioData, ext, title, artist, album, lyric, coverData, coverMime)

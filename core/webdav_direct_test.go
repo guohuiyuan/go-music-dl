@@ -97,18 +97,18 @@ func newWebDAVProbeServer(t *testing.T, existing []string) *webdavProbeServer {
 
 func TestWebDAVFileExistsProbesConfiguredPath(t *testing.T) {
 	rec := setupWebDAVDirectTest(t, []string{"/dav/music/song.flac"})
-	settings := WebSettings{
-		WebDAVEnabled:  true,
-		WebDAVURL:      rec.server.URL + "/dav",
-		WebDAVUsername: rec.user,
-		WebDAVPassword: rec.pass,
-		WebDAVDir:      "music",
+	target := WebDAVTarget{
+		URL:      rec.server.URL + "/dav",
+		Username: rec.user,
+		Password: rec.pass,
+		Dir:      "music",
+		Enabled:  true,
 	}
 
-	if ok, err := webDAVFileExists(settings, "song.flac"); err != nil || !ok {
+	if ok, err := webDAVFileExists(target, "song.flac"); err != nil || !ok {
 		t.Fatalf("expected probe to find existing remote file (ok=%v, err=%v)", ok, err)
 	}
-	if ok, err := webDAVFileExists(settings, "missing.flac"); err != nil || ok {
+	if ok, err := webDAVFileExists(target, "missing.flac"); err != nil || ok {
 		t.Fatalf("expected probe to miss non-existing remote file (ok=%v, err=%v)", ok, err)
 	}
 	if len(rec.head) == 0 {
