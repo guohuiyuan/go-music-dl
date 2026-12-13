@@ -102,11 +102,14 @@ type WebSettings struct {
 	ThemeMode                string            `json:"themeMode"`
 	AccentColor              string            `json:"accentColor"`
 	LyricHighlightColor      string            `json:"lyricHighlightColor"`
-	CloseToTray              bool              `json:"closeToTray"`
-	AutoStart                bool              `json:"autoStart"`
-	StartMinimized           bool              `json:"startMinimized"`
-	LanControlEnabled        bool              `json:"lanControlEnabled"`
-	NormalizePlaybackVolume  bool              `json:"normalizePlaybackVolume"`
+	// RequireAuth 开启后，整个 Web 站点（搜索/下载/浏览/AI 接口）都需要管理员登录。
+	// 关闭时保持原有行为：仅系统设置与 Cookie 需要登录。默认关闭。
+	RequireAuth             bool `json:"requireAuth"`
+	CloseToTray             bool `json:"closeToTray"`
+	AutoStart               bool `json:"autoStart"`
+	StartMinimized          bool `json:"startMinimized"`
+	LanControlEnabled       bool `json:"lanControlEnabled"`
+	NormalizePlaybackVolume bool `json:"normalizePlaybackVolume"`
 }
 
 type WebAuthSettings struct {
@@ -257,6 +260,7 @@ func defaultWebSettings() WebSettings {
 		ThemeMode:                DefaultThemeMode,
 		AccentColor:              DefaultAccentColor,
 		LyricHighlightColor:      DefaultLyricHighlightColor,
+		RequireAuth:              false,
 		CloseToTray:              true,
 		AutoStart:                false,
 		StartMinimized:           false,
@@ -626,24 +630,34 @@ func normalizeSodaClientDir(dir string) string {
 	return filepath.Clean(dir)
 }
 
-func GetWebSettings() WebSettings {
+// GetWebSettingsStrict reads the same settings as GetWebSettings but does not
+// swallow errors. Security switches such as RequireAuth must distinguish
+// "explicitly disabled" from "read failed": treating a read failure as the
+// zero value would silently disable the remote-access password when the
+// config database is broken or the JSON is corrupt.
+func GetWebSettingsStrict() (WebSettings, error) {
 	settings := defaultWebSettings()
 	if err := ensureConfigDB(); err != nil {
-		return settings
+		return settings, err
 	}
 
 	var row configKV
 	if err := configDB.Where("key = ?", webSettingsKey).Limit(1).Find(&row).Error; err != nil {
-		return settings
+		return settings, err
 	}
 	if row.Key == "" {
-		return settings
+		return settings, nil
 	}
 
 	if err := json.Unmarshal([]byte(row.Value), &settings); err != nil {
-		return defaultWebSettings()
+		return defaultWebSettings(), err
 	}
-	return normalizeWebSettings(settings)
+	return normalizeWebSettings(settings), nil
+}
+
+func GetWebSettings() WebSettings {
+	settings, _ := GetWebSettingsStrict()
+	return settings
 }
 
 func SaveWebSettings(settings WebSettings) error {

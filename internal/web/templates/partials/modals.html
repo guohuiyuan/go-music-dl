@@ -23,6 +23,14 @@
 
             <section id="settings-panel-general" class="settings-tab-panel" role="tabpanel" aria-labelledby="settings-tab-general" data-settings-panel="general">
                 <div class="cookie-item setting-item">
+                    <label class="setting-toggle" for="setting-require-auth">
+                        <input type="checkbox" id="setting-require-auth">
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">远程访问需要密码</span>
+                    </label>
+                    <p class="setting-hint">开启后，任何人访问本站（搜索、播放、下载、歌单）都需要先用管理员账号登录。适合把服务暴露到公网或未信任网络时使用；关闭时仅系统设置与 Cookie 需要登录。账号密码沿用管理员账号（首次启动终端里的 setup token 创建）。</p>
+                </div>
+                <div class="cookie-item setting-item">
                     <label class="setting-toggle" for="setting-floating-lyrics">
                         <input type="checkbox" id="setting-floating-lyrics">
                         <span class="setting-switch" aria-hidden="true"></span>
