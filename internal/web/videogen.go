@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -35,9 +36,39 @@ type RenderSession struct {
 }
 
 var (
-	sessions = make(map[string]*RenderSession)
-	sessMu   sync.Mutex
+	sessions         = make(map[string]*RenderSession)
+	sessMu           sync.Mutex
+	renderSessionSeq atomic.Uint64
 )
+
+func sanitizeRenderSessionToken(value string, maxLen int) string {
+	var b strings.Builder
+	for _, r := range value {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('-')
+		}
+		if maxLen > 0 && b.Len() >= maxLen {
+			break
+		}
+	}
+	cleaned := strings.Trim(b.String(), "-")
+	if cleaned == "" {
+		return "item"
+	}
+	return cleaned
+}
+
+func newRenderSessionID(source, id string) string {
+	return fmt.Sprintf(
+		"%s_%s_%d_%d",
+		sanitizeRenderSessionToken(source, 32),
+		sanitizeRenderSessionToken(id, 32),
+		time.Now().Unix(),
+		renderSessionSeq.Add(1),
+	)
+}
 
 const (
 	renderFrameMultipartMemory = 64 << 20
@@ -90,7 +121,7 @@ func startRenderEncoder(videoDir, sessionID, audioPath string) (string, string, 
 		return "", "", nil, nil, nil, err
 	}
 
-	outName := fmt.Sprintf("render_%s_%d.mp4", sessionID, time.Now().Unix())
+	outName := fmt.Sprintf("render_%s_%d.mp4", sanitizeRenderSessionToken(sessionID, 0), time.Now().Unix())
 	outPath := filepath.Join(absVideoDir, outName)
 	output := &bytes.Buffer{}
 
@@ -233,8 +264,7 @@ func RegisterVideogenRoutes(api *gin.RouterGroup, videoDir string) {
 			source = req.Source
 		}
 
-		sanitizedID := strings.NewReplacer("|", "-", "/", "-", "\\", "-", ":", "-").Replace(id)
-		sessionID := fmt.Sprintf("%s_%s_%d", source, sanitizedID, time.Now().Unix())
+		sessionID := newRenderSessionID(source, id)
 		tempDir, err := os.MkdirTemp("", "vg_render_"+sessionID+"_*")
 		if err != nil {
 			c.JSON(500, gin.H{"error": "Failed to create render session"})
@@ -267,7 +297,7 @@ func RegisterVideogenRoutes(api *gin.RouterGroup, videoDir string) {
 				return
 			}
 			audioPath = result.SavedPath
-			proxyAudioUrl = fmt.Sprintf("%s/download?id=%s&source=%s", RoutePrefix, url.QueryEscape(id), source)
+			proxyAudioUrl = fmt.Sprintf("%s/download?id=%s&source=%s", RoutePrefix, url.QueryEscape(id), url.QueryEscape(source))
 		}
 
 		outName, outPath, frameWriter, encoderDone, encoderOutput, err := startRenderEncoder(videoDir, sessionID, audioPath)
