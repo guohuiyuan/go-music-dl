@@ -9,8 +9,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
+	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -140,23 +141,32 @@ func TestCleanupOldRenderSessionsClosesAbandonedEncoder(t *testing.T) {
 	}
 }
 
-func TestVideogenInitSanitizesSessionIDAndAvoidsCollisions(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("uses POSIX shell stub for ffmpeg")
+func TestMain(m *testing.M) {
+	// Reuse the test executable as a portable FFmpeg stand-in that consumes frames until EOF.
+	if os.Getenv("MUSIC_DL_TEST_RENDER_ENCODER") == "1" {
+		if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+			os.Exit(1)
+		}
+		return
 	}
+	os.Exit(m.Run())
+}
+
+func TestVideogenInitConcurrentSessions(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	fakeFFmpeg := filepath.Join(t.TempDir(), "ffmpeg")
-	if err := os.WriteFile(fakeFFmpeg, []byte("#!/bin/sh\ncat >/dev/null\n"), 0755); err != nil {
-		t.Fatalf("write fake ffmpeg: %v", err)
+	fakeFFmpeg, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Setenv("MUSIC_DL_TEST_RENDER_ENCODER", "1")
 	t.Setenv("MUSIC_DL_FFMPEG", fakeFFmpeg)
 
 	videoDir := t.TempDir()
 	router := gin.New()
 	RegisterVideogenRoutes(router.Group(RoutePrefix), videoDir)
 
-	postInit := func(source, id string) string {
+	initRequest := func(source, id string) *http.Request {
 		t.Helper()
 		var body bytes.Buffer
 		writer := multipart.NewWriter(&body)
@@ -179,49 +189,69 @@ func TestVideogenInitSanitizesSessionIDAndAvoidsCollisions(t *testing.T) {
 
 		req := httptest.NewRequest(http.MethodPost, RoutePrefix+"/videogen/init", &body)
 		req.Header.Set("Content-Type", writer.FormDataContentType())
-		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, req)
+		return req
+	}
+
+	prefix := strings.Repeat("a", 32)
+	requests := []*http.Request{
+		initRequest("../../evil", "../track*1"),
+		initRequest("../../evil", "../track*1"),
+		initRequest("local", prefix+"01"),
+		initRequest("local", prefix+"02"),
+	}
+	responses := make([]*httptest.ResponseRecorder, len(requests))
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i, req := range requests {
+		wg.Go(func() {
+			<-start
+			responses[i] = httptest.NewRecorder()
+			router.ServeHTTP(responses[i], req)
+		})
+	}
+	close(start)
+	wg.Wait()
+
+	token := regexp.MustCompile(`^[A-Z2-7]{26,}$`)
+	outputName := regexp.MustCompile(`^render_[A-Z2-7]{26,}\.mp4$`)
+	seenIDs := make(map[string]bool)
+	seenPaths := make(map[string]bool)
+	for _, rec := range responses {
 		if rec.Code != http.StatusOK {
-			t.Fatalf("POST /videogen/init(%q, %q) status = %d, want %d, body=%s", source, id, rec.Code, http.StatusOK, rec.Body.String())
+			t.Errorf("POST /videogen/init status = %d, body=%s", rec.Code, rec.Body.String())
+			continue
 		}
 		var resp struct {
 			SessionID string `json:"session_id"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-			t.Fatalf("decode response: %v", err)
+			t.Errorf("decode response: %v", err)
+			continue
 		}
-		if resp.SessionID == "" {
-			t.Fatal("empty session_id")
+		sid := resp.SessionID
+		if !token.MatchString(sid) || seenIDs[sid] {
+			t.Errorf("invalid or repeated session ID %q", sid)
 		}
-		t.Cleanup(func() {
-			sessMu.Lock()
-			sess := sessions[resp.SessionID]
-			delete(sessions, resp.SessionID)
-			sessMu.Unlock()
-			if sess != nil {
-				abortRenderSession(sess)
-			}
-		})
-		return resp.SessionID
-	}
-
-	first := postInit("../../evil", "../track*1")
-	second := postInit("../../evil", "../track*1")
-	if first == second {
-		t.Fatalf("concurrent init calls reused session_id %q", first)
-	}
-	for _, sid := range []string{first, second} {
-		if strings.ContainsAny(sid, "/\\*:") || strings.Contains(sid, "..") {
-			t.Fatalf("unsanitized session_id %q", sid)
-		}
+		seenIDs[sid] = true
 		sessMu.Lock()
 		sess := sessions[sid]
 		sessMu.Unlock()
 		if sess == nil {
-			t.Fatalf("session %q missing from sessions map", sid)
+			t.Errorf("session %q missing from sessions map", sid)
+			continue
 		}
-		if filepath.Dir(sess.OutPath) != videoDir {
-			t.Fatalf("OutPath %q escaped videoDir %q", sess.OutPath, videoDir)
+		t.Cleanup(func() {
+			sessMu.Lock()
+			delete(sessions, sid)
+			sessMu.Unlock()
+			abortRenderSession(sess)
+		})
+		if filepath.Dir(sess.OutPath) != videoDir || filepath.Base(sess.OutPath) != sess.OutName || seenPaths[sess.OutPath] {
+			t.Errorf("invalid or repeated output path %q", sess.OutPath)
+		}
+		seenPaths[sess.OutPath] = true
+		if !outputName.MatchString(sess.OutName) || strings.Contains(sess.OutName, sid) {
+			t.Errorf("expected independent random output name, got %q for %q", sess.OutName, sid)
 		}
 	}
 }
