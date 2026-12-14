@@ -117,7 +117,7 @@ func verifiedPackage(path string, asset githubAsset) bool {
 	if err != nil {
 		return false
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	hash := sha256.New()
 	_, err = io.Copy(hash, f)
 	return err == nil && fmt.Sprintf("sha256:%x", hash.Sum(nil)) == asset.Digest
@@ -148,7 +148,7 @@ func (d *desktopInstaller) apply(ctx context.Context, asset githubAsset) error {
 	if err != nil {
 		return errors.New("无法写入应用目录，请检查目录权限或手动更新")
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 	archive := filepath.Join(dir, "package")
 	if err := d.downloadUpdate(ctx, asset, archive); err != nil {
 		return err
@@ -226,7 +226,7 @@ func (d *desktopInstaller) downloadUpdateFrom(ctx context.Context, asset githubA
 	if err != nil {
 		return errors.New("下载更新包失败，请检查网络或 GitHub 代理设置")
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("下载更新包失败，HTTP %d", resp.StatusCode)
 	}
@@ -250,7 +250,7 @@ func extractUpdate(archive, next string) error {
 	if err != nil {
 		return err
 	}
-	defer z.Close()
+	defer func() { _ = z.Close() }()
 	var file *zip.File
 	for _, candidate := range z.File {
 		if !strings.EqualFold(candidate.Name, filepath.Base(next)) {
@@ -271,7 +271,7 @@ func extractUpdate(archive, next string) error {
 	if err != nil {
 		return err
 	}
-	defer src.Close()
+	defer func() { _ = src.Close() }()
 	out, err := os.OpenFile(next, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0755)
 	if err != nil {
 		return err

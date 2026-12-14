@@ -136,12 +136,12 @@ func extractTarUpdate(archive, next, entry string) error {
 	if err != nil {
 		return err
 	}
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 	gz, err := gzip.NewReader(in)
 	if err != nil {
 		return err
 	}
-	defer gz.Close()
+	defer func() { _ = gz.Close() }()
 	// Avoid extracting any other member (including links, icons and desktop files).
 	tr := tar.NewReader(io.LimitReader(gz, 384<<20))
 	found := false

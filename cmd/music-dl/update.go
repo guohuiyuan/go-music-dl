@@ -26,13 +26,15 @@ func init() {
 				up.Stdout, up.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()
 				return up.Run()
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), "正在检查 GitHub 官方版本…")
+			if _, err := fmt.Fprintln(cmd.OutOrStdout(), "正在检查 GitHub 官方版本…"); err != nil {
+				return err
+			}
 			message, _, err := web.UpdateCLI(cmd.Context(), checkOnly, "")
 			if err != nil {
 				return err
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), message)
-			return nil
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), message)
+			return err
 		},
 	}
 	cmd.Flags().BoolVar(&checkOnly, "check", false, "只检查新版本，不安装")
