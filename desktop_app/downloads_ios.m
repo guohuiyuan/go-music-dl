@@ -5,7 +5,8 @@
 // The local HTTP handler runs off the main thread. UIKit presentation and
 // scene lookup must both happen on the main thread.
 int DLShowDownloads(const char *path) {
-    __block BOOL shown = NO;
+    dispatch_semaphore_t presented = dispatch_semaphore_create(0);
+    __block BOOL requested = NO;
     dispatch_sync(dispatch_get_main_queue(), ^{
         for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
             if (scene.activationState != UISceneActivationStateForegroundActive ||
@@ -17,11 +18,16 @@ int DLShowDownloads(const char *path) {
                 UIDocumentPickerViewController *browser = [[UIDocumentPickerViewController alloc]
                     initWithDocumentTypes:@[@"public.item"] inMode:UIDocumentPickerModeOpen];
                 browser.directoryURL = dir;
-                [owner presentViewController:browser animated:YES completion:nil];
-                shown = owner.presentedViewController == browser;
+                // UIKit can wrap the picker and complete presentation on a
+                // later run-loop pass. Wait on the HTTP thread only.
+                requested = YES;
+                [owner presentViewController:browser animated:YES completion:^{
+                    dispatch_semaphore_signal(presented);
+                }];
                 return;
             }
         }
     });
-    return shown;
+    return requested && dispatch_semaphore_wait(presented,
+        dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC)) == 0;
 }
