@@ -7,11 +7,15 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DEFAULT_VERSION="1.0.0.1"
-VERSION="${IOS_VERSION:-$DEFAULT_VERSION}"
-COMMIT_COUNT="$(git -C "$SCRIPT_DIR" rev-list --count HEAD 2>/dev/null || true)"
-if [[ -n "$COMMIT_COUNT" && "${IOS_VERSION:-}" == "" ]]; then
-  VERSION="1.0.0.${COMMIT_COUNT}"
+VERSION="${IOS_VERSION:-}"
+if [[ -z "$VERSION" ]]; then
+  APP_VERSION="$(awk -F '"' '/^const AppVersion = / {print $2; exit}' "$SCRIPT_DIR/core/version.go")"
+  if [[ ! "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "ERROR: expected a numeric AppVersion in core/version.go" >&2
+    exit 1
+  fi
+  COMMIT_COUNT="$(git -C "$SCRIPT_DIR" rev-list --count HEAD 2>/dev/null || true)"
+  VERSION="$APP_VERSION.${COMMIT_COUNT:-1}"
 fi
 
 IOS_APP_ID="${IOS_APP_ID:-com.guohuiyuan.musicdl}"
@@ -84,6 +88,17 @@ verify_app_bundle() {
     exit 1
   fi
   plutil -lint "$plist" >/dev/null
+
+  if [[ "$(plutil -extract CFBundleShortVersionString raw -o - "$plist")" != "${VERSION%.*}" ||
+        "$(plutil -extract CFBundleVersion raw -o - "$plist")" != "${VERSION##*.}" ]]; then
+    echo "ERROR: iOS bundle version does not match $VERSION" >&2
+    exit 1
+  fi
+
+  if ! plutil -extract UIBackgroundModes xml1 -o - "$plist" | grep -q '<string>audio</string>'; then
+    echo "ERROR: iOS bundle is missing background audio support." >&2
+    exit 1
+  fi
 
   executable_name="$(plutil -extract CFBundleExecutable raw -o - "$plist")"
   if [[ -z "$executable_name" ]]; then

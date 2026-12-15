@@ -23,7 +23,21 @@ Go Music DL 是一个多平台音乐搜索与下载工具，支持 **Web**、**T
 | iOS | [未签名 IPA](https://github.com/guohuiyuan/go-music-dl/releases/latest/download/music-dl-ios-unsigned.ipa) | [SHA-256 校验文件](https://github.com/guohuiyuan/go-music-dl/releases/latest/download/music-dl-ios-unsigned.ipa.sha256) |
 
 Android 用户优先选择 `arm64-v8a` APK，只有分片 APK 无法安装时再使用全 ABI 兼容包。
-iOS 的 `unsigned IPA` 不能直接安装，需要使用 SideStore、AltStore 或自己的开发者证书重签。
+iOS 的未签名 IPA 需要先签名才能安装。可以使用 [xtool](https://github.com/xtool-org/xtool)、SideStore、AltStore 或自己的开发者证书。
+
+### 使用 xtool 签名安装 iOS 应用
+
+从上表下载 `music-dl-ios-unsigned.ipa`。按 xtool 官方指南配置 [Linux 或 Windows（WSL 2）](https://xtool.sh/documentation/xtooldocs/installation-linux) 或 [macOS](https://xtool.sh/documentation/xtooldocs/installation-macos)。Linux 和 WSL 环境还需安装 `zip` 和 `unzip`。
+
+用 USB 连接并解锁 iPhone 或 iPad，在设备上信任这台电脑。进入 IPA 所在目录，依次执行以下命令。
+
+```bash
+xtool devices --no-wait
+xtool auth login
+xtool install ./music-dl-ios-unsigned.ipa
+```
+
+第一条命令应列出目标设备。若列表为空，请先检查 USB 连接，Windows 用户还需确认 WSL 能访问设备。已登录可跳过第二条命令。安装成功后，在设备上打开 MusicDL，按系统提示启用开发者模式或信任开发者。后续更新请使用同一 Apple 账号和签名工具。
 
 ### 应用内更新
 
@@ -47,7 +61,7 @@ iOS 的 `unsigned IPA` 不能直接安装，需要使用 SideStore、AltStore �
 
 - Windows / Linux / macOS：从 Releases 下载 `music-dl-desktop-rust` 或 `music-dl-desktop-go` 对应平台包，解压后直接运行。
 - Android：优先下载 `music-dl_arm64-v8a.apk`，已内置 FFmpeg，无需额外安装。
-- iOS：使用 `music-dl-ios-unsigned.ipa` 自行签名。
+- iOS 可按[使用 xtool 签名安装 iOS 应用](#使用-xtool-签名安装-ios-应用)中的步骤安装未签名 IPA。
 
 ### Web / TUI
 
@@ -316,9 +330,9 @@ package_app.bat
 
 #### 1. 构建环境
 
-* macOS（需安装 Xcode Command Line Tools）
+* macOS 和包含 iOS SDK 的 Xcode
 * Go 已安装并可用
-* 可用的 iOS provisioning profile 与对应签名证书
+* 构建已签名 IPA 时需要可用的 iOS provisioning profile 与对应签名证书
 
 #### 2. 执行构建
 
@@ -335,7 +349,7 @@ IOS_UNSIGNED_ONLY=1 ./package_ios.sh
 
 脚本会自动：
 
-* 安装 `gogio`
+* 编译仓库内的 `tools/gio-cmd/gogio`，校验应用版本和后台音频声明
 * 使用 provisioning profile 打包为真机 IPA（输出 `music-dl-ios.ipa`）
 * 或使用 `IOS_UNSIGNED_ONLY=1` 生成真机架构的待签名包（输出 `music-dl-ios-unsigned.ipa`）
 
@@ -346,7 +360,7 @@ IOS_UNSIGNED_ONLY=1 ./package_ios.sh
 
 发布后可在 [Releases](https://github.com/guohuiyuan/go-music-dl/releases) 下载 `music-dl-ios-unsigned.ipa`；配置签名 secrets 后也会上传 `music-dl-ios.ipa`。
 
-> 注意：`music-dl-ios-unsigned.ipa` 不是可直接安装包，需要用户用自己的证书和 provisioning profile 重签。如果需要 GitHub Actions 自动发布已签名 iOS 包，需要配置 `IOS_PROVISION_PROFILE_BASE64`、`IOS_CERTIFICATE_P12_BASE64` 和 `IOS_CERTIFICATE_PASSWORD`。
+> 未签名包可按[上方 xtool 教程](#使用-xtool-签名安装-ios-应用)签名安装。如果需要 GitHub Actions 自动发布已签名 iOS 包，需要配置 `IOS_PROVISION_PROFILE_BASE64`、`IOS_CERTIFICATE_P12_BASE64` 和 `IOS_CERTIFICATE_PASSWORD`。
 
 #### 4. iOS 白屏或启动后终止排查
 
@@ -545,7 +559,7 @@ go-music-dl/
 ├── package.bat            # 构建Rust桌面程序脚本
 ├── package_go.bat         # 构建Go桌面程序脚本
 ├── package_app.bat        # 构建Android移动应用脚本
-├── package_ios.bat        # 构建IOS移动应用脚本
+├── package_ios.sh         # 构建 iOS 移动应用脚本
 ├── run.bat                # Go Music DL - 启动脚本 (Windows)
 └── run.sh                 # Go Music DL - 启动脚本 (Linux/macOS)
 ```

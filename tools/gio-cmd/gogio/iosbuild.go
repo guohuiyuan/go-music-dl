@@ -237,7 +237,11 @@ func exeIOS(tmpDir, target, app string, bi *buildInfo) error {
 	if _, err := runCmd(lipo); err != nil {
 		return err
 	}
-	infoPlist := buildInfoPlist(bi)
+	sdkVersion, err := runCmd(exec.Command("xcrun", "--sdk", iosPlatformFor(bi.target), "--show-sdk-version"))
+	if err != nil {
+		return fmt.Errorf("read Apple SDK version: %w", err)
+	}
+	infoPlist := buildInfoPlist(bi, sdkVersion)
 	plistFile := filepath.Join(app, "Info.plist")
 	if err := os.WriteFile(plistFile, []byte(infoPlist), 0o660); err != nil {
 		return err
@@ -346,7 +350,7 @@ func iosIcons(bi *buildInfo, tmpDir, appDir, icon string) (string, error) {
 	return assetPlist, err
 }
 
-func buildInfoPlist(bi *buildInfo) string {
+func buildInfoPlist(bi *buildInfo, sdkVersion string) string {
 	appName := UppercaseName(bi.name)
 	platform := iosPlatformFor(bi.target)
 	var supportPlatform string
@@ -363,6 +367,7 @@ func buildInfoPlist(bi *buildInfo) string {
 		Version         string
 		VersionCode     uint32
 		Platform        string
+		SDKVersion      string
 		MinVersion      int
 		SupportPlatform string
 		Schemes         []string
@@ -372,6 +377,7 @@ func buildInfoPlist(bi *buildInfo) string {
 		Version:         bi.version.StringCompact(),
 		VersionCode:     bi.version.VersionCode,
 		Platform:        platform,
+		SDKVersion:      sdkVersion,
 		MinVersion:      bi.minsdk,
 		SupportPlatform: supportPlatform,
 		Schemes:         bi.schemes,
@@ -397,14 +403,12 @@ func buildInfoPlist(bi *buildInfo) string {
 	<string>{{.Version}}</string>
 	<key>CFBundleVersion</key>
 	<string>{{.VersionCode}}</string>
-	<key>UILaunchStoryboardName</key>
-	<string>LaunchScreen</string>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array><string>arm64</string></array>
 	<key>DTPlatformName</key>
 	<string>{{.Platform}}</string>
 	<key>DTPlatformVersion</key>
-	<string>12.4</string>
+	<string>{{.SDKVersion}}</string>
 	<key>MinimumOSVersion</key>
 	<string>{{.MinVersion}}.0</string>
 	<key>UIDeviceFamily</key>
@@ -425,20 +429,14 @@ func buildInfoPlist(bi *buildInfo) string {
 	</array>
 	<key>UIRequiresFullScreen</key>
 	<true/>
-	<key>DTCompiler</key>
-	<string>com.apple.compilers.llvm.clang.1_0</string>
-	<key>DTPlatformBuild</key>
-	<string>16G73</string>
-	<key>DTSDKBuild</key>
-	<string>16G73</string>
 	<key>DTSDKName</key>
-	<string>{{.Platform}}12.4</string>
-	<key>DTXcode</key>
-	<string>1030</string>
-	<key>DTXcodeBuild</key>
-	<string>10G8</string>
+	<string>{{.Platform}}{{.SDKVersion}}</string>
 	<key>UILaunchScreen</key>
-	<true/>
+	<dict/>
+	{{if eq .Platform "iphoneos"}}
+	<key>UIBackgroundModes</key>
+	<array><string>audio</string></array>
+	{{end}}
     {{if .Schemes}}
 	<key>CFBundleURLTypes</key>
 	<array>

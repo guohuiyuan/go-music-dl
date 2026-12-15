@@ -1511,6 +1511,9 @@
       },
 
       prepareAudioRouting: function(options = {}) {
+          // Once connected to Web Audio, the main player cannot switch back
+          // to direct output on lock. Guard all entry points before binding.
+          if (typeof useIOSMediaPlayback !== "undefined" && useIOSMediaPlayback) return false;
           if (!window.ap || !window.ap.audio) return false;
           const AudioContextClass = window.AudioContext || window.webkitAudioContext;
           if (!AudioContextClass) return false;

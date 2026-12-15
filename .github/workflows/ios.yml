@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/ios.yml'
       - 'desktop_app/**'
+      - 'core/version.go'
+      - 'tools/gio-cmd/**'
       - 'internal/**'
       - 'package_ios.sh'
       - 'go.mod'
@@ -16,6 +18,8 @@ on:
     paths:
       - '.github/workflows/ios.yml'
       - 'desktop_app/**'
+      - 'core/version.go'
+      - 'tools/gio-cmd/**'
       - 'internal/**'
       - 'package_ios.sh'
       - 'go.mod'
@@ -45,11 +49,15 @@ jobs:
           echo "Go: $(go version)"
           echo "SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
 
+      - name: Check iOS audio routing and bundle metadata
+        run: |
+          node --test internal/web/testdata/ios_playback.test.cjs
+          (cd tools/gio-cmd && GOWORK=off go test ./gogio -run '^TestIOSBundleMetadata$')
+
       - name: Build unsigned iOS package
         env:
           IOS_UNSIGNED_ONLY: "1"
           IOS_APP_ID: ${{ vars.IOS_APP_ID || 'com.guohuiyuan.musicdl' }}
-          IOS_VERSION: "1.0.0.1"
         run: |
           chmod +x package_ios.sh
           ./package_ios.sh

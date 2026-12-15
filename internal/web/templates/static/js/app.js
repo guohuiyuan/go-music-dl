@@ -1,6 +1,18 @@
 // templates/app.js
 
 const API_ROOT = window.API_ROOT;
+// WebKit can suspend an AudioContext in the background even while the
+// underlying audio element advances. Keep iOS playback on the media element.
+const useIOSMediaPlayback =
+  /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+if (useIOSMediaPlayback) {
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = "playback";
+  } catch (error) {
+    console.warn("Unable to select the playback audio session", error);
+  }
+}
 const WEB_SETTINGS_KEY = "musicdl:web_settings";
 const INSPECT_REQUEST_DELAY_MS = 20;
 const INSPECT_MAX_CONCURRENCY = 50;
@@ -1633,7 +1645,18 @@ function applyWebSettings(settings) {
     "setting-normalize-playback-volume",
   );
   if (normalizeVolumeToggle) {
-    normalizeVolumeToggle.checked = !!webSettings.normalizePlaybackVolume;
+    normalizeVolumeToggle.checked =
+      !useIOSMediaPlayback && !!webSettings.normalizePlaybackVolume;
+    if (useIOSMediaPlayback) {
+      normalizeVolumeToggle.disabled = true;
+      const hint = normalizeVolumeToggle
+        .closest(".setting-item")
+        ?.querySelector(".setting-hint");
+      if (hint) {
+        hint.textContent =
+          "为保持锁屏和后台播放，iOS 使用原生音频输出，不支持响度均衡和实时频谱。";
+      }
+    }
   }
   bindLyricFontSettingEvents();
   syncLyricAppearanceControls();
@@ -7637,11 +7660,10 @@ async function saveCookies() {
       lanControlEnabled: document.getElementById("setting-lan-control-enabled")
         ? !!document.getElementById("setting-lan-control-enabled").checked
         : webSettings.lanControlEnabled,
-      normalizePlaybackVolume: document.getElementById(
-        "setting-normalize-playback-volume",
-      )
-        ? !!document.getElementById("setting-normalize-playback-volume").checked
-        : webSettings.normalizePlaybackVolume,
+      normalizePlaybackVolume:
+        !useIOSMediaPlayback && document.getElementById("setting-normalize-playback-volume")
+          ? !!document.getElementById("setting-normalize-playback-volume").checked
+          : webSettings.normalizePlaybackVolume,
     });
   } catch (error) {
     setShortcutCaptureStatus(error.message, true);
@@ -9482,7 +9504,7 @@ function stepPlaybackVolumeNormalizer() {
 }
 
 function syncPlaybackVolumeNormalizer() {
-  const enabled = !!webSettings.normalizePlaybackVolume;
+  const enabled = !useIOSMediaPlayback && !!webSettings.normalizePlaybackVolume;
   const videoGen = window.VideoGen;
   if (videoGen && typeof videoGen.setVolumeNormalizationEnabled === "function") {
     videoGen.setVolumeNormalizationEnabled(enabled);
