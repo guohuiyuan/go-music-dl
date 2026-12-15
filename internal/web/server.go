@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -119,6 +120,7 @@ func publicWebSettings() core.WebSettings {
 // webSettingsPayload 在公开设置上追加运行时状态（不落库）：本机签名器是否可用及局域网控制状态。
 type webSettingsPayload struct {
 	core.WebSettings
+	AppDownloadDir           string                                `json:"appDownloadDir,omitempty"`
 	IOSFiles                 bool                                  `json:"iosFiles,omitempty"`
 	SodaLocalSignerAvailable bool                                  `json:"sodaLocalSignerAvailable"`
 	AudioQualityChoices      map[string][]model.AudioQualityOption `json:"audioQualityChoices"`
@@ -138,6 +140,9 @@ func publicWebSettingsPayload() webSettingsPayload {
 		AudioQualityOptions:      qualityOptions,
 		AudioQualityWarnings:     qualityWarnings,
 		LanControl:               CurrentLanControlInfo(),
+	}
+	if dir := core.DownloadDirOrDefault(""); filepath.ToSlash(dir) != core.DefaultWebDownloadDir {
+		payload.AppDownloadDir = filepath.ToSlash(dir)
 	}
 	return payload
 }
@@ -605,6 +610,9 @@ func StartDesktop(port string) {
 }
 
 func StartWithOptions(port string, opts StartOptions) {
+	if opts.DesktopMode || os.Getenv("MUSIC_DL_DESKTOP_EXE") != "" {
+		core.ConfigureAppDownloads()
+	}
 	RoutePrefix = NormalizeBasePath(opts.BasePath)
 	localDownloadAuthBypass.Store(opts.DisableAuth)
 	core.CM.Load()

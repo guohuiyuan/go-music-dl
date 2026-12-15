@@ -289,7 +289,13 @@ func DownloadDirOrDefault(outDir string) string {
 	if dir == "" {
 		dir = DefaultWebDownloadDir
 	}
-	return filepath.Clean(dir)
+	dir = filepath.Clean(dir)
+	if filepath.ToSlash(dir) == DefaultWebDownloadDir {
+		if appDir := appDownloadDir.Load(); appDir != nil {
+			return *appDir
+		}
+	}
+	return dir
 }
 
 // inspectDownloadFile 返回文件是否存在以及判断是否明确。权限错误、临时 I/O

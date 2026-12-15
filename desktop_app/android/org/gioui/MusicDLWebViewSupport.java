@@ -1,5 +1,12 @@
 package org.gioui;
 
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Environment;
+import android.provider.DocumentsContract;
+import java.io.File;
+import java.io.IOException;
 import android.view.View;
 import android.view.ViewGroup;
 import android.os.Build;
@@ -12,6 +19,20 @@ public final class MusicDLWebViewSupport {
     private static WebView playbackWebView;
 
     private MusicDLWebViewSupport() {}
+
+    public static void openMusicDirectory(Context context, String path) throws IOException {
+        String root = Environment.getExternalStorageDirectory().getCanonicalPath() + "/";
+        String dir = new File(path).getCanonicalPath();
+        if (!dir.startsWith(root)) {
+            throw new IOException("Directory is outside primary storage");
+        }
+        Uri location = DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents", "primary:" + dir.substring(root.length()));
+        Intent intent = new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(location, DocumentsContract.Document.MIME_TYPE_DIR)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        context.startActivity(intent);
+    }
 
     public static void focusWebViewWhenReady(View root) {
         focusWebViewWhenReady(root, MAX_FOCUS_ATTEMPTS);

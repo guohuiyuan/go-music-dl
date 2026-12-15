@@ -300,19 +300,39 @@ func iosFilesLocation(documents, target string) (string, error) {
 	return "文件 → 浏览 → 我的 iPhone/iPad → MusicDL → " + strings.ReplaceAll(filepath.ToSlash(rel), "/", " → "), nil
 }
 
+// RegisterMobileDirectoryOpener is called by the native host before serving requests.
+func RegisterMobileDirectoryOpener(open func(string) bool) {
+	mobileDirectoryOpener = open
+}
+
+var mobileDirectoryOpener func(string) bool
+
 func respondDownloadLocation(c *gin.Context, target string, launch func(string) error) {
-	if runtime.GOOS == "ios" {
-		documents, err := os.Getwd()
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-			return
+	if runtime.GOOS == "ios" || runtime.GOOS == "android" {
+		location := target
+		if runtime.GOOS == "ios" {
+			documents, err := os.Getwd()
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+				return
+			}
+			location, err = iosFilesLocation(documents, target)
+			if err != nil {
+				writeRevealDownloadFileError(c, err)
+				return
+			}
 		}
-		location, err := iosFilesLocation(documents, target)
+		info, err := os.Stat(target)
 		if err != nil {
 			writeRevealDownloadFileError(c, err)
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"status": "ok", "iosFiles": true, "path": location})
+		dir := target
+		if !info.IsDir() {
+			dir = filepath.Dir(target)
+		}
+		opened := mobileDirectoryOpener != nil && mobileDirectoryOpener(dir)
+		c.JSON(http.StatusOK, gin.H{"status": "ok", "opened": opened, "path": location})
 		return
 	}
 	if err := launch(target); err != nil {

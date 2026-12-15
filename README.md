@@ -520,7 +520,7 @@ Web 首页歌单入口旁提供“歌单分类”和“我的歌单”。歌单�
 先确认系统已安装 FFmpeg 且 `ffmpeg -version` 可执行；若不可用，程序会降级为原始音频下载（不内嵌封面/歌词）。
 
 **Q: 桌面版的数据保存在哪里？**
-`desktop_go` 会忽略启动时的工作目录，统一使用系统用户配置目录下的 `music-dl`：设置数据库为 `music-dl/data/settings.db`，Cookie 和默认下载目录也在该数据目录中。macOS 从 Finder 双击启动、Windows 从安装目录启动时都不会再尝试写入只读的当前目录。
+`desktop_go` 将设置数据库和 Cookie 保存到系统用户配置目录下的 `music-dl/data`。桌面版优先将新曲库放在系统音乐文件夹的 `MusicDL` 子目录，已有的 `data/downloads` 目录继续使用。Android 默认使用共享存储的 `Music/MusicDL`，需要授予文件访问权限。iOS 默认使用「文件」里的 `MusicDL/Downloads`。自定义的有效路径会保留。可在设置里点击「打开已保存的下载目录」查看文件。
 
 ### Windows 任务栏缩略图工具栏
 

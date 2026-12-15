@@ -616,10 +616,7 @@ func normalizeWebAuthSettings(settings WebAuthSettings) WebAuthSettings {
 }
 
 func normalizeWebDownloadDir(dir string) string {
-	if runtime.GOOS == "ios" {
-		return DownloadDirOrDefault(dir)
-	}
-	cleaned := filepath.Clean(dir)
+	cleaned := DownloadDirOrDefault(dir)
 	if filepath.IsAbs(cleaned) || strings.HasPrefix(cleaned, `\\`) {
 		return cleaned
 	}
