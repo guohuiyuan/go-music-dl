@@ -94,36 +94,18 @@ func TestHandleWebViewMessagePlaybackDoesNotOpenURL(t *testing.T) {
 	}
 }
 
-func TestPlaybackStateDefersResumeReloadUntilStopped(t *testing.T) {
+func TestPlaybackTransitionsPreserveNavigation(t *testing.T) {
 	app := newDesktopApp(nil, nil)
-	app.reloadDeferred = true
-	app.reloadPending = true
-
-	app.handlePlaybackState("playing")
-	if !app.playbackActive {
-		t.Fatal("playing should mark playback as active")
-	}
-	if app.reloadDeferred || app.reloadPending {
-		t.Fatal("playing should cancel pending resume reloads")
-	}
-
-	app.handlePlaybackState("paused")
-	if app.playbackActive {
-		t.Fatal("paused should clear playback active state")
-	}
-	if app.reloadPending || app.reloadDeferred {
-		t.Fatal("paused should not create a reload without a new frame gap")
-	}
-}
-
-func TestPlaybackStopFlushesDeferredReload(t *testing.T) {
-	app := newDesktopApp(nil, nil)
-	app.handlePlaybackState("playing")
-	app.reloadDeferred = true
-
-	app.handlePlaybackState("ended")
-	if !app.reloadPending || app.reloadDeferred {
-		t.Fatal("stopping playback should flush a deferred resume reload")
+	app.initialNavAcked = true
+	app.currentWebURL = "http://127.0.0.1:37777/music/search?q=test"
+	for _, state := range []string{"playing", "paused", "playing", "ended", "released"} {
+		app.handlePlaybackState(state)
+		if app.playbackActive != (state == "playing") {
+			t.Fatalf("unexpected playback after %s", state)
+		}
+		if app.pendingInitialNav || !app.initialNavAcked || app.navigationAttempts != 0 {
+			t.Fatalf("playback transition %s triggered navigation", state)
+		}
 	}
 }
 

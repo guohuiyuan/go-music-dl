@@ -54,6 +54,11 @@ jobs:
           node --test internal/web/testdata/ios_playback.test.cjs
           (cd tools/gio-cmd && GOWORK=off go test ./gogio -run '^TestIOSBundleMetadata$')
 
+      - name: Test WebView recovery after backgrounding
+        run: |
+          clang -std=c11 -Wall -Wextra -Werror desktop_app/testdata/webresume_test.c -o "$RUNNER_TEMP/webresume_test"
+          "$RUNNER_TEMP/webresume_test"
+
       - name: Build unsigned iOS package
         env:
           IOS_UNSIGNED_ONLY: "1"

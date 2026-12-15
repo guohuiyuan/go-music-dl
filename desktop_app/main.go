@@ -26,6 +26,9 @@ import (
 
 type webTag struct{}
 
+// Set by webresume_ios.go. Other platforms keep their own lifecycle handling.
+var watchWebView func(app.ViewEvent, string)
+
 type desktopApp struct {
 	window *app.Window
 	ops    op.Ops
@@ -50,11 +53,8 @@ type desktopApp struct {
 	navigationFailed        bool
 	lastWebViewState        string
 	currentWebURL           string
-	reloadPending           bool
-	reloadDeferred          bool
 	playbackActive          bool
 	playbackMetadata        playbackMetadata
-	lastFrameAt             time.Time
 	pendingTVNavigation     []string
 }
 
@@ -66,15 +66,7 @@ const (
 	preferredBrowserPK       = ""
 	initialNavRetryInterval  = 3 * time.Second
 	initialNavMaxAttempts    = 5
-	resumeReloadThreshold    = 2 * time.Second
 )
-
-// resumeReloadEnabled 只在 iOS 上启用"长帧间隔 = 从后台恢复"的重载恢复逻辑。
-// WKWebView 在 iOS 上回到前台可能出现空白原生层，长帧间隔是 Gio 唯一可用的
-// 生命周期信号。安卓端 Gio 在画面静止时本来就不持续出帧——用户停留在搜索
-// 结果页时几秒无帧是正常空闲，不是后台恢复信号；用它触发整页重载会把用户
-// 刚搜出的结果冲掉（表现为"搜索为空"），因此安卓端必须关闭。
-var resumeReloadEnabled = runtime.GOOS == "ios"
 
 type initialNavigationResult struct {
 	URL string
@@ -346,10 +338,10 @@ func main() {
 	os.Setenv("MUSIC_DL_COOKIE_FILE", path+"/cookies.json")
 	configureAppUpdates(path)
 
-	initialNav := startInitialNavigation(appshell.DefaultPort)
+	window := new(app.Window)
+	initialNav := startInitialNavigation(appshell.DefaultPort, window.Invalidate)
 
 	go func() {
-		window := new(app.Window)
 		window.Option(app.Title("music-dl"))
 		if err := newDesktopApp(window, initialNav).run(); err != nil {
 			log.Fatal(err)
@@ -373,6 +365,9 @@ func (a *desktopApp) run() error {
 			a.stopPlaybackPlatform()
 			return evt.Err
 		case app.ViewEvent:
+			if watchWebView != nil {
+				watchWebView(evt, appshell.AppURL(appshell.DefaultPort))
+			}
 			a.configureBundledFFmpeg(evt)
 			a.requestStoragePermission(evt)
 			a.requestAndroidWebViewFocus(evt)
@@ -386,18 +381,6 @@ func (a *desktopApp) handleFrame(evt app.FrameEvent) {
 	gtx := app.NewContext(&a.ops, evt)
 
 	now := time.Now()
-	if resumeReloadEnabled && a.initialNavAcked && !a.lastFrameAt.IsZero() && now.Sub(a.lastFrameAt) > resumeReloadThreshold {
-		// iOS WKWebView can come back from background with a blank native layer.
-		// A long frame gap is the only lifecycle signal available through Gio here.
-		log.Printf("frame gap %v detected, scheduling reload (playback=%v)", now.Sub(a.lastFrameAt), a.playbackActive)
-		if a.playbackActive {
-			a.reloadDeferred = true
-		} else {
-			a.reloadPending = true
-		}
-	}
-	a.lastFrameAt = now
-
 	a.pendingHistoryBack = a.pendingHistoryBack || consumeBackShortcuts(gtx)
 	a.pendingTVNavigation = append(a.pendingTVNavigation, consumeTVNavigationShortcuts(gtx)...)
 	if len(a.pendingTVNavigation) > 12 {
@@ -416,8 +399,10 @@ func (a *desktopApp) handleFrame(evt app.FrameEvent) {
 
 	a.ensureBridge(gtx)
 	a.handlePendingNavigation(gtx)
-	a.handlePendingReload(gtx)
 	a.handleInitialNavigationRecovery(gtx)
+	if !a.initialNavAcked && !a.navigationFailed && !a.initialNavSentAt.IsZero() {
+		gtx.Execute(op.InvalidateCmd{At: a.initialNavSentAt.Add(initialNavRetryInterval)})
+	}
 	a.handlePendingHistoryBack(gtx)
 	a.handlePendingTVNavigation(gtx)
 	a.handlePendingExternalOpen(gtx)
@@ -488,15 +473,6 @@ func (a *desktopApp) handlePendingNavigation(gtx layout.Context) {
 	// 首次跳转延后到桥接回调准备完成之后，避免页面过早加载。
 	a.startNavigation(gtx, a.navigationTarget())
 	a.pendingInitialNav = false
-}
-
-func (a *desktopApp) handlePendingReload(gtx layout.Context) {
-	if !a.reloadPending || !a.initialNavReady || !a.callbackRegistered {
-		return
-	}
-
-	log.Printf("pending reload navigating to %s", a.navigationTarget())
-	a.startNavigation(gtx, a.navigationTarget())
 }
 
 func (a *desktopApp) handleInitialNavigationRecovery(gtx layout.Context) {
@@ -575,7 +551,6 @@ func (a *desktopApp) navigateTo(gtx layout.Context, rawURL string) {
 	})
 	a.initialNavSentAt = time.Now()
 	a.initialNavAcked = false
-	a.reloadPending = false
 }
 
 func (a *desktopApp) navigationTarget() string {
@@ -741,7 +716,6 @@ func (a *desktopApp) handleNavigationEvent(rawURL string) {
 		// Data URLs are not injected with the JS bridge, so the URL change is
 		// the only load acknowledgement available for the startup error page.
 		a.initialNavAcked = true
-		a.reloadPending = false
 		a.navigationAttempts = 0
 		return
 	}
@@ -773,7 +747,6 @@ func (a *desktopApp) handleWebViewState(state string) {
 		a.initialNavAcked = true
 		a.navigationAttempts = 0
 		a.navigationFailed = false
-		a.reloadPending = false
 	}
 }
 
@@ -781,15 +754,9 @@ func (a *desktopApp) handlePlaybackState(state string) {
 	switch strings.TrimSpace(state) {
 	case "playing":
 		a.playbackActive = true
-		a.reloadPending = false
-		a.reloadDeferred = false
 		a.updatePlaybackPlatform("playing")
 	case "paused", "ended", "released":
 		a.playbackActive = false
-		if a.reloadDeferred {
-			a.reloadDeferred = false
-			a.reloadPending = true
-		}
 		state = strings.TrimSpace(state)
 		if state == "released" {
 			a.updatePlaybackPlatform("released")
@@ -881,9 +848,11 @@ func consumeTVNavigationShortcuts(gtx layout.Context) []string {
 	}
 }
 
-func startInitialNavigation(port string) <-chan initialNavigationResult {
+func startInitialNavigation(port string, wake func()) <-chan initialNavigationResult {
 	ch := make(chan initialNavigationResult, 1)
 	go func() {
+		// Wake an idle window after the buffered result is available.
+		defer wake()
 		ctx, cancel := context.WithTimeout(context.Background(), appshell.ReadyTimeout)
 		defer cancel()
 
