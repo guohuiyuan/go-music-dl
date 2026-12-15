@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -15,17 +14,25 @@ import (
 )
 
 func TestDefaultSourcesForSearchType(t *testing.T) {
-	wantAlbum := core.GetAlbumSourceNames()
-	if got := defaultSourcesForSearchType("album"); !reflect.DeepEqual(got, wantAlbum) {
-		t.Fatalf("defaultSourcesForSearchType(album) = %v, want %v", got, wantAlbum)
-	}
-
-	if got := defaultSourcesForSearchType("playlist"); len(got) == 0 {
-		t.Fatal("defaultSourcesForSearchType(playlist) returned empty sources")
-	}
-
-	if got := defaultSourcesForSearchType("song"); len(got) == 0 {
-		t.Fatal("defaultSourcesForSearchType(song) returned empty sources")
+	router := gin.New()
+	router.SetHTMLTemplate(newTestTemplate(t))
+	router.GET("/search", func(c *gin.Context) {
+		renderIndex(c, nil, nil, "", c.QueryArray("sources"), "", c.Query("type"), "", "", "", false, "", nil)
+	})
+	soda := regexp.MustCompile(`<input[^>]*name="sources"[^>]*value="soda"[^>]*>`)
+	for _, kind := range []string{"song", "playlist", "album"} {
+		for _, explicit := range []bool{false, true} {
+			path := "/search?type=" + kind
+			if explicit {
+				path += "&sources=soda"
+			}
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+			input := soda.FindString(rec.Body.String())
+			if input == "" || strings.Contains(input, "checked") != explicit || strings.Contains(input, `data-default-`+kind+`="true"`) {
+				t.Errorf("unexpected soda selection for %s: %s", path, input)
+			}
+		}
 	}
 }
 

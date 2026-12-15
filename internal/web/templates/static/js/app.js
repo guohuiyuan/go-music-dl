@@ -1140,45 +1140,31 @@ function applyThemeAppearance(appearance = webSettings) {
   const rgb = [1, 3, 5].map((offset) =>
     Number.parseInt(accent.slice(offset, offset + 2), 16),
   );
-  const strongRGB = rgb.map((channel) => Math.round(channel * 0.82));
-  const deepRGB = rgb.map((channel) => Math.round(channel * 0.7));
-  const lightRGB = rgb.map((channel) => Math.round(channel + (255 - channel) * 0.24));
+  // WebView 110 accepts color-mix() in a custom property but drops the
+  // entire gradient when a button or the title actually uses that property.
+  const mix = (weight, target = 0) =>
+    rgb.map((channel) => Math.round(channel * weight + target * (1 - weight))).join(", ");
+  const strongRGB = mix(0.82);
+  const deepRGB = mix(0.7);
+  const lightRGB = mix(0.76, 255);
 
   root.dataset.theme = theme;
   root.dataset.themeMode = themeMode;
   root.style.colorScheme = theme;
   root.style.setProperty("--primary-color", accent);
   root.style.setProperty("--primary-rgb", rgb.join(", "));
-  root.style.setProperty("--primary-strong-rgb", strongRGB.join(", "));
-  root.style.setProperty("--primary-deep-rgb", deepRGB.join(", "));
-  root.style.setProperty("--primary-light-rgb", lightRGB.join(", "));
-  root.style.setProperty(
-    "--primary-strong",
-    `color-mix(in srgb, ${accent} 82%, #000)`,
-  );
-  root.style.setProperty(
-    "--primary-deep",
-    `color-mix(in srgb, ${accent} 70%, #000)`,
-  );
-  root.style.setProperty(
-    "--primary-light",
-    `color-mix(in srgb, ${accent} 76%, #fff)`,
-  );
-  root.style.setProperty(
-    "--primary-soft",
-    `color-mix(in srgb, ${accent} 18%, #fff)`,
-  );
-  root.style.setProperty(
-    "--primary-faint",
-    `color-mix(in srgb, ${accent} 8%, #fff)`,
-  );
-  root.style.setProperty(
-    "--primary-border",
-    `color-mix(in srgb, ${accent} 34%, #fff)`,
-  );
+  root.style.setProperty("--primary-strong-rgb", strongRGB);
+  root.style.setProperty("--primary-deep-rgb", deepRGB);
+  root.style.setProperty("--primary-light-rgb", lightRGB);
+  root.style.setProperty("--primary-strong", `rgb(${strongRGB})`);
+  root.style.setProperty("--primary-deep", `rgb(${deepRGB})`);
+  root.style.setProperty("--primary-light", `rgb(${lightRGB})`);
+  root.style.setProperty("--primary-soft", `rgb(${mix(0.18, 255)})`);
+  root.style.setProperty("--primary-faint", `rgb(${mix(0.08, 255)})`);
+  root.style.setProperty("--primary-border", `rgb(${mix(0.34, 255)})`);
   root.style.setProperty(
     "--primary-gradient",
-    `linear-gradient(135deg, color-mix(in srgb, ${accent} 72%, #fff) 0%, color-mix(in srgb, ${accent} 88%, #000) 100%)`,
+    `linear-gradient(135deg, rgb(${mix(0.72, 255)}) 0%, rgb(${mix(0.88)}) 100%)`,
   );
   root.style.setProperty("--lyric-highlight-color", lyricHighlight);
 

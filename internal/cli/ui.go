@@ -153,14 +153,7 @@ func collectionCountLabel(searchType string) string {
 }
 
 func defaultSourcesForSearchType(searchType string) []string {
-	switch searchType {
-	case searchTypePlaylist:
-		return core.GetPlaylistSourceNames()
-	case searchTypeAlbum:
-		return core.GetAlbumSourceNames()
-	default:
-		return core.GetDefaultSourceNames()
-	}
+	return core.DefaultSourcesForSearchType(searchType)
 }
 
 // --- 工厂函数 ---
@@ -388,7 +381,7 @@ func getPlaylistDetailFunc(source string) func(string) ([]model.Song, error) {
 	case "qianqian":
 		return qianqian.New(c).GetPlaylistSongs
 	case "bilibili":
-		return bilibili.New(c).GetPlaylistSongs
+		return core.GetPlaylistDetailFunc(source)
 	case "soda":
 		return core.NewSodaClient(c).GetPlaylistSongs
 	case "fivesing":
@@ -472,7 +465,7 @@ func getParsePlaylistFunc(source string) func(string) (*model.Playlist, []model.
 	case "qianqian":
 		return qianqian.New(c).ParsePlaylist
 	case "bilibili":
-		return bilibili.New(c).ParsePlaylist
+		return core.GetParsePlaylistFunc(source)
 	case "soda":
 		return core.NewSodaClient(c).ParsePlaylist
 	case "fivesing":
@@ -844,6 +837,9 @@ func (m modelState) updateLoading(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case playlistResultMsg:
+		if len(msg) > 0 && msg[0].Source == "bilibili" && msg[0].Extra["type"] == "favorite" {
+			m.searchType = searchTypePlaylist
+		}
 		m.playlists = msg
 		m.songs = nil
 		m.state = statePlaylistResult
@@ -1235,7 +1231,26 @@ func probeSongsBatch(songs []model.Song) {
 func searchCmd(keyword string, searchType string, sources []string) tea.Cmd {
 	return func() tea.Msg {
 		// 1. 链接解析模式
+		keyword = core.BilibiliShareURL(keyword)
 		if strings.HasPrefix(keyword, "http") {
+			uid, mediaID := core.BilibiliFavoriteIDs(keyword)
+			if mediaID != "" {
+				_, songs, err := getParsePlaylistFunc("bilibili")(keyword)
+				if err != nil {
+					return searchErrorMsg(err)
+				}
+				return searchResultMsg(songs)
+			}
+			if uid != "" {
+				folders, err := core.BilibiliFavoriteFolders(uid)
+				if err != nil {
+					return searchErrorMsg(err)
+				}
+				if len(folders) == 0 {
+					return searchErrorMsg(fmt.Errorf("该用户没有可见的B站收藏夹"))
+				}
+				return playlistResultMsg(folders)
+			}
 			src := detectSource(keyword)
 			if src == "" {
 				return searchErrorMsg(fmt.Errorf("不支持该链接的解析，或无法识别来源"))
@@ -1423,8 +1438,10 @@ func fetchCollectionSongsCmd(id, source, searchType string) tea.Cmd {
 			return searchErrorMsg(fmt.Errorf("歌单为空"))
 		}
 
-		// 批量探测详情
-		probeSongsBatch(songs)
+		// 收藏夹已提供视频元数据，大歌单无需逐条请求播放地址。
+		if source != "bilibili" || !strings.HasPrefix(id, "fav:") {
+			probeSongsBatch(songs)
+		}
 
 		return searchResultMsg(songs)
 	}

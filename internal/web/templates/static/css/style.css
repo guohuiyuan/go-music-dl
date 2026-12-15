@@ -1055,7 +1055,7 @@ body.batch-mode .song-card { padding-left: 10px; }
     flex-direction: column;
     align-items: center;
     gap: 6px;
-    z-index: 10001;
+    z-index: 1000;
 }
 
 /* 歌曲详情/生成视频全屏弹窗打开时，隐藏背后的右侧工具栏与底部播放条 */
@@ -2340,7 +2340,8 @@ body.vg-open .aplayer.aplayer-fixed {
 
 /* 🌟 Sakana 蒜苗看板娘容器控制 - 移到右侧 */
 
-.aplayer.aplayer-fixed { z-index: 10000 !important; }
+/* Keep the player and side controls below modal overlays (1001 and up). */
+.aplayer.aplayer-fixed { z-index: 999 !important; }
 
 .aplayer.aplayer-fixed .playmode-toggle-btn {
     position: absolute;
@@ -2415,8 +2416,8 @@ body.vg-open .aplayer.aplayer-fixed {
     transform: scale(0.85);
 }
 
-/* 手机端隐藏 */
-@media (max-width: 768px) {
+/* 900px 内容区两侧各留出约 180px，避免看板娘挡住歌曲操作。 */
+@media (max-width: 1260px) {
     .sakana-container { display: none !important; }
 }
 
@@ -2696,7 +2697,7 @@ body.karaoke-lyrics-active .aplayer .aplayer-lrc p.aplayer-lrc-current {
     inset: 0;
     width: 100%;
     height: 100%;
-    z-index: 10001;
+    z-index: 1000;
     pointer-events: none;
     overflow: visible;
     padding: 0 10px;
@@ -3170,6 +3171,26 @@ body.karaoke-lyrics-active .aplayer .aplayer-lrc p.aplayer-lrc-current {
     .karaoke-roma {
         font-size: 50%;
     }
+}
+
+@media (max-width: 420px) {
+    .search-type-switch { justify-content: space-between; gap: 4px; margin-bottom: 14px; }
+    .type-option { gap: 4px; font-size: 13px; white-space: nowrap; }
+    .input-group { flex-direction: row; gap: 8px; }
+    .input-group input[type="text"] { padding: 10px 12px; font-size: 14px; }
+    .search-btn { width: 44px; padding: 0; border-radius: 50%; }
+    .song-card { flex-wrap: wrap; row-gap: 10px; }
+    .song-info { margin-right: 0; overflow-wrap: anywhere; }
+    .song-card .actions {
+        flex-basis: 100%;
+        grid-template-columns: repeat(auto-fit, 34px);
+        justify-content: space-between;
+        gap: 6px;
+    }
+    .song-card.menu-open { transform: none; }
+    .settings-tabs { gap: 2px; }
+    .settings-tab { min-width: 0; padding: 8px 3px; }
+    .settings-tab i { display: none; }
 }
 
 /* Native HTML dialog keeps confirmation usable in desktop WebViews. */
@@ -3647,7 +3668,14 @@ html[data-theme="dark"] .queue-secondary-action {
         gap: 7px;
         touch-action: none;
     }
-    .right-toolbar.is-collapsed { gap: 0; }
+    .right-toolbar.is-collapsed { gap: 0; right: 0; }
+    .right-toolbar.is-collapsed .right-toolbar-toggle {
+        width: 24px;
+        height: 44px;
+        border-radius: 14px 0 0 14px;
+        border-right: 0;
+        font-size: 12px;
+    }
     .right-toolbar.is-collapsed > :not(.right-toolbar-toggle) {
         display: none !important;
     }

@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -297,7 +298,7 @@ func GetPlaylistDetailFunc(source string) func(string) ([]model.Song, error) {
 	case "qianqian":
 		return qianqian.New(c).GetPlaylistSongs
 	case "bilibili":
-		return bilibili.New(c).GetPlaylistSongs
+		return biliPlaylistSongs
 	case "soda":
 		return NewSodaClient(c).GetPlaylistSongs
 	case "fivesing":
@@ -488,13 +489,15 @@ func GetUserPlaylistsFunc(source string) UserPlaylistsFunc {
 		return NewSodaClient(c).GetUserPlaylists
 	case "spotify":
 		return spotify.New(c).GetUserPlaylists
+	case "bilibili":
+		return biliUserPlaylists
 	default:
 		return nil
 	}
 }
 
 func GetUserPlaylistSourceNames() []string {
-	return []string{"netease", "qq", "kugou", "soda", "spotify"}
+	return []string{"netease", "qq", "kugou", "soda", "spotify", "bilibili"}
 }
 
 func GetRecommendSourceNames() []string {
@@ -618,7 +621,7 @@ func GetParsePlaylistFunc(source string) func(string) (*model.Playlist, []model.
 	case "qianqian":
 		return qianqian.New(c).ParsePlaylist
 	case "bilibili":
-		return bilibili.New(c).ParsePlaylist
+		return parseBiliPlaylist
 	case "soda":
 		return NewSodaClient(c).ParsePlaylist
 	case "fivesing":
@@ -806,7 +809,11 @@ func GetOriginalLink(source, id, typeStr string) string {
 			return "https://www.qishui.com/playlist/" + id
 		}
 	case "bilibili":
-		return "https://www.bilibili.com/video/" + id
+		if mediaID, ok := strings.CutPrefix(id, biliFavoritePrefix); ok && typeStr == "playlist" {
+			return "https://www.bilibili.com/medialist/detail/ml" + mediaID
+		}
+		bvid, _, _ := strings.Cut(id, "|")
+		return "https://www.bilibili.com/video/" + strings.TrimPrefix(bvid, "bvid:")
 	case "apple":
 		// Apple 榜单 ID 形如 most-played:songs:cn，没有独立页面，回退到官方排行榜页。
 		if parts := strings.Split(id, ":"); len(parts) == 3 && parts[0] == "most-played" {
@@ -1200,15 +1207,25 @@ func GetTopListSourceNames() []string {
 }
 
 func GetDefaultSourceNames() []string {
-	allSources := GetAllSourceNames()
-	var defaultSources []string
-	excluded := map[string]bool{"bilibili": true, "joox": true, "jamendo": true, "fivesing": true, "spotify": true, "local": true}
-	for _, source := range allSources {
-		if !excluded[source] {
-			defaultSources = append(defaultSources, source)
+	return DefaultSourcesForSearchType("song")
+}
+
+// DefaultSourcesForSearchType 只决定未指定来源时的搜索范围。汽水需要额外配置，保留手动选择。
+func DefaultSourcesForSearchType(searchType string) []string {
+	excluded := map[string]bool{"soda": true}
+	var sources []string
+	switch searchType {
+	case "playlist":
+		sources = GetPlaylistSourceNames()
+	case "album":
+		sources = GetAlbumSourceNames()
+	default:
+		sources = GetAllSourceNames()
+		for _, source := range []string{"bilibili", "joox", "jamendo", "fivesing", "spotify", "local"} {
+			excluded[source] = true
 		}
 	}
-	return defaultSources
+	return slices.DeleteFunc(sources, func(source string) bool { return excluded[source] })
 }
 
 func GetSourceDescription(source string) string {

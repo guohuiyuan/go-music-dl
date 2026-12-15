@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -41,17 +41,21 @@ func TestPlaceholderForSearchType(t *testing.T) {
 }
 
 func TestDefaultSourcesForSearchType(t *testing.T) {
-	wantAlbumSources := core.GetAlbumSourceNames()
-	if got := defaultSourcesForSearchType(searchTypeAlbum); !reflect.DeepEqual(got, wantAlbumSources) {
-		t.Fatalf("defaultSourcesForSearchType(album) = %v, want %v", got, wantAlbumSources)
-	}
-
-	if got := defaultSourcesForSearchType(searchTypePlaylist); len(got) == 0 {
-		t.Fatal("defaultSourcesForSearchType(playlist) returned empty sources")
-	}
-
-	if got := defaultSourcesForSearchType(searchTypeSong); len(got) == 0 {
-		t.Fatal("defaultSourcesForSearchType(song) returned empty sources")
+	for kind, supported := range map[string][]string{
+		"song":     core.GetAllSourceNames(),
+		"playlist": core.GetPlaylistSourceNames(),
+		"album":    core.GetAlbumSourceNames(),
+	} {
+		if !slices.Contains(supported, "soda") {
+			t.Errorf("%s should still allow selecting soda", kind)
+		}
+		got := defaultSourcesForSearchType(kind)
+		if slices.Contains(got, "soda") || !slices.Contains(got, "qq") {
+			t.Errorf("unexpected defaults for %s: %v", kind, got)
+		}
+		if kind != "song" && !slices.Equal(got, slices.DeleteFunc(supported, func(s string) bool { return s == "soda" })) {
+			t.Errorf("%s should default to all supported sources except soda, got %v", kind, got)
+		}
 	}
 }
 

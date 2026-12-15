@@ -46,14 +46,7 @@ type importCollectionMeta struct {
 }
 
 func defaultSourcesForSearchType(searchType string) []string {
-	switch searchType {
-	case "playlist":
-		return core.GetPlaylistSourceNames()
-	case "album":
-		return core.GetAlbumSourceNames()
-	default:
-		return core.GetDefaultSourceNames()
-	}
+	return core.DefaultSourcesForSearchType(searchType)
 }
 
 func collectionLabelForSearchType(searchType string) string {
@@ -544,8 +537,8 @@ func renderIndex(c *gin.Context, songs []model.Song, playlists []model.Playlist,
 		"AllSources":              allSrc,
 		"DefaultSources":          defaultSourcesForSearchType(searchType),
 		"SongDefaultSources":      core.GetDefaultSourceNames(),
-		"PlaylistDefaultSources":  core.GetPlaylistSourceNames(),
-		"AlbumDefaultSources":     core.GetAlbumSourceNames(),
+		"PlaylistDefaultSources":  defaultSourcesForSearchType("playlist"),
+		"AlbumDefaultSources":     defaultSourcesForSearchType("album"),
 		"SourceDescriptions":      desc,
 		"CookieCaptureHints":      cookieCaptureHints(),
 		"Selected":                selected,

@@ -860,7 +860,31 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 		var allPlaylists []model.Playlist
 		var errorMsg string
 
-		if strings.HasPrefix(keyword, "http") {
+		keyword = core.BilibiliShareURL(keyword)
+		uid, mediaID := core.BilibiliFavoriteIDs(keyword)
+		if mediaID != "" {
+			playlist, songs, err := core.GetParsePlaylistFunc("bilibili")(keyword)
+			if err != nil {
+				errorMsg = err.Error()
+			} else if searchType == "playlist" {
+				allPlaylists = []model.Playlist{*playlist}
+			} else {
+				allSongs = songs
+				searchType = "song"
+				importCollection = importCollectionFromQuery(c, collectionContentPlaylist, "bilibili", playlist.ID, playlist.Link, len(songs))
+				applyImportCollectionFallback(importCollection, playlist, len(songs), keyword)
+			}
+		} else if uid != "" {
+			searchType = "playlist"
+			folders, err := core.BilibiliFavoriteFolders(uid)
+			if err != nil {
+				errorMsg = err.Error()
+			} else if len(folders) == 0 {
+				errorMsg = "该用户没有可见的B站收藏夹"
+			} else {
+				allPlaylists = folders
+			}
+		} else if strings.HasPrefix(keyword, "http") {
 			src := core.DetectSource(keyword)
 			if src == "" {
 				errorMsg = "不支持该链接的解析，或无法识别来源"
