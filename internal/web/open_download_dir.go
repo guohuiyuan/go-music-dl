@@ -289,7 +289,33 @@ func openDownloadDirectoryHandler(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	if err := openDownloadDirectory(target); err != nil {
+	respondDownloadLocation(c, target, openDownloadDirectory)
+}
+
+func iosFilesLocation(documents, target string) (string, error) {
+	rel, err := filepath.Rel(documents, target)
+	if err != nil || !filepath.IsLocal(rel) || rel == "." {
+		return "", errDownloadPathOutsideRoot
+	}
+	return "文件 → 浏览 → 我的 iPhone/iPad → MusicDL → " + strings.ReplaceAll(filepath.ToSlash(rel), "/", " → "), nil
+}
+
+func respondDownloadLocation(c *gin.Context, target string, launch func(string) error) {
+	if runtime.GOOS == "ios" {
+		documents, err := os.Getwd()
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		location, err := iosFilesLocation(documents, target)
+		if err != nil {
+			writeRevealDownloadFileError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "ok", "iosFiles": true, "path": location})
+		return
+	}
+	if err := launch(target); err != nil {
 		c.JSON(http.StatusNotImplemented, gin.H{"error": err.Error()})
 		return
 	}
@@ -321,11 +347,7 @@ func revealQueuedDownloadFile(c *gin.Context, queue *core.DownloadQueue, id uint
 		writeRevealDownloadFileError(c, err)
 		return
 	}
-	if err := openDownloadFile(target); err != nil {
-		c.JSON(http.StatusNotImplemented, gin.H{"error": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"status": "ok", "path": target})
+	respondDownloadLocation(c, target, openDownloadFile)
 }
 
 func revealDownloadRecordFile(c *gin.Context) {
@@ -364,11 +386,7 @@ func revealDownloadRecordFile(c *gin.Context) {
 		writeRevealDownloadFileError(c, err)
 		return
 	}
-	if err := openDownloadFile(target); err != nil {
-		c.JSON(http.StatusNotImplemented, gin.H{"error": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"status": "ok", "path": target})
+	respondDownloadLocation(c, target, openDownloadFile)
 }
 
 func writeRevealDownloadFileError(c *gin.Context, err error) {

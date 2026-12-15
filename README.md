@@ -25,6 +25,8 @@ Go Music DL 是一个多平台音乐搜索与下载工具，支持 **Web**、**T
 Android 用户优先选择 `arm64-v8a` APK，只有分片 APK 无法安装时再使用全 ABI 兼容包。
 iOS 的未签名 IPA 需要先签名才能安装。可以使用 [xtool](https://github.com/xtool-org/xtool)、SideStore、AltStore 或自己的开发者证书。
 
+iOS 默认将歌曲保存到「文件」App → 浏览 → 我的 iPhone（或 iPad）→ MusicDL → Downloads。自定义目录请填写相对路径，例如 `Downloads/音乐`。旧版因目录权限失败的任务可在升级后重试。
+
 ### 使用 xtool 签名安装 iOS 应用
 
 从上表下载 `music-dl-ios-unsigned.ipa`。按 xtool 官方指南配置 [Linux 或 Windows（WSL 2）](https://xtool.sh/documentation/xtooldocs/installation-linux) 或 [macOS](https://xtool.sh/documentation/xtooldocs/installation-macos)。Linux 和 WSL 环境还需安装 `zip` 和 `unzip`。

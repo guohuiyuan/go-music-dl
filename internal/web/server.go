@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -118,6 +119,7 @@ func publicWebSettings() core.WebSettings {
 // webSettingsPayload 在公开设置上追加运行时状态（不落库）：本机签名器是否可用及局域网控制状态。
 type webSettingsPayload struct {
 	core.WebSettings
+	IOSFiles                 bool                                  `json:"iosFiles,omitempty"`
 	SodaLocalSignerAvailable bool                                  `json:"sodaLocalSignerAvailable"`
 	AudioQualityChoices      map[string][]model.AudioQualityOption `json:"audioQualityChoices"`
 	AudioQualityOptions      map[string][]model.AudioQualityOption `json:"audioQualityOptions"`
@@ -130,6 +132,7 @@ func publicWebSettingsPayload() webSettingsPayload {
 	qualityOptions, qualityWarnings := core.GetAllAudioQualityOptions()
 	payload := webSettingsPayload{
 		WebSettings:              publicWebSettings(),
+		IOSFiles:                 runtime.GOOS == "ios",
 		SodaLocalSignerAvailable: core.LocalSodaSignerAvailable(),
 		AudioQualityChoices:      qualityChoices,
 		AudioQualityOptions:      qualityOptions,

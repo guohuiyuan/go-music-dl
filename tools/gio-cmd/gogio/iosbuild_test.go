@@ -14,13 +14,15 @@ func TestIOSBundleMetadata(t *testing.T) {
 	}
 	plist := strings.Join(strings.Fields(buildInfoPlist(bi, "18.5")), "")
 	for key, value := range map[string]string{
-		"CFBundleShortVersionString": "<string>1.1.10</string>",
-		"CFBundleVersion":            "<string>488</string>",
-		"DTPlatformVersion":          "<string>18.5</string>",
-		"DTSDKName":                  "<string>iphoneos18.5</string>",
-		"MinimumOSVersion":           "<string>13.0</string>",
-		"UILaunchScreen":             "<dict/>",
-		"UIBackgroundModes":          "<array><string>audio</string></array>",
+		"CFBundleShortVersionString":        "<string>1.1.10</string>",
+		"CFBundleVersion":                   "<string>488</string>",
+		"DTPlatformVersion":                 "<string>18.5</string>",
+		"DTSDKName":                         "<string>iphoneos18.5</string>",
+		"MinimumOSVersion":                  "<string>13.0</string>",
+		"UILaunchScreen":                    "<dict/>",
+		"UIFileSharingEnabled":              "<true/>",
+		"LSSupportsOpeningDocumentsInPlace": "<true/>",
+		"UIBackgroundModes":                 "<array><string>audio</string></array>",
 	} {
 		if !strings.Contains(plist, "<key>"+key+"</key>"+value) {
 			t.Errorf("expected %s to be %s", key, value)

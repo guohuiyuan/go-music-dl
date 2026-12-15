@@ -434,6 +434,10 @@ func buildInfoPlist(bi *buildInfo, sdkVersion string) string {
 	<key>UILaunchScreen</key>
 	<dict/>
 	{{if eq .Platform "iphoneos"}}
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>UIBackgroundModes</key>
 	<array><string>audio</string></array>
 	{{end}}

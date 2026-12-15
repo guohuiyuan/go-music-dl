@@ -14,6 +14,17 @@ import (
 	"github.com/guohuiyuan/go-music-dl/core"
 )
 
+func TestIOSFilesLocation(t *testing.T) {
+	documents := filepath.Join(t.TempDir(), "Documents")
+	got, err := iosFilesLocation(documents, filepath.Join(documents, "Downloads", "歌曲.mp3"))
+	if err != nil || got != "文件 → 浏览 → 我的 iPhone/iPad → MusicDL → Downloads → 歌曲.mp3" {
+		t.Fatalf("unexpected Files location %q: %v", got, err)
+	}
+	if _, err := iosFilesLocation(documents, filepath.Join(documents, "..", "Library")); !errors.Is(err, errDownloadPathOutsideRoot) {
+		t.Fatalf("expected out-of-root error, got %v", err)
+	}
+}
+
 func withOpenDownloadDirectorySettings(t *testing.T, downloadDir string) {
 	t.Helper()
 

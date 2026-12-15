@@ -719,11 +719,7 @@ func revealLocalMusicFile(c *gin.Context) {
 		writeRevealDownloadFileError(c, err)
 		return
 	}
-	if err := openDownloadFile(target); err != nil {
-		c.JSON(http.StatusNotImplemented, gin.H{"error": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"status": "ok", "path": target})
+	respondDownloadLocation(c, target, openDownloadFile)
 }
 
 func isLocalMusicSource(source string) bool {
@@ -1012,11 +1008,7 @@ func markAlreadyAddedLocalTracks(collectionID string, tracks []*localMusicTrack)
 }
 
 func localMusicDownloadDir() string {
-	dir := strings.TrimSpace(localMusicDownloadDirProvider())
-	if dir == "" {
-		dir = core.DefaultWebDownloadDir
-	}
-	return filepath.Clean(dir)
+	return core.DownloadDirOrDefault(localMusicDownloadDirProvider())
 }
 
 func isLocalMusicAudioFile(path string) bool {

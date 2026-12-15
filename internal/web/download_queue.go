@@ -151,6 +151,7 @@ func RegisterDownloadQueueRoutes(api *gin.RouterGroup, queue *core.DownloadQueue
 }
 
 func processQueuedDownload(input core.DownloadTaskInput) (core.DownloadTaskResult, error) {
+	input.Directory = core.DownloadDirOrDefault(input.Directory)
 	index, err := core.LoadDownloadDedupSet()
 	if err != nil {
 		return core.DownloadTaskResult{}, err

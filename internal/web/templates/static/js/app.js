@@ -1608,6 +1608,18 @@ function applyWebSettings(settings) {
   const dirInput = document.getElementById("setting-download-dir");
   if (dirInput) {
     dirInput.value = webSettings.downloadDir;
+    if (settings?.iosFiles) {
+      dirInput.placeholder = "Downloads";
+      const control = dirInput.closest(".download-dir-control");
+      if (control) {
+        control.style.gridTemplateColumns = "minmax(0, 1fr)";
+        control.querySelector("select")?.remove();
+        control.querySelector('[onclick="pickDownloadFolder()"]')?.remove();
+        control.querySelector('[onclick="openDownloadDirectory()"]')?.setAttribute("title", "查看下载位置");
+      }
+      const hint = document.getElementById("setting-download-dir-hint");
+      if (hint) hint.textContent = "在「文件」App → 浏览 → 我的 iPhone/iPad → MusicDL 中查看。填写相对目录，例如 Downloads 或 Downloads/音乐。";
+    }
   }
   bindDownloadDirPresetEvents();
   syncDownloadDirPresetFromInput();
@@ -6710,7 +6722,7 @@ async function revealDownloadFile(kind, id) {
     if (!response.ok || payload.error) {
       throw new Error(payload.error || "当前环境无法定位下载文件");
     }
-    showToast("已在文件管理器中定位", payload.path || "下载文件", "success", 3500);
+    showToast(payload.iosFiles ? "请在「文件」App 中查看" : "已在文件管理器中定位", payload.path || "下载文件", "success", payload.iosFiles ? 8000 : 3500);
   } catch (error) {
     showToast(
       "无法打开文件目录",
@@ -6750,10 +6762,10 @@ async function revealLocalMusicFileFromButton(button) {
       throw new Error(payload.error || "当前环境无法定位本地音乐文件");
     }
     showToast(
-      "已在文件管理器中定位",
+      payload.iosFiles ? "请在「文件」App 中查看" : "已在文件管理器中定位",
       payload.path || card?.dataset.name || "本地音乐",
       "success",
-      3500,
+      payload.iosFiles ? 8000 : 3500,
     );
   } catch (error) {
     showToast(
@@ -7185,10 +7197,10 @@ async function openDownloadDirectory() {
       throw new Error(payload.error || "当前环境无法打开下载目录");
     }
     showToast(
-      "已打开下载目录",
+      payload.iosFiles ? "请在「文件」App 中查看" : "已打开下载目录",
       payload.path || webSettings.downloadDir,
       "success",
-      4000,
+      payload.iosFiles ? 8000 : 4000,
     );
   } catch (error) {
     showToast(

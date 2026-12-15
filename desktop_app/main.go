@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -336,6 +337,18 @@ func main() {
 	}
 	os.Setenv("MUSIC_DL_CONFIG_DB", path+"/settings.db")
 	os.Setenv("MUSIC_DL_COOKIE_FILE", path+"/cookies.json")
+	if runtime.GOOS == "ios" {
+		// Keep private data in Application Support. Only user files belong in
+		// Documents. The container UUID can change on every installation.
+		os.Setenv("MUSIC_DL_FAVORITES_DB", filepath.Join(path, "favorites.db"))
+		home, err := os.UserHomeDir()
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := os.Chdir(filepath.Join(home, "Documents")); err != nil {
+			log.Fatalf("open iOS Documents: %v", err)
+		}
+	}
 	configureAppUpdates(path)
 
 	window := new(app.Window)
