@@ -46,7 +46,7 @@ func BilibiliShareURL(input string) string {
 		if err != nil {
 			return link
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		target, err := resp.Location()
 		if err == nil && (target.Scheme == "https" || target.Scheme == "http") && strings.HasSuffix(strings.ToLower(target.Hostname()), ".bilibili.com") {
 			return target.String()
@@ -201,9 +201,9 @@ func biliGet[T any](path string, params url.Values) (*T, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("B站收藏夹请求失败 (HTTP %d)", resp.StatusCode)
+		return nil, fmt.Errorf("请求 B 站收藏夹失败 (HTTP %d)", resp.StatusCode)
 	}
 	var result struct {
 		Code    int
@@ -214,7 +214,7 @@ func biliGet[T any](path string, params url.Values) (*T, error) {
 		return nil, fmt.Errorf("读取B站收藏夹失败: %w", err)
 	}
 	if result.Code != 0 {
-		return nil, fmt.Errorf("B站收藏夹无法访问 (%d) %s", result.Code, result.Message)
+		return nil, fmt.Errorf("无法访问 B 站收藏夹 (%d) %s", result.Code, result.Message)
 	}
 	if result.Data == nil {
 		return nil, errors.New("B站收藏夹不存在或无权访问")

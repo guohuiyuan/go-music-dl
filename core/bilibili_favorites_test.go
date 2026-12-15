@@ -28,24 +28,43 @@ func TestBilibiliFavoriteIDs(t *testing.T) {
 	}
 }
 
-type biliTransport func(*http.Request) string
+type biliTransport struct {
+	t     *testing.T
+	reply func(*http.Request) string
+}
 
-func (fn biliTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+type biliTestBody struct {
+	io.Reader
+	closed bool
+}
+
+func (b *biliTestBody) Close() error {
+	b.closed = true
+	return nil
+}
+
+func (tr biliTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	header := make(http.Header)
 	code := 200
-	body := fn(req)
+	body := tr.reply(req)
 	if strings.HasPrefix(body, "https://") {
 		header.Set("Location", body)
 		code = 302
 	}
-	return &http.Response{StatusCode: code, Header: header, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	reader := &biliTestBody{Reader: strings.NewReader(body)}
+	tr.t.Cleanup(func() {
+		if !reader.closed {
+			tr.t.Errorf("response body was not closed for %s", req.URL.Path)
+		}
+	})
+	return &http.Response{StatusCode: code, Header: header, Body: reader, Request: req}, nil
 }
 
-func mockBili(t *testing.T, transport biliTransport) {
+func mockBili(t *testing.T, reply func(*http.Request) string) {
 	t.Helper()
 	old := biliHTTP
 	client := *old
-	client.Transport = transport
+	client.Transport = biliTransport{t: t, reply: reply}
 	biliHTTP = &client
 	oldCookie := CM.Get("bilibili")
 	CM.SetAll(map[string]string{"bilibili": "DedeUserID=123; SESSDATA=test"})
