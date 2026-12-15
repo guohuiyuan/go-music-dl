@@ -5,6 +5,8 @@
 #import <objc/runtime.h>
 #import "webresume.h"
 
+extern void DLProbeLocalServer(void);
+
 // Gio attaches the WKWebView directly to the window's view controller.
 // Keep recovery independent of Gio frames and the JS bridge: both may be idle.
 @interface DLWebRecovery : NSObject <WKNavigationDelegate> {
@@ -44,6 +46,7 @@
 }
 
 - (void)active:(NSNotification *)note {
+    DLProbeLocalServer();
     [self attach];
     [self performAction:DLActive(&state)];
 }

@@ -51,7 +51,7 @@ jobs:
 
       - name: Check iOS audio routing and bundle metadata
         run: |
-          node --test internal/web/testdata/ios_playback.test.cjs
+          node --test internal/web/testdata/ios_playback.test.cjs internal/web/testdata/ios_settings.test.cjs
           (cd tools/gio-cmd && GOWORK=off go test ./gogio -run '^TestIOSBundleMetadata$')
 
       - name: Test WebView recovery after backgrounding

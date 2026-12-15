@@ -15,7 +15,13 @@ import (
 	"unsafe"
 
 	"gioui.org/app"
+	"github.com/guohuiyuan/go-music-dl/internal/web"
 )
+
+//export DLProbeLocalServer
+func DLProbeLocalServer() {
+	web.ProbeDesktopListener()
+}
 
 func init() {
 	watchWebView = func(event app.ViewEvent, home string) {

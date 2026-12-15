@@ -1549,9 +1549,15 @@ function applyWebSettings(settings) {
   if (downloadLyricsToggle) {
     downloadLyricsToggle.checked = webSettings.downloadLyricsToLocal;
   }
-  webSettings.audioQualityDefaults = populateAudioQualityDefaults(
+  const selectedDefaults = populateAudioQualityDefaults(
     webSettings.audioQualityDefaults,
   );
+  if (settings?.iosFiles && !settings.audioQualityOptions) {
+    const hint = document.getElementById("setting-default-audio-quality-hint");
+    if (hint) hint.textContent = "正在后台查询可用音质，其他设置可正常使用。";
+  } else {
+    webSettings.audioQualityDefaults = selectedDefaults;
+  }
 
   const webdavEnabledToggle = document.getElementById(
     "setting-webdav-enabled",
@@ -1937,11 +1943,46 @@ function syncDesktopAndLanSettingsUI() {
   renderLanControlBanner();
 }
 
-async function fetchWebSettings() {
+// Only retry reads while iOS restores the in-process loopback server.
+async function fetchConfigRead(path, signal) {
+  const localIOS = useIOSMediaPlayback && isLoopbackPageHost();
+  const url = API_ROOT + path + (localIOS && path === "/settings" ? "?local=1" : "");
+  const delays = localIOS ? [150, 350, 700, 1200] : [];
+  for (let i = 0; ; i++) {
+    try {
+      return await fetch(url, { signal, headers: { Accept: "application/json" } });
+    } catch (error) {
+      if (signal?.aborted || error.name === "AbortError" || i >= delays.length) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delays[i]));
+      if (signal?.aborted) throw error;
+    }
+  }
+}
+
+async function refreshConfigQuality(sequence) {
   try {
     const response = await fetch(API_ROOT + "/settings");
+    if (!response.ok) throw new Error("音质查询失败");
+    const payload = await response.json();
+    if (sequence !== systemConfigLoadSequence) return;
+    // Do not overwrite fields edited while the providers were responding.
+    const selected = readAudioQualityDefaultsFromForm();
+    applyAudioQualityRuntimeOptions(payload);
+    populateAudioQualityDefaults({...webSettings.audioQualityDefaults, ...selected});
+  } catch (_) {
+    if (sequence !== systemConfigLoadSequence) return;
+    const hint = document.getElementById("setting-default-audio-quality-hint");
+    if (hint) hint.textContent = "暂时无法查询可用音质，已保留原设置。";
+  }
+}
+
+async function fetchWebSettings() {
+  const sequence = systemConfigLoadSequence;
+  try {
+    const response = await fetchConfigRead("/settings");
     if (!response.ok) return;
     const data = await response.json();
+    if (sequence !== systemConfigLoadSequence) return;
     applyWebSettings(data);
   } catch (_) {}
 }
@@ -7391,11 +7432,8 @@ async function openSystemConfig(initialTab = "general") {
 
   try {
     const [cookiesResponse, settingsResponse] = await Promise.all([
-      fetch(API_ROOT + "/cookies", {
-        headers: { Accept: "application/json" },
-        signal: controller.signal,
-      }),
-      fetch(API_ROOT + "/settings", { signal: controller.signal }),
+      fetchConfigRead("/cookies", controller.signal),
+      fetchConfigRead("/settings", controller.signal),
     ]);
     const cookies = await cookiesResponse.json().catch(() => null);
     const settings = await settingsResponse.json().catch(() => null);
@@ -7412,6 +7450,9 @@ async function openSystemConfig(initialTab = "general") {
     syncSavedCookieBaselines(cookies || {});
     bindSettingsTabs();
     setAuthFloatLoggedIn(true);
+    if (settings?.iosFiles && !settings.audioQualityOptions) {
+      void refreshConfigQuality(requestSequence);
+    }
   } catch (error) {
     if (
       requestSequence !== systemConfigLoadSequence ||
@@ -7599,7 +7640,10 @@ async function saveCookies() {
         DEFAULT_DOWNLOAD_TIP_DURATION,
       ),
       defaultAudioQuality: normalizeAudioQuality(webSettings.defaultAudioQuality),
-      audioQualityDefaults: readAudioQualityDefaultsFromForm(),
+      audioQualityDefaults: {
+        ...(useIOSMediaPlayback && isLoopbackPageHost() ? webSettings.audioQualityDefaults : {}),
+        ...readAudioQualityDefaultsFromForm(),
+      },
       webdavEnabled: !!document.getElementById("setting-webdav-enabled")
         ?.checked,
       webdavUrl: document.getElementById("setting-webdav-url")?.value || "",
@@ -7703,6 +7747,8 @@ async function saveCookies() {
   });
   const changedCookieSources = changedCookieAudioQualitySources(data);
 
+  // Ignore a background quality lookup that used the previous cookies.
+  systemConfigLoadSequence++;
   setSystemConfigLoading(true, "正在探测可用音质...");
   try {
     const [cookiesResponse, settingsResponse] = await (async () => {

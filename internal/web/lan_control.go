@@ -39,6 +39,7 @@ type desktopRuntimeState struct {
 	lanListening     bool
 	lastError        string
 	rebindCh         chan bool
+	probeCh          chan struct{}
 	settingsObserver func(core.WebSettings)
 }
 
@@ -294,12 +295,17 @@ func desktopListenAddress(port string, enableLAN bool) string {
 
 func serveDesktopWithLANControl(handler http.Handler, port string) {
 	rebindCh := make(chan bool, 1)
+	var probeCh chan struct{}
+	if runtime.GOOS == "ios" {
+		probeCh = make(chan struct{}, 1)
+	}
 	desiredLAN := core.GetWebSettings().LanControlEnabled
 
 	desktopRuntime.mu.Lock()
 	desktopRuntime.desktopMode = true
 	desktopRuntime.port = port
 	desktopRuntime.rebindCh = rebindCh
+	desktopRuntime.probeCh = probeCh
 	desktopRuntime.lastError = ""
 	desktopRuntime.mu.Unlock()
 
@@ -308,27 +314,61 @@ func serveDesktopWithLANControl(handler http.Handler, port string) {
 		desktopRuntime.desktopMode = false
 		desktopRuntime.lanListening = false
 		desktopRuntime.rebindCh = nil
+		desktopRuntime.probeCh = nil
 		desktopRuntime.mu.Unlock()
 	}()
 
+	runDesktopListeners(handler, port, desiredLAN, rebindCh, probeCh, net.Listen)
+}
+
+// ProbeDesktopListener coalesces iOS activation events without blocking UIKit.
+func ProbeDesktopListener() {
+	desktopRuntime.mu.Lock()
+	ch := desktopRuntime.probeCh
+	desktopRuntime.mu.Unlock()
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
+}
+
+// On iOS a suspended app can keep its WebView but lose the listening socket.
+// Replace only the HTTP listener, keeping the DB, queue and routes alive.
+func runDesktopListeners(handler http.Handler, port string, desiredLAN bool, rebindCh <-chan bool, probeCh <-chan struct{}, listen func(string, string) (net.Listener, error)) {
+	var retry time.Duration
 	for {
+		if retry > 0 {
+			select {
+			case next, ok := <-rebindCh:
+				if !ok {
+					return
+				}
+				desiredLAN = next
+			case <-probeCh:
+			case <-time.After(retry):
+			}
+			retry = min(2*retry, 3*time.Second)
+		}
 		listenAddr := desktopListenAddress(port, desiredLAN)
 		actualLAN := desiredLAN
 		lastErr := ""
 
-		listener, err := net.Listen("tcp", listenAddr)
+		listener, err := listen("tcp", listenAddr)
 		if err != nil && desiredLAN {
 			lastErr = fmt.Sprintf("监听局域网端口失败，已回退到仅本机访问：%v", err)
 			fmt.Fprintf(os.Stderr, "Failed to bind LAN address %s (%v); falling back to 127.0.0.1:%s\n", listenAddr, err, port)
 			actualLAN = false
 			listenAddr = "127.0.0.1:" + port
-			listener, err = net.Listen("tcp", listenAddr)
+			listener, err = listen("tcp", listenAddr)
 		}
 		if err != nil {
 			desktopRuntime.mu.Lock()
 			desktopRuntime.lanListening = false
 			desktopRuntime.lastError = err.Error()
 			desktopRuntime.mu.Unlock()
+			if retry > 0 {
+				continue
+			}
 			if strings.Contains(strings.ToLower(err.Error()), "address already in use") {
 				fmt.Fprintf(os.Stderr, "Failed to start web server: port %s is already in use.\n", port)
 				return
@@ -357,21 +397,67 @@ func serveDesktopWithLANControl(handler http.Handler, port string) {
 			serveErrCh <- srv.Serve(listener)
 		}()
 
-		select {
-		case nextLAN := <-rebindCh:
-			genCancel()
-			_ = srv.Close()
-			<-serveErrCh
-			desiredLAN = nextLAN
-			continue
-		case serveErr := <-serveErrCh:
-			genCancel()
-			if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+		started := time.Now()
+		var restart bool
+		for !restart {
+			select {
+			case nextLAN, ok := <-rebindCh:
+				genCancel()
+				_ = srv.Close()
+				<-serveErrCh
+				if !ok {
+					return
+				}
+				desiredLAN = nextLAN
+				retry = 0
+				restart = true
+			case <-probeCh:
+				if desktopListenerHealthy(port) {
+					continue
+				}
+				fmt.Fprintln(os.Stderr, "Restoring unresponsive local HTTP listener")
+				genCancel()
+				_ = srv.Close()
+				<-serveErrCh
+				retry = 100 * time.Millisecond
+				restart = true
+			case serveErr := <-serveErrCh:
+				genCancel()
+				if serveErr == nil || errors.Is(serveErr, http.ErrServerClosed) {
+					return
+				}
 				fmt.Fprintf(os.Stderr, "Desktop web server stopped with error: %v\n", serveErr)
+				if probeCh == nil {
+					return
+				}
+				_ = srv.Close()
+				if retry == 0 || time.Since(started) > 5*time.Second {
+					retry = 100 * time.Millisecond
+				}
+				restart = true
 			}
-			return
 		}
 	}
+}
+
+func desktopListenerHealthy(port string) bool {
+	// Never reuse a pre-suspension connection or send the probe via a proxy.
+	client := http.Client{
+		Transport:     &http.Transport{DisableKeepAlives: true},
+		Timeout:       800 * time.Millisecond,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		resp, err := client.Get("http://127.0.0.1:" + port + RoutePrefix + "/healthz")
+		if err == nil {
+			resp.Body.Close()
+			return true
+		}
+		if attempt == 0 {
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	return false
 }
 
 // RegisterRemoteControlRoutes mounts the mobile-friendly LAN remote control

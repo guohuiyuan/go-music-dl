@@ -130,15 +130,18 @@ type webSettingsPayload struct {
 }
 
 func publicWebSettingsPayload() webSettingsPayload {
-	qualityChoices := core.GetAllAudioQualityChoices()
-	qualityOptions, qualityWarnings := core.GetAllAudioQualityOptions()
+	payload := localWebSettingsPayload()
+	payload.AudioQualityOptions, payload.AudioQualityWarnings = core.GetAllAudioQualityOptions()
+	return payload
+}
+
+// The local form must not wait for remote music providers to verify cookies.
+func localWebSettingsPayload() webSettingsPayload {
 	payload := webSettingsPayload{
 		WebSettings:              publicWebSettings(),
 		IOSFiles:                 runtime.GOOS == "ios",
 		SodaLocalSignerAvailable: core.LocalSodaSignerAvailable(),
-		AudioQualityChoices:      qualityChoices,
-		AudioQualityOptions:      qualityOptions,
-		AudioQualityWarnings:     qualityWarnings,
+		AudioQualityChoices:      core.GetAllAudioQualityChoices(),
 		LanControl:               CurrentLanControlInfo(),
 	}
 	if dir := core.DownloadDirOrDefault(""); filepath.ToSlash(dir) != core.DefaultWebDownloadDir {
@@ -720,6 +723,10 @@ func StartWithOptions(port string, opts StartOptions) {
 	})
 
 	api.GET("/settings", func(c *gin.Context) {
+		if runtime.GOOS == "ios" && c.Query("local") == "1" {
+			c.JSON(http.StatusOK, localWebSettingsPayload())
+			return
+		}
 		c.JSON(200, publicWebSettingsPayload())
 	})
 	configAPI.POST("/settings", func(c *gin.Context) {
