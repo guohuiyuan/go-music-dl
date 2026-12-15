@@ -336,6 +336,7 @@ func ProbeDesktopListener() {
 // Replace only the HTTP listener, keeping the DB, queue and routes alive.
 func runDesktopListeners(handler http.Handler, port string, desiredLAN bool, rebindCh <-chan bool, probeCh <-chan struct{}, listen func(string, string) (net.Listener, error)) {
 	var retry time.Duration
+listenLoop:
 	for {
 		if retry > 0 {
 			select {
@@ -398,8 +399,7 @@ func runDesktopListeners(handler http.Handler, port string, desiredLAN bool, reb
 		}()
 
 		started := time.Now()
-		var restart bool
-		for !restart {
+		for {
 			select {
 			case nextLAN, ok := <-rebindCh:
 				genCancel()
@@ -410,7 +410,7 @@ func runDesktopListeners(handler http.Handler, port string, desiredLAN bool, reb
 				}
 				desiredLAN = nextLAN
 				retry = 0
-				restart = true
+				continue listenLoop
 			case <-probeCh:
 				if desktopListenerHealthy(port) {
 					continue
@@ -420,7 +420,7 @@ func runDesktopListeners(handler http.Handler, port string, desiredLAN bool, reb
 				_ = srv.Close()
 				<-serveErrCh
 				retry = 100 * time.Millisecond
-				restart = true
+				continue listenLoop
 			case serveErr := <-serveErrCh:
 				genCancel()
 				if serveErr == nil || errors.Is(serveErr, http.ErrServerClosed) {
@@ -434,7 +434,7 @@ func runDesktopListeners(handler http.Handler, port string, desiredLAN bool, reb
 				if retry == 0 || time.Since(started) > 5*time.Second {
 					retry = 100 * time.Millisecond
 				}
-				restart = true
+				continue listenLoop
 			}
 		}
 	}
@@ -450,7 +450,7 @@ func desktopListenerHealthy(port string) bool {
 	for attempt := 0; attempt < 2; attempt++ {
 		resp, err := client.Get("http://127.0.0.1:" + port + RoutePrefix + "/healthz")
 		if err == nil {
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			return true
 		}
 		if attempt == 0 {

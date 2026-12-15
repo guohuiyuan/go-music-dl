@@ -17,7 +17,13 @@ func TestIOSDesktopListenerRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer initial.Close()
+			closeInitial := func() {
+				t.Helper()
+				if err := initial.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+					t.Errorf("close initial listener: %v", err)
+				}
+			}
+			t.Cleanup(closeInitial)
 			addr := initial.Addr().String()
 			_, port, err := net.SplitHostPort(addr)
 			if err != nil {
@@ -43,7 +49,7 @@ func TestIOSDesktopListenerRecovery(t *testing.T) {
 				}
 				if attempts == 1 {
 					if mode == "stale socket" {
-						initial.Close()
+						closeInitial()
 						address = "127.0.0.1:0"
 					} else {
 						ready <- struct{}{}
@@ -79,7 +85,7 @@ func TestIOSDesktopListenerRecovery(t *testing.T) {
 			if mode == "accept error" {
 				probe <- struct{}{}
 				wait(served)
-				initial.Close()
+				closeInitial()
 			} else {
 				probe <- struct{}{}
 			}
