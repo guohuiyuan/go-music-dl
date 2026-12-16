@@ -246,16 +246,54 @@ func BuildDownloadFilename(song *model.Song, ext string, filenameTemplate string
 		"{ext}", ext,
 	)
 	rendered := replacer.Replace(template)
-	rendered = strings.TrimSpace(rendered)
-	if rendered == "" {
-		rendered = strings.TrimSpace(DefaultDownloadFilenameTemplate)
-		rendered = replacer.Replace(rendered)
-	}
-	if !hasExtToken && ext != "" {
-		rendered += "." + ext
+	rendered = strings.ReplaceAll(strings.TrimSpace(rendered), "\\", "/")
+	rawParts := strings.Split(rendered, "/")
+	dirParts := make([]string, 0, len(rawParts))
+	for _, part := range rawParts[:len(rawParts)-1] {
+		part = sanitizeDownloadPathSegment(part)
+		if part == "" || part == "." || part == ".." {
+			continue
+		}
+		dirParts = append(dirParts, part)
 	}
 
-	return sanitizeDownloadRelativePath(rendered)
+	filePart := rawParts[len(rawParts)-1]
+	if hasExtToken && ext != "" {
+		suffix := "." + ext
+		if strings.HasSuffix(strings.ToLower(filePart), strings.ToLower(suffix)) {
+			stem := sanitizeDownloadPathSegment(filePart[:len(filePart)-len(suffix)])
+			if stem == "" || stem == "." || stem == ".." {
+				filePart = ""
+			} else {
+				filePart = stem + suffix
+			}
+		} else {
+			filePart = sanitizeDownloadPathSegment(filePart)
+			if filePart == "" || filePart == "." || filePart == ".." {
+				filePart = ""
+			}
+		}
+	} else {
+		filePart = sanitizeDownloadPathSegment(filePart)
+		if filePart == "" || filePart == "." || filePart == ".." {
+			filePart = ""
+		} else if ext != "" {
+			filePart += "." + ext
+		}
+	}
+
+	if filePart == "" {
+		fallback := sanitizeDownloadPathSegment(replacer.Replace(strings.TrimSpace(DefaultDownloadFilenameTemplate)))
+		if fallback == "" || fallback == "." || fallback == ".." {
+			fallback = "download"
+		}
+		if ext != "" {
+			fallback += "." + ext
+		}
+		filePart = fallback
+	}
+
+	return filepath.Join(append(dirParts, filePart)...)
 }
 
 func downloadAlbumArtist(song *model.Song) string {
