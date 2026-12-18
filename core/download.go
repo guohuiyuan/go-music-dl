@@ -265,24 +265,24 @@ func BuildDownloadFilename(song *model.Song, ext string, filenameTemplate string
 			if stem == "" || stem == "." || stem == ".." {
 				filePart = ""
 			} else {
-				filePart = stem + suffix
+				filePart = sanitizeDownloadPathSegment(filePart)
 			}
 		} else {
 			filePart = sanitizeDownloadPathSegment(filePart)
-			if filePart == "" || filePart == "." || filePart == ".." {
-				filePart = ""
-			}
 		}
 	} else {
-		filePart = sanitizeDownloadPathSegment(filePart)
-		if filePart == "" || filePart == "." || filePart == ".." {
+		stem := sanitizeDownloadPathSegment(filePart)
+		if stem == "" || stem == "." || stem == ".." {
 			filePart = ""
-		} else if ext != "" {
-			filePart += "." + ext
+		} else {
+			if ext != "" {
+				filePart += "." + ext
+			}
+			filePart = sanitizeDownloadPathSegment(filePart)
 		}
 	}
 
-	if filePart == "" {
+	if filePart == "" || filePart == "." || filePart == ".." {
 		fallback := sanitizeDownloadPathSegment(replacer.Replace(strings.TrimSpace(DefaultDownloadFilenameTemplate)))
 		if fallback == "" || fallback == "." || fallback == ".." {
 			fallback = "download"
@@ -290,7 +290,7 @@ func BuildDownloadFilename(song *model.Song, ext string, filenameTemplate string
 		if ext != "" {
 			fallback += "." + ext
 		}
-		filePart = fallback
+		filePart = sanitizeDownloadPathSegment(fallback)
 	}
 
 	return filepath.Join(append(dirParts, filePart)...)

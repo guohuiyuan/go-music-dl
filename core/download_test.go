@@ -133,6 +133,41 @@ func TestBuildDownloadFilenameEmptyFinalSegmentFallback(t *testing.T) {
 	}
 }
 
+func TestBuildDownloadFilenamePreservesDistinctNonEmptyStems(t *testing.T) {
+	first := &model.Song{
+		Name:   "Song",
+		Artist: "A",
+		Album:  "Live",
+	}
+	second := &model.Song{
+		Name:   "Song.Live",
+		Artist: "A",
+		Album:  "",
+	}
+
+	templates := []string{
+		"{artist}/{name}.{album}.{ext}",
+		"{artist}/{name}.{album}",
+	}
+	for _, tmpl := range templates {
+		t.Run(tmpl, func(t *testing.T) {
+			gotFirst := BuildDownloadFilename(first, "flac", tmpl)
+			gotSecond := BuildDownloadFilename(second, "flac", tmpl)
+			wantFirst := filepath.Join("A", "Song.Live.flac")
+			wantSecond := filepath.Join("A", "Song.Live..flac")
+			if gotFirst != wantFirst {
+				t.Fatalf("first path = %q, want %q", gotFirst, wantFirst)
+			}
+			if gotSecond != wantSecond {
+				t.Fatalf("second path = %q, want %q", gotSecond, wantSecond)
+			}
+			if gotFirst == gotSecond {
+				t.Fatalf("paths collided: %q", gotFirst)
+			}
+		})
+	}
+}
+
 func TestSaveDownloadedSongToFileCreatesTemplateSubdirectories(t *testing.T) {
 	dir := t.TempDir()
 	result := &DownloadedSong{
