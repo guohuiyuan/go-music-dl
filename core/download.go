@@ -190,7 +190,9 @@ func saveDownloadedSongToFileWithLyricSidecar(result *DownloadedSong, outDir str
 	if err = temporary.Close(); err != nil {
 		return nil, err
 	}
-	if err = os.Rename(temporaryPath, filePath); err != nil {
+
+	fileName, filePath, err = commitDownloadTempFile(temporaryPath, targetDir, fileName)
+	if err != nil {
 		return nil, err
 	}
 
@@ -198,6 +200,40 @@ func saveDownloadedSongToFileWithLyricSidecar(result *DownloadedSong, outDir str
 	result.SavedPath = filePath
 	saveDownloadedSongLyricSidecar(result, exportLyrics)
 	return result, nil
+}
+
+func commitDownloadTempFile(tempPath, targetDir, fileName string) (string, string, error) {
+	dir := filepath.Dir(fileName)
+	base := filepath.Base(fileName)
+	ext := filepath.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+
+	for attempt := 1; attempt <= 10000; attempt++ {
+		candidateRel := fileName
+		if attempt > 1 {
+			candidateBase := fmt.Sprintf("%s (%d)%s", stem, attempt, ext)
+			if dir == "." {
+				candidateRel = candidateBase
+			} else {
+				candidateRel = filepath.Join(dir, candidateBase)
+			}
+		}
+		candidatePath := filepath.Join(targetDir, candidateRel)
+		if err := os.Link(tempPath, candidatePath); err == nil {
+			return candidateRel, candidatePath, nil
+		} else if errors.Is(err, os.ErrExist) {
+			continue
+		} else if _, statErr := os.Stat(candidatePath); statErr == nil {
+			continue
+		} else if !os.IsNotExist(statErr) {
+			return "", "", statErr
+		} else if renameErr := os.Rename(tempPath, candidatePath); renameErr == nil {
+			return candidateRel, candidatePath, nil
+		} else {
+			return "", "", renameErr
+		}
+	}
+	return "", "", fmt.Errorf("too many filename collisions for %s", fileName)
 }
 
 func BuildDownloadFilename(song *model.Song, ext string, filenameTemplate string) string {

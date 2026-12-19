@@ -193,6 +193,89 @@ func TestSaveDownloadedSongToFileCreatesTemplateSubdirectories(t *testing.T) {
 	}
 }
 
+func TestSaveDownloadedSongAvoidsFallbackCollisionInBothOrders(t *testing.T) {
+	albumTrack := &model.Song{
+		Name:   "Intro",
+		Artist: "A",
+		Album:  "A - Live",
+	}
+	fallbackTrack := &model.Song{
+		Name:   "Live",
+		Artist: "A",
+		Album:  "",
+	}
+
+	templates := []string{
+		"{artist}/{album}.{ext}",
+		"{artist}/{album}",
+	}
+	orders := []struct {
+		name   string
+		first  *model.Song
+		second *model.Song
+		data1  string
+		data2  string
+	}{
+		{
+			name:   "album-first-then-fallback",
+			first:  albumTrack,
+			second: fallbackTrack,
+			data1:  "intro-audio",
+			data2:  "live-audio",
+		},
+		{
+			name:   "fallback-first-then-album",
+			first:  fallbackTrack,
+			second: albumTrack,
+			data1:  "live-audio",
+			data2:  "intro-audio",
+		},
+	}
+
+	for _, tmpl := range templates {
+		for _, order := range orders {
+			t.Run(tmpl+"_"+order.name, func(t *testing.T) {
+				dir := t.TempDir()
+				res1 := &DownloadedSong{
+					Data:     []byte(order.data1),
+					Filename: BuildDownloadFilename(order.first, "flac", tmpl),
+				}
+				res2 := &DownloadedSong{
+					Data:     []byte(order.data2),
+					Filename: BuildDownloadFilename(order.second, "flac", tmpl),
+				}
+
+				saved1, err := saveDownloadedSongToFileWithLyricSidecar(res1, dir, false)
+				if err != nil {
+					t.Fatalf("first save failed: %v", err)
+				}
+				saved2, err := saveDownloadedSongToFileWithLyricSidecar(res2, dir, false)
+				if err != nil {
+					t.Fatalf("second save failed: %v", err)
+				}
+
+				if saved1.SavedPath == saved2.SavedPath {
+					t.Fatalf("both saves wrote to the same path %q", saved1.SavedPath)
+				}
+				got1, err := os.ReadFile(saved1.SavedPath)
+				if err != nil {
+					t.Fatalf("read first saved file: %v", err)
+				}
+				got2, err := os.ReadFile(saved2.SavedPath)
+				if err != nil {
+					t.Fatalf("read second saved file: %v", err)
+				}
+				if string(got1) != order.data1 {
+					t.Fatalf("first file content = %q, want %q", string(got1), order.data1)
+				}
+				if string(got2) != order.data2 {
+					t.Fatalf("second file content = %q, want %q", string(got2), order.data2)
+				}
+			})
+		}
+	}
+}
+
 func TestLiveMiguHighestQualityDownload(t *testing.T) {
 	cookie := os.Getenv("MIGU_TEST_COOKIE")
 	if cookie == "" {
