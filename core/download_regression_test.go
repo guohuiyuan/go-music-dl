@@ -7,9 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/glebarez/sqlite"
 	"github.com/guohuiyuan/music-lib/model"
-	"gorm.io/gorm"
 )
 
 func TestDedupDeletionSurvivesRestartWithHistory(t *testing.T) {
@@ -42,23 +40,8 @@ func TestDedupDeletionSurvivesRestartWithHistory(t *testing.T) {
 }
 
 func TestDedupBatchAndLegacyKeyMigration(t *testing.T) {
-	newDownloadDedupTestDB(t)
-	db, err := gorm.Open(sqlite.Open(ConfigDBPath()), &gorm.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	if err := db.AutoMigrate(&DownloadDedupEntry{}); err != nil {
-		t.Fatal(err)
-	}
 	entry := DownloadDedupEntry{SongKey: "久石讓 - 夏", Artist: "久石讓", Name: "夏", RelPath: "summer.mp3"}
-	if err := db.Create(&entry).Error; err != nil {
-		t.Fatal(err)
-	}
+	seedLegacyDownloadDB(t, &entry)
 	dir := t.TempDir()
 	writeDownloadDedupFile(t, dir, entry.RelPath)
 	song := model.Song{Artist: "久石让", Name: "夏"}

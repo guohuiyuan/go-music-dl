@@ -23,7 +23,11 @@ func BenchmarkDownloadAPI(b *testing.B) {
 	if err := core.CloseConfigDB(); err != nil {
 		b.Fatal(err)
 	}
-	b.Cleanup(func() { _ = core.CloseConfigDB() })
+	b.Cleanup(func() {
+		if err := core.CloseConfigDB(); err != nil {
+			b.Errorf("close config database: %v", err)
+		}
+	})
 	if _, err := core.LoadDownloadDedupSet(); err != nil {
 		b.Fatal(err)
 	}
@@ -35,7 +39,11 @@ func BenchmarkDownloadAPI(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	defer conn.Close()
+	b.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			b.Errorf("close benchmark database: %v", err)
+		}
+	})
 	entries := make([]core.DownloadDedupEntry, 1000)
 	for i := range entries {
 		name := fmt.Sprintf("歌曲 %d", i)

@@ -198,9 +198,10 @@ func TestRemoteOnlyHistoryIgnoresExistingLocalDedup(t *testing.T) {
 	}
 }
 
-func TestLegacySuccessfulHistoryStillMigratesToDedup(t *testing.T) {
+// Close the fixture connection before the application opens the legacy database.
+func seedLegacyDownloadDB(t *testing.T, row any) {
+	t.Helper()
 	newDownloadDedupTestDB(t)
-	// Prepare a pre-upgrade database before the first application open.
 	legacy, err := gorm.Open(sqlite.Open(ConfigDBPath()), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
@@ -209,18 +210,26 @@ func TestLegacySuccessfulHistoryStillMigratesToDedup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
-	if err := legacy.AutoMigrate(&DownloadRecord{}); err != nil {
+	defer func() {
+		if err := conn.Close(); err != nil {
+			t.Errorf("close legacy database: %v", err)
+		}
+	}()
+	if err := legacy.AutoMigrate(row); err != nil {
 		t.Fatal(err)
 	}
-	if err := legacy.Create(&DownloadRecord{
+	if err := legacy.Create(row).Error; err != nil {
+		t.Fatalf("create legacy record: %v", err)
+	}
+}
+
+func TestLegacySuccessfulHistoryStillMigratesToDedup(t *testing.T) {
+	seedLegacyDownloadDB(t, &DownloadRecord{
 		Name:   "Legacy Local Song",
 		Artist: "Artist",
 		Source: "qq",
 		Status: DownloadStatusSuccess,
-	}).Error; err != nil {
-		t.Fatalf("create legacy record: %v", err)
-	}
+	})
 
 	index, err := LoadDownloadDedupSet()
 	if err != nil {
