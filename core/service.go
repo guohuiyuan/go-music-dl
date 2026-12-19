@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -21,20 +22,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/dhowden/tag"
-	"github.com/guohuiyuan/music-lib/apple"
-	"github.com/guohuiyuan/music-lib/bilibili"
-	"github.com/guohuiyuan/music-lib/fivesing"
-	"github.com/guohuiyuan/music-lib/jamendo"
-	"github.com/guohuiyuan/music-lib/joox"
-	"github.com/guohuiyuan/music-lib/kugou"
-	"github.com/guohuiyuan/music-lib/kuwo"
-	"github.com/guohuiyuan/music-lib/migu"
 	"github.com/guohuiyuan/music-lib/model"
-	"github.com/guohuiyuan/music-lib/netease"
-	"github.com/guohuiyuan/music-lib/qianqian"
-	"github.com/guohuiyuan/music-lib/qq"
-	"github.com/guohuiyuan/music-lib/soda"
-	"github.com/guohuiyuan/music-lib/spotify"
 	"gorm.io/gorm"
 )
 
@@ -134,535 +122,6 @@ func (m *CookieManager) GetAll() map[string]string {
 		res[k] = v
 	}
 	return res
-}
-
-// ==========================================
-// 工厂函数映射
-// ==========================================
-
-type SearchFunc func(keyword string) ([]model.Song, error)
-type SearchPlaylistFunc func(keyword string) ([]model.Playlist, error)
-type PlaylistCategoriesFunc func() ([]model.PlaylistCategory, error)
-type CategoryPlaylistsFunc func(string, int, int) ([]model.Playlist, error)
-type TopListsFunc func() ([]model.TopList, error)
-type TopListSongsFunc func(topListID string) ([]model.Song, error)
-type QRLoginCreateFunc func() (*model.QRLoginSession, error)
-type QRLoginCheckFunc func(string) (*model.QRLoginResult, error)
-type UserPlaylistsFunc func(page, limit int) ([]model.Playlist, error)
-
-func GetSearchFunc(source string) SearchFunc {
-	c := CM.Get(source)
-	switch source {
-	case "netease":
-		return netease.New(c).Search
-	case "qq":
-		return qq.New(c).Search
-	case "kugou":
-		return kugou.New(c).Search
-	case "kuwo":
-		return kuwo.New(c).Search
-	case "migu":
-		return migu.New(c).Search
-	case "bilibili":
-		return bilibili.New(c).Search
-	case "fivesing":
-		return fivesing.New(c).Search
-	case "jamendo":
-		return jamendo.New(c).Search
-	case "joox":
-		return joox.New(c).Search
-	case "qianqian":
-		return qianqian.New(c).Search
-	case "soda":
-		return NewSodaClient(c).Search
-	case "apple":
-		return apple.New(c).Search
-	case "spotify":
-		return spotify.New(c).Search
-	default:
-		return nil
-	}
-}
-
-func GetAlbumSearchFunc(source string) SearchPlaylistFunc {
-	c := CM.Get(source)
-	switch source {
-	case "netease":
-		return netease.New(c).SearchAlbum
-	case "qq":
-		return qq.New(c).SearchAlbum
-	case "kugou":
-		return kugou.New(c).SearchAlbum
-	case "kuwo":
-		return kuwo.New(c).SearchAlbum
-	case "migu":
-		return migu.New(c).SearchAlbum
-	case "jamendo":
-		return jamendo.New(c).SearchAlbum
-	case "joox":
-		return joox.New(c).SearchAlbum
-	case "qianqian":
-		return qianqian.New(c).SearchAlbum
-	case "soda":
-		return NewSodaClient(c).SearchAlbum
-	case "apple":
-		return apple.New(c).SearchAlbum
-	case "spotify":
-		return spotify.New(c).SearchAlbum
-	default:
-		return nil
-	}
-}
-
-func GetPlaylistSearchFunc(source string) SearchPlaylistFunc {
-	c := CM.Get(source)
-	switch source {
-	case "netease":
-		return netease.New(c).SearchPlaylist
-	case "qq":
-		return qq.New(c).SearchPlaylist
-	case "kugou":
-		return kugou.New(c).SearchPlaylist
-	case "kuwo":
-		return kuwo.New(c).SearchPlaylist
-	case "migu":
-		return migu.New(c).SearchPlaylist
-	case "jamendo":
-		return jamendo.New(c).SearchPlaylist
-	case "joox":
-		return joox.New(c).SearchPlaylist
-	case "qianqian":
-		return qianqian.New(c).SearchPlaylist
-	case "bilibili":
-		return bilibili.New(c).SearchPlaylist
-	case "soda":
-		return NewSodaClient(c).SearchPlaylist
-	case "fivesing":
-		return fivesing.New(c).SearchPlaylist
-	case "apple":
-		return apple.New(c).SearchPlaylist
-	case "spotify":
-		return spotify.New(c).SearchPlaylist
-	default:
-		return nil
-	}
-}
-
-func GetAlbumDetailFunc(source string) func(string) ([]model.Song, error) {
-	c := CM.Get(source)
-	switch source {
-	case "netease":
-		return netease.New(c).GetAlbumSongs
-	case "qq":
-		return qq.New(c).GetAlbumSongs
-	case "kugou":
-		return kugou.New(c).GetAlbumSongs
-	case "kuwo":
-		return kuwo.New(c).GetAlbumSongs
-	case "migu":
-		return migu.New(c).GetAlbumSongs
-	case "jamendo":
-		return jamendo.New(c).GetAlbumSongs
-	case "joox":
-		return joox.New(c).GetAlbumSongs
-	case "qianqian":
-		return qianqian.New(c).GetAlbumSongs
-	case "soda":
-		return NewSodaClient(c).GetAlbumSongs
-	case "apple":
-		return apple.New(c).GetAlbumSongs
-	case "spotify":
-		return spotify.New(c).GetAlbumSongs
-	default:
-		return nil
-	}
-}
-
-func GetPlaylistDetailFunc(source string) func(string) ([]model.Song, error) {
-	c := CM.Get(source)
-	switch source {
-	case "netease":
-		return netease.New(c).GetPlaylistSongs
-	case "qq":
-		return qq.New(c).GetPlaylistSongs
-	case "kugou":
-		return kugou.New(c).GetPlaylistSongs
-	case "kuwo":
-		return kuwo.New(c).GetPlaylistSongs
-	case "migu":
-		return migu.New(c).GetPlaylistSongs
-	case "jamendo":
-		return jamendo.New(c).GetPlaylistSongs
-	case "joox":
-		return joox.New(c).GetPlaylistSongs
-	case "qianqian":
-		return qianqian.New(c).GetPlaylistSongs
-	case "bilibili":
-		return biliPlaylistSongs
-	case "soda":
-		return NewSodaClient(c).GetPlaylistSongs
-	case "fivesing":
-		return fivesing.New(c).GetPlaylistSongs
-	case "apple":
-		return apple.New(c).GetPlaylistSongs
-	case "spotify":
-		return spotify.New(c).GetPlaylistSongs
-	default:
-		return nil
-	}
-}
-
-func GetRecommendFunc(source string) func() ([]model.Playlist, error) {
-	c := CM.Get(source)
-	switch source {
-	case "netease":
-		return netease.New(c).GetRecommendedPlaylists
-	case "qq":
-		return qq.New(c).GetRecommendedPlaylists
-	case "kugou":
-		return kugou.New(c).GetRecommendedPlaylists
-	case "kuwo":
-		return kuwo.New(c).GetRecommendedPlaylists
-	case "spotify":
-		return spotify.New(c).GetRecommendedPlaylists
-	default:
-		return nil
-	}
-}
-
-func GetPlaylistCategoriesFunc(source string) PlaylistCategoriesFunc {
-	c := CM.Get(source)
-	switch source {
-	case "netease":
-		return netease.New(c).GetPlaylistCategories
-	case "qq":
-		return qq.New(c).GetPlaylistCategories
-	case "kugou":
-		return kugou.New(c).GetPlaylistCategories
-	case "kuwo":
-		return kuwo.New(c).GetPlaylistCategories
-	case "migu":
-		return migu.New(c).GetPlaylistCategories
-	case "joox":
-		return joox.New(c).GetPlaylistCategories
-	case "qianqian":
-		return qianqian.New(c).GetPlaylistCategories
-	case "soda":
-		return NewSodaClient(c).GetPlaylistCategories
-	case "apple":
-		return apple.New(c).GetPlaylistCategories
-	case "spotify":
-		return spotify.New(c).GetPlaylistCategories
-	default:
-		return nil
-	}
-}
-
-func GetCategoryPlaylistsFunc(source string) CategoryPlaylistsFunc {
-	c := CM.Get(source)
-	switch source {
-	case "netease":
-		return netease.New(c).GetCategoryPlaylists
-	case "qq":
-		return qq.New(c).GetCategoryPlaylists
-	case "kugou":
-		return kugou.New(c).GetCategoryPlaylists
-	case "kuwo":
-		return kuwo.New(c).GetCategoryPlaylists
-	case "migu":
-		return migu.New(c).GetCategoryPlaylists
-	case "joox":
-		return joox.New(c).GetCategoryPlaylists
-	case "qianqian":
-		return qianqian.New(c).GetCategoryPlaylists
-	case "soda":
-		return NewSodaClient(c).GetCategoryPlaylists
-	case "apple":
-		return apple.New(c).GetCategoryPlaylists
-	case "spotify":
-		return spotify.New(c).GetCategoryPlaylists
-	default:
-		return nil
-	}
-}
-
-// GetTopListsFunc 返回指定平台的排行榜列表能力，不支持时返回 nil。
-func GetTopListsFunc(source string) TopListsFunc {
-	switch source {
-	case "netease":
-		return netease.New(CM.Get(source)).GetTopLists
-	case "qq":
-		return qq.New(CM.Get(source)).GetTopLists
-	case "kugou":
-		return kugou.New(CM.Get(source)).GetTopLists
-	case "kuwo":
-		return kuwo.New(CM.Get(source)).GetTopLists
-	case "soda":
-		return NewSodaClient(CM.Get(source)).GetTopLists
-	case "migu":
-		return migu.New(CM.Get(source)).GetTopLists
-	case "apple":
-		return apple.New(CM.Get(source)).GetTopLists
-	case "spotify":
-		return spotify.New(CM.Get(source)).GetTopLists
-	default:
-		return nil
-	}
-}
-
-// GetTopListSongsFunc 返回指定平台的榜单歌曲能力，不支持时返回 nil。
-func GetTopListSongsFunc(source string) TopListSongsFunc {
-	switch source {
-	case "netease":
-		return netease.New(CM.Get(source)).GetTopListSongs
-	case "qq":
-		return qq.New(CM.Get(source)).GetTopListSongs
-	case "kugou":
-		return kugou.New(CM.Get(source)).GetTopListSongs
-	case "kuwo":
-		return kuwo.New(CM.Get(source)).GetTopListSongs
-	case "soda":
-		return NewSodaClient(CM.Get(source)).GetTopListSongs
-	case "migu":
-		return migu.New(CM.Get(source)).GetTopListSongs
-	case "apple":
-		return apple.New(CM.Get(source)).GetTopListSongs
-	case "spotify":
-		return spotify.New(CM.Get(source)).GetTopListSongs
-	default:
-		return nil
-	}
-}
-
-func GetQRLoginCreateFunc(source string) QRLoginCreateFunc {
-	switch source {
-	case "netease":
-		return netease.CreateQRLogin
-	case "qq":
-		return qq.CreateQRLogin
-	case "qq_wx":
-		return qq.CreateWXQRLogin
-	case "kugou":
-		return kugou.CreateQRLogin
-	case "bilibili":
-		return bilibili.CreateQRLogin
-	case "soda":
-		return soda.CreateQRLogin
-	default:
-		return nil
-	}
-}
-
-func GetQRLoginCheckFunc(source string) QRLoginCheckFunc {
-	switch source {
-	case "netease":
-		return netease.CheckQRLogin
-	case "qq":
-		return qq.CheckQRLogin
-	case "qq_wx":
-		return qq.CheckWXQRLogin
-	case "kugou":
-		return kugou.CheckQRLogin
-	case "bilibili":
-		return bilibili.CheckQRLogin
-	case "soda":
-		return soda.CheckQRLogin
-	default:
-		return nil
-	}
-}
-
-func GetQRLoginSourceNames() []string {
-	return []string{"netease", "qq", "qq_wx", "kugou", "bilibili"}
-}
-
-func GetUserPlaylistsFunc(source string) UserPlaylistsFunc {
-	c := CM.Get(source)
-	switch source {
-	case "netease":
-		return netease.New(c).GetUserPlaylists
-	case "qq":
-		return qq.New(c).GetUserPlaylists
-	case "kugou":
-		return kugou.New(c).GetUserPlaylists
-	case "soda":
-		return NewSodaClient(c).GetUserPlaylists
-	case "spotify":
-		return spotify.New(c).GetUserPlaylists
-	case "bilibili":
-		return biliUserPlaylists
-	default:
-		return nil
-	}
-}
-
-func GetUserPlaylistSourceNames() []string {
-	return []string{"netease", "qq", "kugou", "soda", "spotify", "bilibili"}
-}
-
-func GetRecommendSourceNames() []string {
-	return []string{"netease", "qq", "kugou", "kuwo", "spotify"}
-}
-
-func GetDownloadFunc(source string) func(*model.Song) (string, error) {
-	return GetDownloadFuncWithQuality(source, "")
-}
-
-// GetDownloadFuncWithQuality returns a download resolver that applies an
-// explicit quality when provided, a per-song quality override when present, or
-// the configured default quality. If that tier is unavailable for the song,
-// playback falls back through lower tiers in the source's declared order.
-func GetDownloadFuncWithQuality(source, requestedQuality string) func(*model.Song) (string, error) {
-	c := CM.Get(source)
-	if provider, ok := audioQualityProviderForSource(source, c); ok {
-		return func(song *model.Song) (string, error) {
-			return downloadURLWithQualityFallback(provider, song, requestedQuality)
-		}
-	}
-	switch source {
-	case "bilibili":
-		return bilibili.New(c).GetDownloadURL
-	case "fivesing":
-		return fivesing.New(c).GetDownloadURL
-	case "jamendo":
-		return jamendo.New(c).GetDownloadURL
-	case "joox":
-		return joox.New(c).GetDownloadURL
-	default:
-		return nil
-	}
-}
-
-func GetLyricFunc(source string) func(*model.Song) (string, error) {
-	c := CM.Get(source)
-	switch source {
-	case "netease":
-		return netease.New(c).GetLyrics
-	case "qq":
-		return qq.New(c).GetLyrics
-	case "kugou":
-		return kugou.New(c).GetLyrics
-	case "kuwo":
-		return kuwo.New(c).GetLyrics
-	case "migu":
-		return migu.New(c).GetLyrics
-	case "soda":
-		return NewSodaClient(c).GetLyrics
-	case "bilibili":
-		return bilibili.New(c).GetLyrics
-	case "fivesing":
-		return fivesing.New(c).GetLyrics
-	case "jamendo":
-		return jamendo.New(c).GetLyrics
-	case "joox":
-		return joox.New(c).GetLyrics
-	case "qianqian":
-		return qianqian.New(c).GetLyrics
-	case "apple":
-		return apple.New(c).GetLyrics
-	case "spotify":
-		return spotify.New(c).GetLyrics
-	default:
-		return nil
-	}
-}
-
-func GetParseFunc(source string) func(string) (*model.Song, error) {
-	c := CM.Get(source)
-	switch source {
-	case "netease":
-		return netease.New(c).Parse
-	case "qq":
-		return qq.New(c).Parse
-	case "kugou":
-		return kugou.New(c).Parse
-	case "kuwo":
-		return kuwo.New(c).Parse
-	case "migu":
-		return migu.New(c).Parse
-	case "soda":
-		return NewSodaClient(c).Parse
-	case "bilibili":
-		return bilibili.New(c).Parse
-	case "fivesing":
-		return fivesing.New(c).Parse
-	case "jamendo":
-		return jamendo.New(c).Parse
-	case "joox":
-		return joox.New(c).Parse
-	case "qianqian":
-		return qianqian.New(c).Parse
-	case "apple":
-		return apple.New(c).Parse
-	case "spotify":
-		return spotify.New(c).Parse
-	default:
-		return nil
-	}
-}
-
-func GetParsePlaylistFunc(source string) func(string) (*model.Playlist, []model.Song, error) {
-	c := CM.Get(source)
-	switch source {
-	case "netease":
-		return netease.New(c).ParsePlaylist
-	case "qq":
-		return qq.New(c).ParsePlaylist
-	case "kugou":
-		return kugou.New(c).ParsePlaylist
-	case "kuwo":
-		return kuwo.New(c).ParsePlaylist
-	case "migu":
-		return migu.New(c).ParsePlaylist
-	case "jamendo":
-		return jamendo.New(c).ParsePlaylist
-	case "joox":
-		return joox.New(c).ParsePlaylist
-	case "qianqian":
-		return qianqian.New(c).ParsePlaylist
-	case "bilibili":
-		return parseBiliPlaylist
-	case "soda":
-		return NewSodaClient(c).ParsePlaylist
-	case "fivesing":
-		return fivesing.New(c).ParsePlaylist
-	case "apple":
-		return apple.New(c).ParsePlaylist
-	case "spotify":
-		return spotify.New(c).ParsePlaylist
-	default:
-		return nil
-	}
-}
-
-func GetParseAlbumFunc(source string) func(string) (*model.Playlist, []model.Song, error) {
-	c := CM.Get(source)
-	switch source {
-	case "netease":
-		return netease.New(c).ParseAlbum
-	case "qq":
-		return qq.New(c).ParseAlbum
-	case "kugou":
-		return kugou.New(c).ParseAlbum
-	case "kuwo":
-		return kuwo.New(c).ParseAlbum
-	case "migu":
-		return migu.New(c).ParseAlbum
-	case "jamendo":
-		return jamendo.New(c).ParseAlbum
-	case "joox":
-		return joox.New(c).ParseAlbum
-	case "qianqian":
-		return qianqian.New(c).ParseAlbum
-	case "soda":
-		return NewSodaClient(c).ParseAlbum
-	case "apple":
-		return apple.New(c).ParseAlbum
-	case "spotify":
-		return spotify.New(c).ParseAlbum
-	default:
-		return nil
-	}
 }
 
 // ==========================================
@@ -1465,9 +924,8 @@ func FetchBytesWithMime(urlStr string, source string) ([]byte, string, error) {
 			return nil, "", err
 		}
 		var buf bytes.Buffer
-		if fetch.ContentLength > 0 && fetch.ContentLength <= int64(1<<(strconv.IntSize-1)-1) {
-			buf.Grow(int(fetch.ContentLength))
-		}
+		// A remote Content-Range is not a trustworthy allocation size.
+		buf.Grow(int(min(fetch.ContentLength, 8<<20)))
 		if err := fetch.WriteRangeTo(&buf); err != nil {
 			return nil, "", err
 		}
@@ -1524,15 +982,19 @@ type SourceRangeFetch struct {
 }
 
 func NewSourceRangeFetch(urlStr string, source string, rangeHeader string) (*SourceRangeFetch, bool, error) {
+	return NewSourceRangeFetchWithContext(context.Background(), urlStr, source, rangeHeader)
+}
+
+func NewSourceRangeFetchWithContext(ctx context.Context, urlStr, source, rangeHeader string) (*SourceRangeFetch, bool, error) {
 	req, err := BuildSourceRequest("GET", urlStr, source, "bytes=0-3")
 	if err != nil {
 		return nil, false, err
 	}
 
 	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := client.Do(req.WithContext(ctx))
 	if err != nil {
-		return nil, false, nil
+		return nil, false, ctx.Err()
 	}
 	defer resp.Body.Close()
 
@@ -1548,7 +1010,10 @@ func NewSourceRangeFetch(urlStr string, source string, rangeHeader string) (*Sou
 		return nil, true, fmt.Errorf("download too large: %d bytes", total)
 	}
 
-	probeData, _ := io.ReadAll(resp.Body)
+	probeData, err := io.ReadAll(io.LimitReader(resp.Body, 5))
+	if err != nil || int64(len(probeData)) != min(4, total) {
+		return nil, false, ctx.Err()
+	}
 	ext := DetectAudioExtBySignature(probeData)
 	contentType := strings.TrimSpace(resp.Header.Get("Content-Type"))
 	if idx := strings.Index(contentType, ";"); idx >= 0 {
@@ -1585,147 +1050,111 @@ func NewSourceRangeFetch(urlStr string, source string, rangeHeader string) (*Sou
 }
 
 func (f *SourceRangeFetch) WriteRangeTo(w io.Writer) error {
-	if f == nil {
-		return errors.New("nil range fetch")
-	}
-	return writeParallelRange(w, f.URL, f.Source, f.Start, f.End)
+	return f.WriteRangeToContext(context.Background(), w)
 }
 
-type rangeChunkJob struct {
-	index int
-	start int64
-	end   int64
-}
-
-type rangeChunkResult struct {
-	index       int
-	data        []byte
-	contentType string
-	err         error
-}
-
-func writeParallelRange(w io.Writer, urlStr string, source string, start int64, end int64) error {
-	if end < start {
-		return nil
+// Keep a bounded window in request order. A slow first chunk or downstream
+// client must not make us buffer the rest of the file. Cancel all outstanding
+// reads on disconnect, failed write, or upstream error.
+func (f *SourceRangeFetch) WriteRangeToContext(parent context.Context, w io.Writer) error {
+	if f == nil || f.Start < 0 || f.End < f.Start || f.End >= f.Total {
+		return errors.New("invalid range fetch")
 	}
-
-	const firstChunkSize int64 = 32 * 1024
-	const chunkSize int64 = 256 * 1024
-	const maxConcurrentChunks = 16
-
-	jobs := buildRangeChunkJobs(start, end, firstChunkSize, chunkSize)
-
-	sem := make(chan struct{}, maxConcurrentChunks)
-	results := make(chan rangeChunkResult, len(jobs))
-
-	for _, job := range jobs {
-		job := job
-		go func() {
-			sem <- struct{}{}
-			chunk, chunkContentType, err := fetchRangeChunk(urlStr, source, job.start, job.end)
-			<-sem
-			results <- rangeChunkResult{index: job.index, data: chunk, contentType: chunkContentType, err: err}
-		}()
-	}
-
-	next := 0
-	pending := make(map[int]rangeChunkResult)
-	for next < len(jobs) {
-		result := <-results
-		if result.err != nil {
-			return result.err
+	ctx, cancel := context.WithCancelCause(parent)
+	defer cancel(nil)
+	const window = 16
+	pending := make(chan chan []byte, window)
+	start, size := f.Start, int64(32<<10)
+	for start <= f.End || len(pending) > 0 {
+		for start <= f.End && len(pending) < window && ctx.Err() == nil {
+			end := start + min(size-1, f.End-start)
+			ready := make(chan []byte, 1)
+			pending <- ready
+			go func(first int64) {
+				data, err := f.fetchChunk(ctx, first, end)
+				if err != nil {
+					cancel(err)
+					return
+				}
+				ready <- data
+			}(start)
+			start, size = end+1, 256<<10
 		}
-		pending[result.index] = result
-
-		for {
-			ready, ok := pending[next]
-			if !ok {
-				break
-			}
-			if _, err := w.Write(ready.data); err != nil {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		ready := <-pending
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case data := <-ready:
+			n, err := w.Write(data)
+			if err != nil {
 				return err
+			}
+			if n != len(data) {
+				return io.ErrShortWrite
 			}
 			if flusher, ok := w.(http.Flusher); ok {
 				flusher.Flush()
 			}
-			delete(pending, next)
-			next++
 		}
 	}
-
 	return nil
 }
 
-func buildRangeChunkJobs(start int64, end int64, firstChunkSize int64, chunkSize int64) []rangeChunkJob {
-	var jobs []rangeChunkJob
-	firstEnd := start + firstChunkSize - 1
-	if firstEnd > end {
-		firstEnd = end
-	}
-	jobs = append(jobs, rangeChunkJob{index: len(jobs), start: start, end: firstEnd})
-	for chunkStart := firstEnd + 1; chunkStart <= end; chunkStart += chunkSize {
-		chunkEnd := chunkStart + chunkSize - 1
-		if chunkEnd > end {
-			chunkEnd = end
-		}
-		jobs = append(jobs, rangeChunkJob{index: len(jobs), start: chunkStart, end: chunkEnd})
-	}
-	return jobs
-}
-
-func fetchRangeChunk(urlStr string, source string, start int64, end int64) ([]byte, string, error) {
+func (f *SourceRangeFetch) fetchChunk(ctx context.Context, start, end int64) ([]byte, error) {
+	client := &http.Client{Timeout: 90 * time.Second}
+	expected := end - start + 1
+	want := fmt.Sprintf("bytes %d-%d/%d", start, end, f.Total)
 	var lastErr error
-	for attempt := 0; attempt < 3; attempt++ {
-		req, err := BuildSourceRequest("GET", urlStr, source, fmt.Sprintf("bytes=%d-%d", start, end))
-		if err != nil {
-			return nil, "", err
+	for range 3 {
+		if ctx.Err() != nil {
+			return nil, context.Cause(ctx)
 		}
-
-		client := &http.Client{Timeout: 90 * time.Second}
-		resp, err := client.Do(req)
+		req, err := BuildSourceRequest("GET", f.URL, f.Source, fmt.Sprintf("bytes=%d-%d", start, end))
+		if err != nil {
+			return nil, err
+		}
+		resp, err := client.Do(req.WithContext(ctx))
 		if err != nil {
 			lastErr = err
 			continue
 		}
-
-		data, readErr := io.ReadAll(resp.Body)
-		contentType := strings.TrimSpace(resp.Header.Get("Content-Type"))
-		if idx := strings.Index(contentType, ";"); idx >= 0 {
-			contentType = strings.TrimSpace(contentType[:idx])
+		whole := resp.StatusCode == http.StatusOK && expected == f.Total
+		if !whole && (resp.StatusCode != http.StatusPartialContent || !strings.EqualFold(resp.Header.Get("Content-Range"), want)) {
+			_ = resp.Body.Close()
+			lastErr = fmt.Errorf("expected %s, got HTTP %d with Content-Range %q", want, resp.StatusCode, resp.Header.Get("Content-Range"))
+			continue
 		}
+		data, err := io.ReadAll(io.LimitReader(resp.Body, expected+1))
 		_ = resp.Body.Close()
-
-		if resp.StatusCode != http.StatusPartialContent && resp.StatusCode != http.StatusOK {
-			lastErr = fmt.Errorf("range %d-%d returned status %d", start, end, resp.StatusCode)
+		if err != nil {
+			lastErr = err
 			continue
 		}
-		if readErr != nil {
-			lastErr = readErr
-			continue
-		}
-		expected := int(end - start + 1)
-		if len(data) != expected {
+		if int64(len(data)) != expected {
 			lastErr = fmt.Errorf("range %d-%d returned %d bytes, want %d", start, end, len(data), expected)
 			continue
 		}
-		return data, contentType, nil
+		return data, nil
 	}
-	return nil, "", lastErr
+	return nil, lastErr
 }
 
 func parseContentRangeTotal(value string) (int64, bool) {
-	parts := strings.Split(strings.TrimSpace(value), "/")
-	if len(parts) != 2 || strings.TrimSpace(parts[1]) == "*" {
-		return 0, false
-	}
-	total, err := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64)
-	if err != nil {
+	part, raw, ok := strings.Cut(strings.TrimSpace(value), "/")
+	total, err := strconv.ParseInt(raw, 10, 64)
+	if !ok || err != nil || total <= 0 || !strings.EqualFold(part, fmt.Sprintf("bytes 0-%d", min(total-1, 3))) {
 		return 0, false
 	}
 	return total, true
 }
 
 func resolveRangeHeader(value string, total int64) (int64, int64, bool, bool) {
+	if total <= 0 {
+		return 0, 0, false, false
+	}
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return 0, total - 1, false, true

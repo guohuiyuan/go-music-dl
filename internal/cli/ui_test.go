@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/guohuiyuan/go-music-dl/core"
+	"github.com/guohuiyuan/music-lib/model"
 )
 
 func TestNextSearchTypeCyclesAllModes(t *testing.T) {
@@ -62,14 +65,48 @@ func TestDefaultSourcesForSearchType(t *testing.T) {
 func TestAlbumFunctionsAreWiredForSupportedSources(t *testing.T) {
 	supported := core.GetAlbumSourceNames()
 	for _, source := range supported {
-		if fn := getAlbumSearchFunc(source); fn == nil {
-			t.Fatalf("getAlbumSearchFunc(%q) returned nil", source)
+		if fn := core.GetAlbumSearchFunc(source); fn == nil {
+			t.Fatalf("core.GetAlbumSearchFunc(%q) returned nil", source)
 		}
-		if fn := getAlbumDetailFunc(source); fn == nil {
-			t.Fatalf("getAlbumDetailFunc(%q) returned nil", source)
+		if fn := core.GetAlbumDetailFunc(source); fn == nil {
+			t.Fatalf("core.GetAlbumDetailFunc(%q) returned nil", source)
 		}
-		if fn := getParseAlbumFunc(source); fn == nil {
-			t.Fatalf("getParseAlbumFunc(%q) returned nil", source)
+		if fn := core.GetParseAlbumFunc(source); fn == nil {
+			t.Fatalf("core.GetParseAlbumFunc(%q) returned nil", source)
 		}
+	}
+}
+
+func TestConfirmDownloadUsesVisibleOrderAndSelectedKeys(t *testing.T) {
+	t.Setenv("MUSIC_DL_CONFIG_DB", filepath.Join(t.TempDir(), "cli.db"))
+	if err := core.CloseConfigDB(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = core.CloseConfigDB() })
+	for _, name := range []string{"A", "B"} {
+		if err := core.SaveDownloadDedupEntry(name, "Artist", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := modelState{state: stateList, songs: []model.Song{{Name: "A", Artist: "Artist"}, {Name: "B", Artist: "Artist"}, {Name: "C", Artist: "Artist"}}, selected: map[int]struct{}{2: {}, 0: {}, 7: {}}}
+	next, _ := m.updateList(tea.KeyMsg{Type: tea.KeyEnter})
+	got := next.(modelState)
+	if got.state != stateConfirmDownload || len(got.downloadQueue) != 2 || got.downloadQueue[0].Name != "A" || got.downloadQueue[1].Name != "C" || len(got.allSongsSet) != 1 || !strings.Contains(got.statusMsg, "其中 1 首") {
+		t.Fatalf("unexpected confirmation: %q, queue=%v, keys=%v", got.statusMsg, got.downloadQueue, got.allSongsSet)
+	}
+}
+
+func TestCLIInvalidSelectionAndProbe(t *testing.T) {
+	m := modelState{state: statePlaylistResult, playlists: []model.Playlist{{Name: "Test"}}, cursor: 1}
+	next, cmd := m.updatePlaylistResult(tea.KeyMsg{Type: tea.KeyEnter})
+	if next.(modelState).state != statePlaylistResult || cmd != nil {
+		t.Fatal("stale cursor opened a playlist")
+	}
+	song := model.Song{Source: "unknown"}
+	if probeSongDetails(nil) || probeSongDetails(&song) || !song.IsInvalid {
+		t.Fatal("unknown source was playable")
+	}
+	if truncate("歌单", 0) != "" || truncate("歌单", 1) != "…" {
+		t.Fatal("unexpected truncation")
 	}
 }

@@ -152,12 +152,7 @@ func RegisterDownloadQueueRoutes(api *gin.RouterGroup, queue *core.DownloadQueue
 
 func processQueuedDownload(input core.DownloadTaskInput) (core.DownloadTaskResult, error) {
 	input.Directory = core.DownloadDirOrDefault(input.Directory)
-	index, err := core.LoadDownloadDedupSet()
-	if err != nil {
-		return core.DownloadTaskResult{}, err
-	}
 	song := input.Song
-	resolveLegacyDedupForSong(index, &song)
 	settings := core.GetWebSettings()
 	if core.WebDAVConfigured(settings) && settings.WebDAVDirectOnly {
 		// WebDAV 直传模式：音频在内存中下载后直接 PUT 到 WebDAV，不落本地磁盘。
@@ -173,6 +168,11 @@ func processQueuedDownload(input core.DownloadTaskInput) (core.DownloadTaskResul
 		}
 		return core.DownloadTaskResult{Status: core.DownloadStatusSuccess, RemotePath: remoteDisplay, Warning: strings.TrimSpace(result.Warning)}, nil
 	}
+	index, err := core.LoadDownloadDedupKeys([]string{core.SongKey(&song)})
+	if err != nil {
+		return core.DownloadTaskResult{}, err
+	}
+	resolveLegacyDedupForSong(index, &song)
 	result, err := queueDownloadWithDedupCheck(&song, input.Directory, input.Embed, input.Embed, input.FilenameTemplate, index)
 	if err != nil {
 		return core.DownloadTaskResult{}, err

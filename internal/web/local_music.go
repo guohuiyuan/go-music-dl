@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
+	"maps"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -14,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -192,7 +195,7 @@ func indexSavedLocalMusicFile(result *core.DownloadedSong, downloadDir string) {
 	if err != nil {
 		return
 	}
-	track, err := buildLocalMusicTrackFast(rootAbs, result.SavedPath)
+	track, err := buildLocalMusicTrack(rootAbs, result.SavedPath)
 	if err != nil {
 		return
 	}
@@ -213,7 +216,7 @@ func RegisterLocalMusicRoutes(api *gin.RouterGroup) {
 	api.GET("/local_music_page", func(c *gin.Context) {
 		errMsg := ""
 		tracks := []*localMusicTrack{}
-		if snapshot, ok := cachedLocalMusicScanSnapshot(localMusicDownloadDir(), false); ok {
+		if snapshot, ok := cachedLocalMusicScanSnapshot(localMusicDownloadDir()); ok {
 			tracks = snapshot.Tracks
 			if snapshot.Err != nil {
 				errMsg = "加载本地音乐失败: " + snapshot.Err.Error()
@@ -230,48 +233,43 @@ func RegisterLocalMusicRoutes(api *gin.RouterGroup) {
 		offset := parseLocalMusicOffset(c.Query("offset"))
 		limit := parseLocalMusicRangeInt(c.Query("limit"), 0)
 
-		// 快速路径：从 SQLite 索引加载（无文件 IO）
-		if !forceRefresh && db != nil {
-			if tracks, total, ok := loadTracksFromIndex(offset, limit); ok && total > 0 {
-				refreshing := refreshLocalMusicScanAsyncIfStale(localMusicDownloadDir())
-				c.JSON(http.StatusOK, gin.H{
-					"download_dir": filepath.ToSlash(localMusicDownloadDir()),
-					"exists":       true,
-					"tracks":       tracks,
-					"total":        total,
-					"offset":       offset,
-					"limit":        limit,
-					"has_more":     offset+len(tracks) < total,
-					"refreshing":   refreshing,
-					"scanned_at":   localMusicSnapshotScannedAt(localMusicDownloadDir()),
-				})
+		dir := localMusicDownloadDir()
+		var tracks []*localMusicTrack
+		var total int
+		var indexed, refreshing bool
+		var scannedAt time.Time
+		exists := true
+		if !forceRefresh {
+			tracks, total, indexed = loadTracksFromIndex(offset, limit)
+		}
+		if indexed {
+			refreshing = refreshLocalMusicScanAsyncIfStale(dir)
+			scannedAt = localMusicSnapshotScannedAt(dir)
+		} else {
+			var err error
+			tracks, dir, exists, err, refreshing, scannedAt = scanLocalMusicTracksCached(forceRefresh)
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 				return
 			}
+			total = len(tracks)
+			tracks = paginateLocalMusicTracks(tracks, offset, limit)
 		}
-
-		// 慢路径：文件系统扫描
-		tracks, dir, exists, err, refreshing, scannedAt := scanLocalMusicTracksCached(forceRefresh)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-			return
+		if collectionID := c.Query("collection_id"); collectionID != "" {
+			// The cached snapshot is immutable. Only copy the requested page.
+			if !indexed {
+				tracks = cloneLocalMusicTrackSlice(tracks)
+			}
+			markAlreadyAddedLocalTracks(collectionID, tracks)
 		}
-
-		pageTracks := paginateLocalMusicTracks(tracks, offset, limit)
-		markAlreadyAddedLocalTracks(c.Query("collection_id"), pageTracks)
-
-		// 扫描完成后同步到 SQLite 索引（异步），空扫描也要清除旧行。
-		if !refreshing {
-			go func() { _ = syncTracksToIndex(tracks) }()
-		}
-
 		c.JSON(http.StatusOK, gin.H{
 			"download_dir": filepath.ToSlash(dir),
 			"exists":       exists,
-			"tracks":       pageTracks,
-			"total":        len(tracks),
+			"tracks":       tracks,
+			"total":        total,
 			"offset":       offset,
 			"limit":        limit,
-			"has_more":     offset+len(pageTracks) < len(tracks),
+			"has_more":     len(tracks) < total-offset,
 			"refreshing":   refreshing,
 			"scanned_at":   scannedAt,
 		})
@@ -741,7 +739,7 @@ func localMusicTracksToSongs(tracks []*localMusicTrack) []model.Song {
 			Album:    track.Album,
 			Cover:    track.Cover,
 			Duration: track.Duration,
-			Extra:    track.Extra,
+			Extra:    maps.Clone(track.Extra),
 		})
 	}
 	return songs
@@ -770,9 +768,11 @@ func scanLocalMusicTracks() ([]*localMusicTrack, string, bool, error) {
 	hydrateLocalMusicMetaCacheFromIndex(rootAbs)
 
 	tracks := make([]*localMusicTrack, 0)
+	sidecars := make(sidecarCache)
 	err = filepath.WalkDir(rootAbs, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
-			return nil
+			// Partial scans must never sweep valid rows from the index.
+			return walkErr
 		}
 		if entry.IsDir() {
 			if entry.Name() == ".git" || strings.HasPrefix(entry.Name(), ".") {
@@ -786,10 +786,14 @@ func scanLocalMusicTracks() ([]*localMusicTrack, string, bool, error) {
 			return nil
 		}
 
-		track, err := buildLocalMusicTrackFast(rootAbs, path)
-		if err == nil {
-			tracks = append(tracks, track)
+		track, err := sidecars.buildTrack(rootAbs, path)
+		if os.IsNotExist(err) {
+			return nil
 		}
+		if err != nil {
+			return err
+		}
+		tracks = append(tracks, track)
 		return nil
 	})
 	if err != nil {
@@ -809,7 +813,7 @@ func scanLocalMusicTracks() ([]*localMusicTrack, string, bool, error) {
 func scanLocalMusicTracksCached(force bool) ([]*localMusicTrack, string, bool, error, bool, time.Time) {
 	dir := localMusicDownloadDir()
 	if !force {
-		if snapshot, ok := cachedLocalMusicScanSnapshot(dir, false); ok {
+		if snapshot, ok := cachedLocalMusicScanSnapshot(dir); ok {
 			if time.Since(snapshot.ScannedAt) < localMusicScanCacheTTL {
 				return snapshot.Tracks, snapshot.Dir, snapshot.Exists, snapshot.Err, false, snapshot.ScannedAt
 			}
@@ -823,17 +827,26 @@ func scanLocalMusicTracksCached(force bool) ([]*localMusicTrack, string, bool, e
 	tracks, scanDir, exists, err := scanLocalMusicTracks()
 	snapshot := localMusicScanSnapshot{
 		Dir:       scanDir,
-		Tracks:    cloneLocalMusicTrackSlice(tracks),
+		Tracks:    tracks,
 		Exists:    exists,
 		Err:       err,
 		ScannedAt: time.Now(),
 	}
+	// Only new scans update SQLite. Publish the snapshot after the transaction
+	// so that subsequent indexed requests see the same page.
+	if err == nil && exists {
+		if syncErr := syncTracksToIndex(tracks); syncErr != nil {
+			// Keep the filesystem fallback usable. Retry indexing on the next scan.
+			log.Printf("sync local music index: %v", syncErr)
+			return tracks, scanDir, exists, nil, false, snapshot.ScannedAt
+		}
+	}
 	storeLocalMusicScanSnapshot(snapshot)
-	return cloneLocalMusicTrackSlice(tracks), scanDir, exists, err, false, snapshot.ScannedAt
+	return tracks, scanDir, exists, err, false, snapshot.ScannedAt
 }
 
 func localMusicSnapshotScannedAt(dir string) time.Time {
-	snapshot, ok := cachedLocalMusicScanSnapshot(dir, false)
+	snapshot, ok := cachedLocalMusicScanSnapshot(dir)
 	if !ok {
 		return time.Time{}
 	}
@@ -841,7 +854,7 @@ func localMusicSnapshotScannedAt(dir string) time.Time {
 }
 
 func refreshLocalMusicScanAsyncIfStale(dir string) bool {
-	if snapshot, ok := cachedLocalMusicScanSnapshot(dir, false); ok &&
+	if snapshot, ok := cachedLocalMusicScanSnapshot(dir); ok &&
 		snapshot.Err == nil &&
 		time.Since(snapshot.ScannedAt) < localMusicScanCacheTTL {
 		return false
@@ -871,13 +884,13 @@ func refreshLocalMusicScanAsync(dir string) bool {
 		}
 		nextSnapshot := localMusicScanSnapshot{
 			Dir:       scanDir,
-			Tracks:    cloneLocalMusicTrackSlice(tracks),
+			Tracks:    tracks,
 			Exists:    exists,
 			Err:       err,
 			ScannedAt: time.Now(),
 		}
-		previousSnapshot, hasPreviousSnapshot := cachedLocalMusicScanSnapshot(scanDir, false)
-		if err == nil && (!hasPreviousSnapshot || !sameLocalMusicScanContents(previousSnapshot, nextSnapshot)) {
+		previousSnapshot, hasPreviousSnapshot := cachedLocalMusicScanSnapshot(scanDir)
+		if err == nil && exists && (!hasPreviousSnapshot || !sameLocalMusicScanContents(previousSnapshot, nextSnapshot)) {
 			if syncErr := syncTracksToIndex(tracks); syncErr != nil {
 				return
 			}
@@ -912,7 +925,8 @@ func sameLocalMusicScanContents(previous localMusicScanSnapshot, next localMusic
 	return true
 }
 
-func cachedLocalMusicScanSnapshot(dir string, freshOnly bool) (localMusicScanSnapshot, bool) {
+// Tracks in a published snapshot are immutable. Clone before editing.
+func cachedLocalMusicScanSnapshot(dir string) (localMusicScanSnapshot, bool) {
 	localMusicScanCacheMu.RLock()
 	snapshot := localMusicScanCache
 	localMusicScanCacheMu.RUnlock()
@@ -920,10 +934,6 @@ func cachedLocalMusicScanSnapshot(dir string, freshOnly bool) (localMusicScanSna
 	if strings.TrimSpace(snapshot.Dir) == "" || filepath.Clean(snapshot.Dir) != filepath.Clean(dir) {
 		return localMusicScanSnapshot{}, false
 	}
-	if freshOnly && time.Since(snapshot.ScannedAt) >= localMusicScanCacheTTL {
-		return localMusicScanSnapshot{}, false
-	}
-	snapshot.Tracks = cloneLocalMusicTrackSlice(snapshot.Tracks)
 	return snapshot, true
 }
 
@@ -967,7 +977,7 @@ func paginateLocalMusicTracks(tracks []*localMusicTrack, offset int, limit int) 
 	if offset >= len(tracks) {
 		return []*localMusicTrack{}
 	}
-	if limit <= 0 || offset+limit > len(tracks) {
+	if limit <= 0 || limit > len(tracks)-offset {
 		limit = len(tracks) - offset
 	}
 	return tracks[offset : offset+limit]
@@ -1016,87 +1026,11 @@ func isLocalMusicAudioFile(path string) bool {
 	return ok
 }
 
-func buildLocalMusicTrackFast(rootAbs string, audioPath string) (*localMusicTrack, error) {
-	track, err := buildLocalMusicTrackFallback(rootAbs, audioPath)
-	if err != nil {
-		return nil, err
-	}
-	if cached := getCachedLocalMusicTrack(rootAbs, track.RelPath, track.Size, track.modTime); cached != nil {
-		cached.absPath = track.absPath
-		cached.modTime = track.modTime
-		return cached, nil
-	}
-	return buildLocalMusicTrack(rootAbs, audioPath)
+func buildLocalMusicTrack(rootAbs, audioPath string) (*localMusicTrack, error) {
+	return sidecarCache(nil).buildTrack(rootAbs, audioPath)
 }
 
-func buildLocalMusicTrackFallback(rootAbs string, audioPath string) (*localMusicTrack, error) {
-	absPath, err := filepath.Abs(audioPath)
-	if err != nil {
-		return nil, err
-	}
-	if !isPathInside(rootAbs, absPath) {
-		return nil, errors.New("path is outside local music dir")
-	}
-
-	info, err := os.Stat(absPath)
-	if err != nil {
-		return nil, err
-	}
-	if info.IsDir() || !isLocalMusicAudioFile(absPath) {
-		return nil, errors.New("not a supported audio file")
-	}
-
-	rel, err := filepath.Rel(rootAbs, absPath)
-	if err != nil {
-		return nil, err
-	}
-	rel = filepath.ToSlash(rel)
-
-	filename := info.Name()
-	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(filename)), ".")
-	fallbackName := strings.TrimSuffix(filename, filepath.Ext(filename))
-	id := encodeLocalMusicID(rel)
-	extra := map[string]string{
-		"local_music": "true",
-		"file_id":     id,
-		"filename":    filename,
-		"rel_path":    rel,
-		"ext":         ext,
-		"size":        strconv.FormatInt(info.Size(), 10),
-	}
-	cover := ""
-	if _, _, ok := localMusicExactSidecarFile(absPath, localMusicCoverExts); ok {
-		cover = RoutePrefix + "/local_music/cover?id=" + url.QueryEscape(id)
-		extra["cover"] = "true"
-		extra["cover_source"] = "sidecar"
-	}
-	if _, _, ok := localMusicExactSidecarFile(absPath, localMusicLyricExts); ok {
-		extra["lyric"] = "true"
-		extra["lyric_source"] = "sidecar"
-	}
-
-	return &localMusicTrack{
-		ID:         id,
-		Source:     localMusicSource,
-		Name:       strings.TrimSpace(fallbackName),
-		Artist:     "未知歌手",
-		Album:      "",
-		Cover:      cover,
-		Duration:   0,
-		Filename:   filename,
-		RelPath:    rel,
-		Ext:        ext,
-		Size:       info.Size(),
-		SizeText:   core.FormatSize(info.Size()),
-		ModifiedAt: info.ModTime(),
-		Missing:    []string{"title", "artist", "album"},
-		Extra:      extra,
-		absPath:    absPath,
-		modTime:    info.ModTime(),
-	}, nil
-}
-
-func buildLocalMusicTrack(rootAbs string, audioPath string) (*localMusicTrack, error) {
+func (sidecars sidecarCache) buildTrack(rootAbs, audioPath string) (*localMusicTrack, error) {
 	absPath, err := filepath.Abs(audioPath)
 	if err != nil {
 		return nil, err
@@ -1177,7 +1111,7 @@ func buildLocalMusicTrack(rootAbs string, audioPath string) (*localMusicTrack, e
 		cover = RoutePrefix + "/local_music/cover?id=" + url.QueryEscape(id)
 		extra["cover"] = "true"
 		extra["cover_source"] = "embedded"
-	} else if _, _, ok := localMusicSidecarFile(absPath, localMusicCoverExts); ok {
+	} else if _, _, ok := sidecars.find(absPath, localMusicCoverExts); ok {
 		cover = RoutePrefix + "/local_music/cover?id=" + url.QueryEscape(id)
 		extra["cover"] = "true"
 		extra["cover_source"] = "sidecar"
@@ -1186,7 +1120,7 @@ func buildLocalMusicTrack(rootAbs string, audioPath string) (*localMusicTrack, e
 	if hasEmbeddedLyric {
 		extra["lyric"] = "true"
 		extra["lyric_source"] = "embedded"
-	} else if _, _, ok := localMusicSidecarFile(absPath, localMusicLyricExts); ok {
+	} else if _, _, ok := sidecars.find(absPath, localMusicLyricExts); ok {
 		extra["lyric"] = "true"
 		extra["lyric_source"] = "sidecar"
 	}
@@ -1249,15 +1183,8 @@ func cloneLocalMusicTrack(track *localMusicTrack) *localMusicTrack {
 		return nil
 	}
 	next := *track
-	if track.Missing != nil {
-		next.Missing = append([]string(nil), track.Missing...)
-	}
-	if track.Extra != nil {
-		next.Extra = make(map[string]string, len(track.Extra))
-		for key, value := range track.Extra {
-			next.Extra[key] = value
-		}
-	}
+	next.Missing = slices.Clone(track.Missing)
+	next.Extra = maps.Clone(track.Extra)
 	return &next
 }
 
@@ -1340,18 +1267,17 @@ func saveUploadedLocalMusic(file *multipart.FileHeader) (*localMusicTrack, error
 	if err != nil {
 		return nil, err
 	}
-	dstPath := uniqueLocalMusicPath(rootAbs, filename)
-
 	src, err := file.Open()
 	if err != nil {
 		return nil, err
 	}
 	defer src.Close()
 
-	dst, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	dst, err := createLocalMusicFile(rootAbs, filename)
 	if err != nil {
 		return nil, err
 	}
+	dstPath := dst.Name()
 	_, copyErr := io.Copy(dst, src)
 	closeErr := dst.Close()
 	if copyErr != nil {
@@ -1387,18 +1313,17 @@ func sanitizeLocalMusicUploadName(name string) (string, error) {
 	return base + ext, nil
 }
 
-func uniqueLocalMusicPath(dir string, filename string) string {
+// Reserve the name atomically. Retry only a genuine collision, never an
+// access error or an invalid filename.
+func createLocalMusicFile(dir, filename string) (*os.File, error) {
 	ext := filepath.Ext(filename)
 	base := strings.TrimSuffix(filename, ext)
-	candidate := filepath.Join(dir, filename)
-	if _, err := os.Stat(candidate); os.IsNotExist(err) {
-		return candidate
-	}
 	for i := 1; ; i++ {
-		candidate = filepath.Join(dir, fmt.Sprintf("%s (%d)%s", base, i, ext))
-		if _, err := os.Stat(candidate); os.IsNotExist(err) {
-			return candidate
+		f, err := os.OpenFile(filepath.Join(dir, filename), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+		if !os.IsExist(err) {
+			return f, err
 		}
+		filename = fmt.Sprintf("%s (%d)%s", base, i, ext)
 	}
 }
 
@@ -1487,17 +1412,17 @@ func applyLocalProbeResult(track *localMusicTrack, probe *localProbeResult) {
 		track.Duration = probe.Duration
 		track.Extra["duration"] = strconv.Itoa(probe.Duration)
 	}
-	if probe.Title != "" && containsString(track.Missing, "title") {
+	if probe.Title != "" && slices.Contains(track.Missing, "title") {
 		track.Name = probe.Title
 		track.Extra["title"] = probe.Title
 		track.Missing = removeString(track.Missing, "title")
 	}
-	if probe.Artist != "" && containsString(track.Missing, "artist") {
+	if probe.Artist != "" && slices.Contains(track.Missing, "artist") {
 		track.Artist = probe.Artist
 		track.Extra["artist"] = probe.Artist
 		track.Missing = removeString(track.Missing, "artist")
 	}
-	if probe.Album != "" && containsString(track.Missing, "album") {
+	if probe.Album != "" && slices.Contains(track.Missing, "album") {
 		track.Album = probe.Album
 		track.Extra["album"] = probe.Album
 		track.Missing = removeString(track.Missing, "album")
@@ -1535,43 +1460,44 @@ func probeTag(tags map[string]string, key string) string {
 	return ""
 }
 
-func localMusicSidecarFile(audioPath string, exts []string) (string, string, bool) {
-	basePath := strings.TrimSuffix(audioPath, filepath.Ext(audioPath))
-	for _, ext := range exts {
-		candidate := basePath + ext
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			return candidate, ext, true
+// A scan reads each directory at most once for case-insensitive sidecar
+// matching. One-off cover/lyric requests still try exact filenames first.
+type sidecarCache map[string]map[string][]string
+
+func (cache sidecarCache) find(audioPath string, exts []string) (string, string, bool) {
+	base := strings.TrimSuffix(audioPath, filepath.Ext(audioPath))
+	if cache == nil {
+		for _, ext := range exts {
+			if info, err := os.Stat(base + ext); err == nil && !info.IsDir() {
+				return base + ext, ext, true
+			}
 		}
 	}
-
 	dir := filepath.Dir(audioPath)
-	baseName := filepath.Base(basePath)
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return "", "", false
+	files, ok := cache[dir]
+	if !ok {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return "", "", false
+		}
+		files = make(map[string][]string)
+		for _, entry := range entries {
+			ext := strings.ToLower(filepath.Ext(entry.Name()))
+			if entry.IsDir() || (!slices.Contains(localMusicCoverExts, ext) && !slices.Contains(localMusicLyricExts, ext)) {
+				continue
+			}
+			key := strings.ToLower(strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name())))
+			files[key] = append(files[key], entry.Name())
+		}
+		if cache != nil {
+			cache[dir] = files
+		}
 	}
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		entryExt := strings.ToLower(filepath.Ext(entry.Name()))
-		if !containsString(exts, entryExt) {
-			continue
-		}
-		entryBase := strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name()))
-		if strings.EqualFold(entryBase, baseName) {
-			return filepath.Join(dir, entry.Name()), entryExt, true
-		}
-	}
-	return "", "", false
-}
-
-func localMusicExactSidecarFile(audioPath string, exts []string) (string, string, bool) {
-	basePath := strings.TrimSuffix(audioPath, filepath.Ext(audioPath))
-	for _, ext := range exts {
-		candidate := basePath + ext
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			return candidate, ext, true
+	name := filepath.Base(base)
+	for _, file := range files[strings.ToLower(name)] {
+		ext := filepath.Ext(file)
+		if slices.Contains(exts, strings.ToLower(ext)) && strings.EqualFold(strings.TrimSuffix(file, ext), name) {
+			return filepath.Join(dir, file), strings.ToLower(ext), true
 		}
 	}
 	return "", "", false
@@ -1605,7 +1531,7 @@ func readLocalMusicLyrics(audioPath string) (string, error) {
 		return "", err
 	}
 
-	sidecarPath, _, ok := localMusicSidecarFile(audioPath, localMusicLyricExts)
+	sidecarPath, _, ok := sidecarCache(nil).find(audioPath, localMusicLyricExts)
 	if !ok {
 		return "", errors.New("local lyric not found")
 	}
@@ -1634,7 +1560,7 @@ func readLocalMusicCover(track *localMusicTrack) ([]byte, string, string, error)
 		return picture.Data, mimeType, imageExtByMime(mimeType), nil
 	}
 
-	sidecarPath, ext, ok := localMusicSidecarFile(track.absPath, localMusicCoverExts)
+	sidecarPath, ext, ok := sidecarCache(nil).find(track.absPath, localMusicCoverExts)
 	if !ok {
 		return nil, "", "", errors.New("local cover not found")
 	}
@@ -1801,15 +1727,6 @@ func inspectLocalMusicFile(id string, duration string) (gin.H, error) {
 			"extra":    track.Extra,
 		},
 	}, nil
-}
-
-func containsString(values []string, target string) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
 }
 
 func removeString(values []string, target string) []string {

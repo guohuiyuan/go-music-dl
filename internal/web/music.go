@@ -1319,8 +1319,11 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 				return
 			}
 
-			// 加载 SQLite 去重集合。
-			allSongsSet, _ := core.LoadDownloadDedupSet()
+			allSongsSet, err := core.LoadDownloadDedupKeys([]string{core.SongKey(tempSong)})
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+				return
+			}
 			// 旧记录只存了歌名+歌手、没有文件路径，先用本地曲库索引反查一次：
 			// 文件已经被删掉（比如在 NAS 后台直接删）就回收记录，让这次下载正常进行。
 			resolveLegacyDedupForSong(allSongsSet, tempSong)
@@ -1446,7 +1449,7 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 			return
 		}
 
-		if rangeFetch, handled, rangeErr := core.NewSourceRangeFetch(downloadUrl, source, c.GetHeader("Range")); rangeErr != nil {
+		if rangeFetch, handled, rangeErr := core.NewSourceRangeFetchWithContext(c.Request.Context(), downloadUrl, source, c.GetHeader("Range")); rangeErr != nil {
 			c.String(502, "Upstream range error")
 			return
 		} else if handled {
@@ -1459,19 +1462,17 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 			}
 
 			filename := core.BuildDownloadFilename(tempSong, ext, settings.DownloadFilenameTemplate)
-			if streamPlayback {
-				c.Header("Content-Type", core.AudioMimeByExt(ext))
-			} else {
+			if !streamPlayback {
 				setDownloadHeader(c, filename)
-				c.Header("Content-Type", core.AudioMimeByExt(ext))
 			}
+			c.Header("Content-Type", core.AudioMimeByExt(ext))
 			c.Header("Accept-Ranges", "bytes")
 			c.Header("Content-Length", strconv.FormatInt(rangeFetch.ContentLength, 10))
 			if rangeFetch.ContentRange != "" {
 				c.Header("Content-Range", rangeFetch.ContentRange)
 			}
 			c.Status(rangeFetch.StatusCode)
-			if err := rangeFetch.WriteRangeTo(c.Writer); err != nil {
+			if err := rangeFetch.WriteRangeToContext(c.Request.Context(), c.Writer); err != nil {
 				return
 			}
 			return
@@ -1483,8 +1484,7 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 			return
 		}
 
-		client := &http.Client{}
-		resp, err := client.Do(req)
+		resp, err := http.DefaultClient.Do(req.WithContext(c.Request.Context()))
 		if err != nil {
 			c.String(502, "Upstream stream error")
 			return
@@ -1695,19 +1695,31 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 				return
 			}
 		}
-		if records == nil {
-			records = []core.DownloadRecord{}
-		}
-		// 旧版本记录 RelPath 为空，靠去重表兑底反查路径（ResolveDownloadRecordRelPath）。
-		// 后端明确告知每条记录能否本地定位，前端不再自行用 RelPath 判空
-		// （否则旧记录的「打开文件目录」按钮会被误隐藏）。
+		// Resolve the entire page with one indexed query. Remote-only rows
+		// must never borrow a path from an earlier local download.
 		type recordView struct {
 			core.DownloadRecord
 			LocalRevealable bool `json:"localRevealable"`
 		}
-		views := make([]recordView, 0, len(records))
-		for _, r := range records {
-			views = append(views, recordView{DownloadRecord: r, LocalRevealable: core.DownloadRecordLocalRevealable(r)})
+		views := make([]recordView, len(records))
+		keys := make([]string, 0, len(records))
+		var unresolved []int
+		for i, r := range records {
+			views[i].DownloadRecord = r
+			if !r.RemoteOnly && r.RelPath == "" {
+				unresolved = append(unresolved, i)
+				keys = append(keys, core.SongKey(&model.Song{Name: r.Name, Artist: r.Artist}))
+			} else {
+				views[i].LocalRevealable = core.DownloadRecordLocalRevealable(r)
+			}
+		}
+		paths, err := core.LoadDownloadDedupKeys(keys)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		for i, position := range unresolved {
+			views[position].LocalRevealable = paths[keys[i]] != ""
 		}
 		c.JSON(200, gin.H{
 			"records":     views,
@@ -1745,25 +1757,23 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "歌曲数量不能超过 20000"})
 			return
 		}
+		keys := make([]string, 0, len(req.Songs))
 		for _, s := range req.Songs {
 			if len(s.Name) > 500 || len(s.Artist) > 500 {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "歌曲名或歌手名长度不能超过 500 字符"})
 				return
 			}
+			keys = append(keys, core.SongKey(&model.Song{Name: s.Name, Artist: s.Artist}))
 		}
-
-		dedupSet, err := core.LoadDownloadDedupSet()
+		settings, err := core.GetWebSettingsStrict()
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
-
-		skipCount := 0
-		for _, s := range req.Songs {
-			song := &model.Song{Name: s.Name, Artist: s.Artist}
-			if core.IsSongStillDownloaded(song, dedupSet, core.GetWebSettings().DownloadDir) {
-				skipCount++
-			}
+		skipCount, err := core.CountDownloaded(keys, settings.DownloadDir)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
 		}
 		c.JSON(200, gin.H{"total": len(req.Songs), "skipped": skipCount})
 	})

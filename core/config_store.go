@@ -179,12 +179,16 @@ func ensureConfigDB() error {
 			return
 		}
 
-		if err := db.AutoMigrate(&configKV{}, &cookieEntry{}, &DownloadRecord{}); err != nil {
+		configDB = db
+		if err := db.AutoMigrate(&configKV{}, &cookieEntry{}, &DownloadRecord{}, &DownloadDedupEntry{}); err != nil {
 			configInitErr = err
 			return
 		}
 
-		configDB = db
+		if err := migrateDownloadDedup(db); err != nil {
+			configInitErr = err
+			return
+		}
 		configInitErr = migrateLegacyCookies()
 	})
 

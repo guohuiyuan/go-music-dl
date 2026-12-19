@@ -330,7 +330,7 @@ func TestHydrateLocalMusicMetaCacheReusesPersistedMetadata(t *testing.T) {
 		t.Fatalf("cached track = %+v, want persisted metadata", cached)
 	}
 
-	track, err := buildLocalMusicTrackFast(rootAbs, audioPath)
+	track, err := buildLocalMusicTrack(rootAbs, audioPath)
 	if err != nil {
 		t.Fatalf("build track from cache: %v", err)
 	}

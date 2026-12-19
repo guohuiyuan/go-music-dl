@@ -5,7 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/glebarez/sqlite"
 	"github.com/guohuiyuan/music-lib/model"
+	"gorm.io/gorm"
 )
 
 // newDownloadDedupTestDB 给每个用例一份独立的 SQLite 配置库。
@@ -198,10 +200,20 @@ func TestRemoteOnlyHistoryIgnoresExistingLocalDedup(t *testing.T) {
 
 func TestLegacySuccessfulHistoryStillMigratesToDedup(t *testing.T) {
 	newDownloadDedupTestDB(t)
-	if err := initDownloadRecordTable(); err != nil {
-		t.Fatalf("initDownloadRecordTable: %v", err)
+	// Prepare a pre-upgrade database before the first application open.
+	legacy, err := gorm.Open(sqlite.Open(ConfigDBPath()), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := configDB.Create(&DownloadRecord{
+	conn, err := legacy.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := legacy.AutoMigrate(&DownloadRecord{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := legacy.Create(&DownloadRecord{
 		Name:   "Legacy Local Song",
 		Artist: "Artist",
 		Source: "qq",

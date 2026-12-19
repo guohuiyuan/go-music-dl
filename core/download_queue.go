@@ -92,6 +92,10 @@ func (q *DownloadQueue) Enqueue(requestID string, inputs []DownloadTaskInput) (a
 		return 0, errors.New("invalid download batch")
 	}
 	err = q.db.Transaction(func(tx *gorm.DB) error {
+		// Bound the SQLite parameter count, retaining one transaction and
+		// the original FIFO order even across duplicate request keys.
+		const batchSize = 50
+		batch := make([]DownloadTask, 0, batchSize)
 		for i, input := range inputs {
 			if strings.TrimSpace(input.Song.ID) == "" || strings.TrimSpace(input.Song.Source) == "" {
 				return errors.New("missing song id or source")
@@ -101,12 +105,24 @@ func (q *DownloadQueue) Enqueue(requestID string, inputs []DownloadTaskInput) (a
 				return err
 			}
 			identity, _ := json.Marshal([]string{input.Song.Source, input.Song.ID, input.Directory})
-			task := DownloadTask{RequestKey: fmt.Sprintf("%s:%d", requestID, i), TaskKey: fmt.Sprintf("%x", sha256.Sum256(identity)), Payload: string(payload), Name: input.Song.Name, Artist: input.Song.Artist, Source: input.Song.Source, Directory: input.Directory, Status: TaskWaiting}
-			result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&task)
-			if result.Error != nil {
-				return result.Error
+			batch = append(batch, DownloadTask{
+				RequestKey: fmt.Sprintf("%s:%d", requestID, i),
+				TaskKey:    fmt.Sprintf("%x", sha256.Sum256(identity)),
+				Payload:    string(payload),
+				Name:       input.Song.Name,
+				Artist:     input.Song.Artist,
+				Source:     input.Song.Source,
+				Directory:  input.Directory,
+				Status:     TaskWaiting,
+			})
+			if len(batch) == batchSize || i+1 == len(inputs) {
+				result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&batch)
+				if result.Error != nil {
+					return result.Error
+				}
+				added += int(result.RowsAffected)
+				batch = batch[:0]
 			}
-			added += int(result.RowsAffected)
 		}
 		return nil
 	})
@@ -145,6 +161,9 @@ func (q *DownloadQueue) List(page, size int, status string) ([]DownloadTask, int
 		return nil, 0, nil, err
 	}
 	tasks := []DownloadTask{}
+	if int64(page-1) > total/int64(size) {
+		return tasks, total, counts, nil
+	}
 	err := query.Order("CASE status WHEN 'downloading' THEN 0 WHEN 'waiting' THEN 1 ELSE 2 END, CASE WHEN status IN ('waiting', 'downloading') THEN id END ASC, id DESC").Offset((page - 1) * size).Limit(size).Find(&tasks).Error
 	return tasks, total, counts, err
 }

@@ -6,20 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/guohuiyuan/music-lib/apple"
-	"github.com/guohuiyuan/music-lib/bilibili"
-	"github.com/guohuiyuan/music-lib/fivesing"
-	"github.com/guohuiyuan/music-lib/jamendo"
-	"github.com/guohuiyuan/music-lib/joox"
-	"github.com/guohuiyuan/music-lib/kugou"
-	"github.com/guohuiyuan/music-lib/kuwo"
-	"github.com/guohuiyuan/music-lib/migu"
 	"github.com/guohuiyuan/music-lib/model"
-	"github.com/guohuiyuan/music-lib/netease"
-	"github.com/guohuiyuan/music-lib/qianqian"
-	"github.com/guohuiyuan/music-lib/qq"
-	"github.com/guohuiyuan/music-lib/soda"
-	"github.com/guohuiyuan/music-lib/spotify"
 )
 
 type audioQualityCacheEntry struct {
@@ -46,11 +33,6 @@ type accountAudioQualityProvider interface {
 	GetDownloadURLWithQuality(s *model.Song, quality string) (string, error)
 }
 
-type audioQualitySourceDefinition struct {
-	choices  func() []model.AudioQualityOption
-	provider func(cookie string) accountAudioQualityProvider
-}
-
 var audioQualitySourceNames = []string{
 	"qq",
 	"netease",
@@ -67,62 +49,7 @@ var audioQualitySourceNames = []string{
 	"bilibili",
 }
 
-var audioQualitySources = map[string]audioQualitySourceDefinition{
-	"qq": {
-		choices:  qq.ListQualityOptions,
-		provider: func(cookie string) accountAudioQualityProvider { return qq.New(cookie) },
-	},
-	"netease": {
-		choices:  netease.ListQualityOptions,
-		provider: func(cookie string) accountAudioQualityProvider { return netease.New(cookie) },
-	},
-	"kugou": {
-		choices:  kugou.ListQualityOptions,
-		provider: func(cookie string) accountAudioQualityProvider { return kugou.New(cookie) },
-	},
-	"kuwo": {
-		choices:  kuwo.ListQualityOptions,
-		provider: func(cookie string) accountAudioQualityProvider { return kuwo.New(cookie) },
-	},
-	"migu": {
-		choices:  migu.ListQualityOptions,
-		provider: func(cookie string) accountAudioQualityProvider { return migu.New(cookie) },
-	},
-	"soda": {
-		choices:  soda.ListQualityOptions,
-		provider: func(cookie string) accountAudioQualityProvider { return NewSodaClient(cookie) },
-	},
-	"qianqian": {
-		choices:  qianqian.ListQualityOptions,
-		provider: func(cookie string) accountAudioQualityProvider { return qianqian.New(cookie) },
-	},
-	"apple": {
-		choices:  apple.ListQualityOptions,
-		provider: func(cookie string) accountAudioQualityProvider { return apple.New(cookie) },
-	},
-	"spotify": {
-		choices:  spotify.ListQualityOptions,
-		provider: func(cookie string) accountAudioQualityProvider { return spotify.New(cookie) },
-	},
-	"fivesing": {
-		choices:  fivesing.ListQualityOptions,
-		provider: func(cookie string) accountAudioQualityProvider { return fivesing.New(cookie) },
-	},
-	"jamendo": {
-		choices:  jamendo.ListQualityOptions,
-		provider: func(cookie string) accountAudioQualityProvider { return jamendo.New(cookie) },
-	},
-	"joox": {
-		choices:  joox.ListQualityOptions,
-		provider: func(cookie string) accountAudioQualityProvider { return joox.New(cookie) },
-	},
-	"bilibili": {
-		choices:  bilibili.ListQualityOptions,
-		provider: func(cookie string) accountAudioQualityProvider { return bilibili.New(cookie) },
-	},
-}
-
-func audioQualitySourceFor(source string) (audioQualitySourceDefinition, string, bool) {
+func audioQualitySourceFor(source string) (sourceDefinition, string, bool) {
 	source = strings.ToLower(strings.TrimSpace(source))
 	definition, ok := audioQualitySources[source]
 	return definition, source, ok

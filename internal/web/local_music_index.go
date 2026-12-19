@@ -5,11 +5,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/guohuiyuan/go-music-dl/core"
 	"github.com/guohuiyuan/music-lib/model"
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
@@ -19,7 +21,9 @@ func formatSizeForIndex(size int64) string {
 	}
 	mb := float64(size) / 1024 / 1024
 	return fmt.Sprintf("%.2f MB", mb)
-} // LocalMusicIndex 是下载目录的搜索索引行。磁盘文件仍是唯一真相，
+}
+
+// LocalMusicIndex 是下载目录的搜索索引行。磁盘文件仍是唯一真相，
 // 该表只用于加速对大量本地文件的关键词搜索。主键沿用 base64(相对路径)。
 type LocalMusicIndex struct {
 	ID        string    `gorm:"column:id;primaryKey"`
@@ -175,17 +179,18 @@ func syncLocalMusicIndex() error {
 	if err != nil {
 		return err
 	}
+	if !exists {
+		return nil
+	}
 	if err := syncTracksToIndex(tracks); err != nil {
 		return err
 	}
 	// 磁盘是唯一真相：扫完盘顺手对账下载去重索引，把文件已经不在本地的记录回收掉，
 	// 否则用户在 NAS 后台删掉文件后再下载，仍然会被判定为「已下载」而跳过。
-	if exists {
-		reconcileDownloadDedupWithScan(tracks, dir)
-	}
+	reconcileDownloadDedupWithScan(tracks, dir)
 	storeLocalMusicScanSnapshot(localMusicScanSnapshot{
 		Dir:       dir,
-		Tracks:    cloneLocalMusicTrackSlice(tracks),
+		Tracks:    tracks,
 		Exists:    exists,
 		ScannedAt: time.Now(),
 	})
@@ -268,55 +273,83 @@ func resolveLegacyDedupForSong(index core.DownloadDedupIndex, song *model.Song) 
 	_ = core.SaveDownloadDedupEntry(song.Name, song.Artist, match.RelPath)
 }
 
-// loadTracksFromIndex 从 SQLite 索引表分页读取本地音乐，不走文件系统 IO。
-// 远快于 scanLocalMusicTracks（跳过逐文件读 ID3 标签）。
+// Read past stale rows so removing a file cannot shift the next page past
+// a live track. Only confirmed missing files are removed, never I/O errors.
+func readLocalIndexPage(query *gorm.DB, root string, offset, limit int) ([]LocalMusicIndex, int64, error) {
+	var live []LocalMusicIndex
+	var stale []string
+	if limit <= 0 {
+		limit = 200
+	}
+	info, err := os.Stat(root)
+	if err != nil || !info.IsDir() {
+		return nil, 0, err
+	}
+	for len(live) < limit {
+		var rows []LocalMusicIndex
+		n := min(500, max(32, limit-len(live)))
+		err := query.Session(&gorm.Session{}).Order("mod_time DESC, rel_path COLLATE NOCASE, rel_path").Offset(offset).Limit(n).Find(&rows).Error
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, row := range rows {
+			if len(live) == limit {
+				break
+			}
+			if !filepath.IsLocal(filepath.FromSlash(row.RelPath)) {
+				stale = append(stale, row.ID)
+				continue
+			}
+			info, err := os.Stat(filepath.Join(root, filepath.FromSlash(row.RelPath)))
+			switch {
+			case os.IsNotExist(err), err == nil && info.IsDir():
+				stale = append(stale, row.ID)
+			case err == nil:
+				live = append(live, row)
+			default:
+				return nil, 0, err
+			}
+		}
+		if len(rows) < n {
+			break
+		}
+		offset += n
+	}
+	var removed int64
+	for ids := range slices.Chunk(stale, 500) {
+		result := db.Where("id IN ?", ids).Delete(&LocalMusicIndex{})
+		if result.Error != nil {
+			return nil, removed, result.Error
+		}
+		removed += result.RowsAffected
+	}
+	return live, removed, nil
+}
+
 func loadTracksFromIndex(offset int, limit int) ([]*localMusicTrack, int, bool) {
 	if db == nil {
 		return nil, 0, false
 	}
-
 	var total int64
 	if err := db.Model(&LocalMusicIndex{}).Count(&total).Error; err != nil || total == 0 {
 		return nil, 0, false
 	}
-
-	var rows []LocalMusicIndex
-	if limit <= 0 {
-		limit = 200
+	if int64(offset) >= total {
+		return []*localMusicTrack{}, int(total), true
 	}
-	if err := db.Order("mod_time DESC").Offset(offset).Limit(limit).Find(&rows).Error; err != nil {
+	root, err := filepath.Abs(localMusicDownloadDir())
+	if err != nil {
 		return nil, 0, false
 	}
-
-	rootAbs, _ := filepath.Abs(localMusicDownloadDir())
+	rows, removed, err := readLocalIndexPage(db, root, offset, limit)
+	if err != nil || len(rows) == 0 {
+		return nil, 0, false
+	}
 	tracks := make([]*localMusicTrack, 0, len(rows))
-	missingIDs := make([]string, 0)
 	for i := range rows {
-		row := &rows[i]
-		// 快速校验文件是否还在磁盘上
-		track := localMusicTrackFromIndexRow(rootAbs, row)
-		if track == nil {
-			missingIDs = append(missingIDs, row.ID)
-			continue
-		}
-		absPath := track.absPath
-		if info, statErr := os.Stat(absPath); statErr != nil || info.IsDir() {
-			missingIDs = append(missingIDs, row.ID)
-			continue
-		}
-		tracks = append(tracks, track)
+		tracks = append(tracks, localMusicTrackFromIndexRow(root, &rows[i]))
 	}
-	if len(missingIDs) > 0 {
-		if err := db.Where("id IN ?", missingIDs).Delete(&LocalMusicIndex{}).Error; err != nil {
-			return nil, 0, false
-		}
-		total -= int64(len(missingIDs))
-	}
-
-	if len(tracks) == 0 {
-		return nil, 0, false
-	}
-	return tracks, int(total), true
+	return tracks, int(total - removed), true
 }
 
 // syncTracksToIndex writes one completed scan and removes rows that did not
@@ -334,18 +367,14 @@ func syncTracksToIndex(tracks []*localMusicTrack) error {
 		}
 		rows = append(rows, localMusicTrackToIndexRow(t, runStart))
 	}
-	if len(rows) > 0 {
-		if err := database.Clauses(clause.OnConflict{
-			Columns: []clause.Column{{Name: "id"}},
-			DoUpdates: clause.AssignmentColumns([]string{
-				"rel_path", "name", "artist", "album", "duration", "size",
-				"ext", "cover", "has_cover", "has_lyric", "mod_time", "scanned_at",
-			}),
-		}).CreateInBatches(rows, 200).Error; err != nil {
-			return err
+	return database.Transaction(func(tx *gorm.DB) error {
+		if len(rows) > 0 {
+			if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).CreateInBatches(rows, 75).Error; err != nil {
+				return err
+			}
 		}
-	}
-	return database.Where("scanned_at < ?", runStart).Delete(&LocalMusicIndex{}).Error
+		return tx.Where("scanned_at < ?", runStart).Delete(&LocalMusicIndex{}).Error
+	})
 }
 
 // findLocalMusicMatch finds a real file among plausible index candidates.
@@ -360,60 +389,37 @@ func findLocalMusicMatch(name string, artist string) (*LocalMusicIndex, string, 
 		return nil, "", err
 	}
 
-	seenIDs := make(map[string]struct{})
-	staleIDs := make([]string, 0)
-	findExisting := func(rows []LocalMusicIndex) (*LocalMusicIndex, string) {
-		for i := range rows {
-			row := rows[i]
-			if _, seen := seenIDs[row.ID]; seen {
-				continue
-			}
-			seenIDs[row.ID] = struct{}{}
-
-			absPath := filepath.Join(rootAbs, filepath.FromSlash(row.RelPath))
-			if info, statErr := os.Stat(absPath); statErr != nil || info.IsDir() {
-				staleIDs = append(staleIDs, row.ID)
-				continue
-			}
-			return &row, absPath
-		}
-		return nil, ""
+	if strings.TrimSpace(name) == "" {
+		return nil, "", nil
 	}
-	lookup := func(query string, args ...interface{}) (*LocalMusicIndex, string, error) {
-		var rows []LocalMusicIndex
-		if err := db.Where(query, args...).Order("mod_time DESC").Limit(20).Find(&rows).Error; err != nil {
+	query := db
+	if artist != "" {
+		query = db.Where("artist = ?", artist)
+	}
+	// Use a new statement for each lookup so the exact and fuzzy predicates
+	// do not accumulate on the same GORM query.
+	for _, fuzzy := range []bool{false, true} {
+		q := query.Session(&gorm.Session{})
+		if fuzzy {
+			q = q.Where("name LIKE ? ESCAPE '!'", localSearchPattern(name))
+		} else {
+			q = q.Where("name = ?", name)
+		}
+		rows, _, err := readLocalIndexPage(q, rootAbs, 0, 1)
+		if err != nil {
 			return nil, "", err
 		}
-		row, absPath := findExisting(rows)
-		return row, absPath, nil
-	}
-	cleanupStale := func() {
-		if len(staleIDs) > 0 {
-			_ = db.Where("id IN ?", staleIDs).Delete(&LocalMusicIndex{}).Error
+		if len(rows) > 0 {
+			return &rows[0], filepath.Join(rootAbs, filepath.FromSlash(rows[0].RelPath)), nil
 		}
 	}
+	return nil, "", nil
+}
 
-	if artist != "" {
-		row, absPath, err := lookup("name = ? AND artist = ?", name, artist)
-		if err != nil || row != nil {
-			cleanupStale()
-			return row, absPath, err
-		}
-		// A title alone is not enough when the search result has an artist.
-		// Keep the fuzzy-title fallback within that same artist to avoid
-		// redirecting one artist's song to a different local recording.
-		row, absPath, err = lookup("name LIKE ? AND artist = ?", "%"+name+"%", artist)
-		cleanupStale()
-		return row, absPath, err
-	}
-	row, absPath, err := lookup("name = ?", name)
-	if err != nil || row != nil {
-		cleanupStale()
-		return row, absPath, err
-	}
-	row, absPath, err = lookup("name LIKE ?", "%"+name+"%")
-	cleanupStale()
-	return row, absPath, err
+var localSearchEscaper = strings.NewReplacer("!", "!!", "%", "!%", "_", "!_")
+
+func localSearchPattern(text string) string {
+	return "%" + localSearchEscaper.Replace(text) + "%"
 }
 
 // upsertLocalMusicIndexRow 针对单个文件做定向 upsert（上传后用）。
@@ -422,13 +428,7 @@ func upsertLocalMusicIndexRow(track *localMusicTrack) {
 		return
 	}
 	row := localMusicTrackToIndexRow(track, time.Now())
-	_ = db.Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "id"}},
-		DoUpdates: clause.AssignmentColumns([]string{
-			"rel_path", "name", "artist", "album", "duration", "size",
-			"ext", "cover", "has_cover", "has_lyric", "mod_time", "scanned_at",
-		}),
-	}).Create(&row).Error
+	_ = db.Clauses(clause.OnConflict{UpdateAll: true}).Create(&row).Error
 }
 
 // deleteLocalMusicIndexRow 删除单个索引行（删除文件后用）。
@@ -451,46 +451,21 @@ func localMusicSearchSongs(keyword string, limit int) []model.Song {
 		limit = 200
 	}
 
-	like := "%" + keyword + "%"
-	var rows []LocalMusicIndex
-	if err := db.Where("name LIKE ? OR artist LIKE ? OR album LIKE ?", like, like, like).
-		Order("mod_time DESC").
-		Limit(limit).
-		Find(&rows).Error; err != nil {
+	root, err := filepath.Abs(localMusicDownloadDir())
+	if err != nil {
 		return nil
 	}
-
-	rootAbs, err := filepath.Abs(localMusicDownloadDir())
+	like := localSearchPattern(keyword)
+	query := db.Where("name LIKE ? ESCAPE '!' OR artist LIKE ? ESCAPE '!' OR album LIKE ? ESCAPE '!'", like, like, like)
+	rows, _, err := readLocalIndexPage(query, root, 0, limit)
 	if err != nil {
-		rootAbs = ""
+		return nil
 	}
-
-	songs := make([]model.Song, 0, len(rows))
+	tracks := make([]*localMusicTrack, 0, len(rows))
 	for i := range rows {
-		row := &rows[i]
-		if rootAbs != "" {
-			absPath := filepath.Join(rootAbs, filepath.FromSlash(row.RelPath))
-			if info, statErr := os.Stat(absPath); statErr != nil || info.IsDir() {
-				deleteLocalMusicIndexRow(row.ID)
-				continue
-			}
-		}
-		cover := row.Cover
-		if cover == "" && row.HasCover {
-			cover = RoutePrefix + "/local_music/cover?id=" + url.QueryEscape(row.ID)
-		}
-		songs = append(songs, model.Song{
-			ID:       row.ID,
-			Source:   localMusicSource,
-			Name:     row.Name,
-			Artist:   row.Artist,
-			Album:    row.Album,
-			Cover:    cover,
-			Duration: row.Duration,
-			Extra:    localMusicIndexExtra(row),
-		})
+		tracks = append(tracks, localMusicTrackFromIndexRow(root, &rows[i]))
 	}
-	return songs
+	return localMusicTracksToSongs(tracks)
 }
 
 // localCollectionSearchPlaylists 在本地歌单（Collection）里按名称/描述/创建者搜索，
@@ -500,9 +475,9 @@ func localCollectionSearchPlaylists(keyword string) []model.Playlist {
 	if keyword == "" || db == nil {
 		return nil
 	}
-	like := "%" + keyword + "%"
+	like := localSearchPattern(keyword)
 	var collections []Collection
-	if err := db.Where("name LIKE ? OR description LIKE ? OR creator LIKE ?", like, like, like).
+	if err := db.Where("name LIKE ? ESCAPE '!' OR description LIKE ? ESCAPE '!' OR creator LIKE ? ESCAPE '!'", like, like, like).
 		Order("id DESC").
 		Find(&collections).Error; err != nil {
 		return nil

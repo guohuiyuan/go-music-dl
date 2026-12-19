@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -47,13 +48,6 @@ type DownloadDedupEntry struct {
 // 下载目录内相对路径（空字符串表示旧数据，路径未知）。
 type DownloadDedupIndex map[string]string
 
-func initDownloadRecordTable() error {
-	if err := ensureConfigDB(); err != nil {
-		return err
-	}
-	return configDB.AutoMigrate(&DownloadRecord{}, &DownloadDedupEntry{})
-}
-
 // SaveDownloadRecord persists one download outcome and records successful songs in
 // the durable de-duplication index. Control characters are removed before writing.
 func SaveDownloadRecord(name, artist, source, status, errStr string) error {
@@ -64,25 +58,17 @@ func SaveDownloadRecord(name, artist, source, status, errStr string) error {
 // WebDAV 直传成功后没有本地文件，不能让去重索引误判为「本地已下载」，
 // 否则切回本地下载模式会被静默跳过。
 func SaveDownloadRecordWithoutDedup(name, artist, source, status, errStr string) error {
-	if err := initDownloadRecordTable(); err != nil {
-		return err
-	}
-	record := DownloadRecord{
-		Name:       cleanDownloadRecordText(name),
-		Artist:     cleanDownloadRecordText(artist),
-		Source:     cleanDownloadRecordText(source),
-		Status:     cleanDownloadRecordText(status),
-		Error:      cleanDownloadRecordText(errStr),
-		RelPath:    "",
-		RemoteOnly: true,
-	}
-	return configDB.Create(&record).Error
+	return saveDownloadRecord(name, artist, source, status, errStr, "", true)
 }
 
 // SaveDownloadRecordWithRelPath 同 SaveDownloadRecord，额外记录文件在下载目录内的
 // 相对路径，供后续校验文件是否还在磁盘上。
 func SaveDownloadRecordWithRelPath(name, artist, source, status, errStr, relPath string) error {
-	if err := initDownloadRecordTable(); err != nil {
+	return saveDownloadRecord(name, artist, source, status, errStr, relPath, false)
+}
+
+func saveDownloadRecord(name, artist, source, status, errStr, relPath string, remoteOnly bool) error {
+	if err := ensureConfigDB(); err != nil {
 		return err
 	}
 
@@ -90,22 +76,21 @@ func SaveDownloadRecordWithRelPath(name, artist, source, status, errStr, relPath
 	artist = cleanDownloadRecordText(artist)
 	relPath = cleanDownloadRelPath(relPath)
 	record := DownloadRecord{
-		Name:    name,
-		Artist:  artist,
-		Source:  cleanDownloadRecordText(source),
-		Status:  cleanDownloadRecordText(status),
-		Error:   cleanDownloadRecordText(errStr),
-		RelPath: relPath,
+		Name:       name,
+		Artist:     artist,
+		Source:     cleanDownloadRecordText(source),
+		Status:     cleanDownloadRecordText(status),
+		Error:      cleanDownloadRecordText(errStr),
+		RelPath:    relPath,
+		RemoteOnly: remoteOnly,
 	}
-
+	if remoteOnly || record.Status != DownloadStatusSuccess {
+		return configDB.Create(&record).Error
+	}
 	return configDB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&record).Error; err != nil {
 			return err
 		}
-		if record.Status != DownloadStatusSuccess {
-			return nil
-		}
-
 		return saveDownloadDedupEntry(tx, record.Name, record.Artist, relPath)
 	})
 }
@@ -113,7 +98,7 @@ func SaveDownloadRecordWithRelPath(name, artist, source, status, errStr, relPath
 // SaveDownloadDedupEntry records a song as already available locally without
 // adding an item to the user-visible download history.
 func SaveDownloadDedupEntry(name, artist, relPath string) error {
-	if err := initDownloadRecordTable(); err != nil {
+	if err := ensureConfigDB(); err != nil {
 		return err
 	}
 	return saveDownloadDedupEntry(configDB, name, artist, relPath)
@@ -146,12 +131,9 @@ func cleanDownloadRecordText(value string) string {
 // cleanDownloadRelPath 归一化下载目录内的相对路径：去掉控制字符、统一成斜杠、
 // 去掉开头斜杠，保证跨平台存进 SQLite 的形态一致。
 func cleanDownloadRelPath(relPath string) string {
-	relPath = strings.ReplaceAll(strings.TrimSpace(stripControl(relPath)), "\\", "/")
+	relPath = strings.ReplaceAll(stripControl(relPath), "\\", "/")
 	relPath = strings.TrimSpace(relPath)
-	for strings.HasPrefix(relPath, "/") {
-		relPath = strings.TrimPrefix(relPath, "/")
-	}
-	return relPath
+	return strings.TrimLeft(relPath, "/")
 }
 
 // GetDownloadRecords returns the most recent 200 user-visible download records.
@@ -163,7 +145,7 @@ func GetDownloadRecords() ([]DownloadRecord, error) {
 // GetDownloadRecordPage returns one page of user-visible download records and
 // the total number of records available for pagination.
 func GetDownloadRecordPage(page, pageSize int) ([]DownloadRecord, int64, error) {
-	if err := initDownloadRecordTable(); err != nil {
+	if err := ensureConfigDB(); err != nil {
 		return nil, 0, err
 	}
 	if page < 1 {
@@ -180,6 +162,9 @@ func GetDownloadRecordPage(page, pageSize int) ([]DownloadRecord, int64, error) 
 	if err := configDB.Model(&DownloadRecord{}).Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
+	if int64(page-1) > total/int64(pageSize) {
+		return []DownloadRecord{}, total, nil
+	}
 	var records []DownloadRecord
 	err := configDB.Order("created_at DESC, id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&records).Error
 	return records, total, err
@@ -187,7 +172,7 @@ func GetDownloadRecordPage(page, pageSize int) ([]DownloadRecord, int64, error) 
 
 // GetDownloadRecord returns one user-visible history row by its stable database ID.
 func GetDownloadRecord(id uint) (DownloadRecord, error) {
-	if err := initDownloadRecordTable(); err != nil {
+	if err := ensureConfigDB(); err != nil {
 		return DownloadRecord{}, err
 	}
 	var record DownloadRecord
@@ -205,12 +190,9 @@ func ResolveDownloadRecordRelPath(record DownloadRecord) (string, error) {
 	if relPath := cleanDownloadRelPath(record.RelPath); relPath != "" {
 		return relPath, nil
 	}
-	index, err := LoadDownloadDedupSet()
-	if err != nil {
-		return "", err
-	}
-	_, relPath, _ := lookupSongKey(&model.Song{Name: record.Name, Artist: record.Artist}, index)
-	return cleanDownloadRelPath(relPath), nil
+	key := songKeyFromParts(record.Name, record.Artist)
+	index, err := LoadDownloadDedupKeys([]string{key})
+	return index[key], err
 }
 
 // DownloadRecordLocalRevealable reports whether a history row has a usable
@@ -227,7 +209,7 @@ func DownloadRecordLocalRevealable(record DownloadRecord) bool {
 // ClearDownloadRecords clears only the history displayed in the UI. The durable
 // de-duplication index is retained so the download decision remains correct.
 func ClearDownloadRecords() error {
-	if err := initDownloadRecordTable(); err != nil {
+	if err := ensureConfigDB(); err != nil {
 		return err
 	}
 	return configDB.Where("1 = 1").Delete(&DownloadRecord{}).Error
@@ -251,7 +233,7 @@ func songKeyFromParts(name, artist string) string {
 }
 
 func lookupSongKey(song *model.Song, index DownloadDedupIndex) (string, string, bool) {
-	if index == nil {
+	if len(index) == 0 || song == nil {
 		return "", "", false
 	}
 	key := SongKey(song)
@@ -269,13 +251,12 @@ func lookupSongKey(song *model.Song, index DownloadDedupIndex) (string, string, 
 }
 
 func stripControl(value string) string {
-	var builder strings.Builder
-	for _, r := range value {
-		if r >= 0x20 && r != 0x7f {
-			builder.WriteRune(r)
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
 		}
-	}
-	return builder.String()
+		return r
+	}, value)
 }
 
 // DownloadDirOrDefault 返回实际使用的下载目录（空值回落到默认目录）。
@@ -305,12 +286,19 @@ func inspectDownloadFile(outDir, relPath string) (exists bool, known bool) {
 	if relPath == "" {
 		return false, false
 	}
-	info, err := os.Stat(filepath.Join(DownloadDirOrDefault(outDir), filepath.FromSlash(relPath)))
+	if !filepath.IsLocal(filepath.FromSlash(relPath)) {
+		return false, true
+	}
+	root := DownloadDirOrDefault(outDir)
+	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(relPath)))
 	if err == nil {
 		return !info.IsDir(), true
 	}
 	if os.IsNotExist(err) {
-		return false, true
+		// An unavailable download root (for example, a detached NAS) is
+		// not evidence that each individual file was deleted.
+		dir, statErr := os.Stat(root)
+		return false, statErr == nil && dir.IsDir()
 	}
 	return false, false
 }
@@ -338,11 +326,13 @@ func IsSongDownloaded(song *model.Song, index DownloadDedupIndex) bool {
 // 记录里没有路径（旧数据）时按「仍在」处理，由上层用本地曲库索引反查。
 // 一旦确认文件已被删除，会顺手回收这条去重记录，避免以后一直被判定为已下载。
 func IsSongStillDownloaded(song *model.Song, index DownloadDedupIndex, outDir string) bool {
-	if index == nil {
-		return false
-	}
-	key, relPath, exists := lookupSongKey(song, index)
-	if !exists {
+	key, _, ok := lookupSongKey(song, index)
+	return ok && stillDownloaded(key, index, outDir)
+}
+
+func stillDownloaded(key string, index DownloadDedupIndex, outDir string) bool {
+	relPath, found := index[key]
+	if !found {
 		return false
 	}
 	if cleanDownloadRelPath(relPath) == "" {
@@ -352,7 +342,10 @@ func IsSongStillDownloaded(song *model.Song, index DownloadDedupIndex, outDir st
 	if !known || exists {
 		return true
 	}
-	_ = forgetDownloadedSongKeys(key)
+	// A concurrent download may already have replaced this path.
+	if ensureConfigDB() == nil {
+		_ = configDB.Where("song_key = ? AND rel_path = ?", key, relPath).Delete(&DownloadDedupEntry{}).Error
+	}
 	delete(index, key)
 	return false
 }
@@ -360,82 +353,124 @@ func IsSongStillDownloaded(song *model.Song, index DownloadDedupIndex, outDir st
 // ForgetDownloadedSong 清理去重索引中与这首歌相关的记录（按歌名+歌手，或按文件
 // 相对路径）。删除本地文件后调用，这样再下载时不会因为记录残留而被跳过。
 func ForgetDownloadedSong(name, artist, relPath string) error {
-	if err := initDownloadRecordTable(); err != nil {
+	if err := ensureConfigDB(); err != nil {
 		return err
 	}
-	keys := []string{songKeyFromParts(name, artist)}
-	return forgetDownloadedSongWhere(keys, cleanDownloadRelPath(relPath))
-}
-
-func forgetDownloadedSongKeys(keys ...string) error {
-	if err := initDownloadRecordTable(); err != nil {
-		return err
+	query := configDB.Where("song_key = ?", songKeyFromParts(name, artist))
+	if path := cleanDownloadRelPath(relPath); path != "" {
+		query = query.Or("rel_path = ?", path)
 	}
-	return forgetDownloadedSongWhere(keys, "")
+	return query.Delete(&DownloadDedupEntry{}).Error
 }
 
-func forgetDownloadedSongWhere(keys []string, relPath string) error {
-	conditions := make([]string, 0, 2)
-	args := make([]interface{}, 0, 2)
-
-	cleanKeys := make([]string, 0, len(keys))
-	for _, key := range keys {
-		if strings.TrimSpace(key) != "" {
-			cleanKeys = append(cleanKeys, key)
+// Run once per database. An empty index after a deletion is meaningful and
+// must never cause visible history to repopulate it on the next read.
+func migrateDownloadDedup(db *gorm.DB) error {
+	const marker = "download_dedup_v1"
+	return db.Transaction(func(tx *gorm.DB) error {
+		result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&configKV{Key: marker, Value: "1"})
+		if result.Error != nil || result.RowsAffected == 0 {
+			return result.Error
 		}
-	}
-	if len(cleanKeys) > 0 {
-		conditions = append(conditions, "song_key IN ?")
-		args = append(args, cleanKeys)
-	}
-	if relPath != "" {
-		conditions = append(conditions, "rel_path = ?")
-		args = append(args, relPath)
-	}
-	if len(conditions) == 0 {
-		return nil
-	}
-	return configDB.Where(strings.Join(conditions, " OR "), args...).Delete(&DownloadDedupEntry{}).Error
+		var keys []string
+		if err := tx.Model(&DownloadDedupEntry{}).Pluck("song_key", &keys).Error; err != nil {
+			return err
+		}
+		if len(keys) != 0 {
+			// Preserve existing exact matches on normalization collisions.
+			for _, old := range keys {
+				key := normalizeVariantText(cleanDownloadRecordText(old))
+				if key != "" && key != old {
+					if err := tx.Exec("UPDATE OR IGNORE download_dedup_entries SET song_key = ? WHERE song_key = ?", key, old).Error; err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		}
+
+		// Newest success wins. Read and insert in bounded batches so upgrading
+		// long histories also works with SQLite's lower parameter limits.
+		history := tx.Select("id", "name", "artist", "rel_path").
+			Where("status = ? AND remote_only = ?", DownloadStatusSuccess, false).Order("id DESC")
+		var before uint
+		for {
+			var records []DownloadRecord
+			page := history.Session(&gorm.Session{}).Limit(150)
+			if before != 0 {
+				page = page.Where("id < ?", before)
+			}
+			if err := page.Find(&records).Error; err != nil || len(records) == 0 {
+				return err
+			}
+			entries := make([]DownloadDedupEntry, len(records))
+			for i, r := range records {
+				entries[i] = DownloadDedupEntry{
+					SongKey: songKeyFromParts(r.Name, r.Artist),
+					Name:    r.Name,
+					Artist:  r.Artist,
+					RelPath: cleanDownloadRelPath(r.RelPath),
+				}
+			}
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&entries).Error; err != nil {
+				return err
+			}
+			before = records[len(records)-1].ID
+		}
+	})
 }
 
-// LoadDownloadDedupSet loads the SQLite de-duplication index. On first use after
-// upgrading, it migrates existing successful history rows into the new index.
+// LoadDownloadDedupSet loads the complete index. Prefer LoadDownloadDedupKeys for a known selection.
 func LoadDownloadDedupSet() (DownloadDedupIndex, error) {
-	if err := initDownloadRecordTable(); err != nil {
+	if err := ensureConfigDB(); err != nil {
 		return nil, err
 	}
+	index := make(DownloadDedupIndex)
+	return index, index.load(configDB)
+}
 
-	var entries []DownloadDedupEntry
-	if err := configDB.Find(&entries).Error; err != nil {
+// LoadDownloadDedupKeys reads only the requested SongKeys.
+func LoadDownloadDedupKeys(keys []string) (DownloadDedupIndex, error) {
+	if err := ensureConfigDB(); err != nil {
 		return nil, err
 	}
-	if len(entries) == 0 {
-		var records []DownloadRecord
-		if err := configDB.Select("name", "artist").Where("status = ? AND remote_only = ?", DownloadStatusSuccess, false).Find(&records).Error; err != nil {
+	index := make(DownloadDedupIndex)
+	for batch := range slices.Chunk(keys, 500) {
+		if err := index.load(configDB.Where("song_key IN ?", batch)); err != nil {
 			return nil, err
-		}
-		if len(records) > 0 {
-			entries = make([]DownloadDedupEntry, 0, len(records))
-			for _, record := range records {
-				entries = append(entries, DownloadDedupEntry{
-					SongKey: songKeyFromParts(record.Name, record.Artist),
-					Name:    cleanDownloadRecordText(record.Name),
-					Artist:  cleanDownloadRecordText(record.Artist),
-				})
-			}
-			if err := configDB.Clauses(clause.OnConflict{DoNothing: true}).Create(&entries).Error; err != nil {
-				return nil, err
-			}
-		}
-	}
-
-	index := make(DownloadDedupIndex, len(entries))
-	for _, entry := range entries {
-		if key := cleanDownloadRecordText(entry.SongKey); key != "" {
-			index[key] = cleanDownloadRelPath(entry.RelPath)
 		}
 	}
 	return index, nil
+}
+
+func (index DownloadDedupIndex) load(query *gorm.DB) error {
+	var entries []DownloadDedupEntry
+	if err := query.Select("song_key", "rel_path").Find(&entries).Error; err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		index[entry.SongKey] = cleanDownloadRelPath(entry.RelPath)
+	}
+	return nil
+}
+
+// CountDownloaded checks a batch against one directory and preserves duplicate
+// requests in the count. Missing keys never require a scan of the library.
+func CountDownloaded(keys []string, outDir string) (int, error) {
+	if len(keys) == 0 {
+		return 0, nil
+	}
+	index, err := LoadDownloadDedupKeys(keys)
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, key := range keys {
+		if stillDownloaded(key, index, outDir) {
+			count++
+		}
+	}
+	return count, nil
 }
 
 // PruneDownloadDedup 用一次全量扫盘结果对账去重索引：keep 里没有的记录说明文件
@@ -444,7 +479,7 @@ func LoadDownloadDedupSet() (DownloadDedupIndex, error) {
 //
 // 调用方必须先确认下载目录真实存在，否则目录未挂载时会把整张索引清空。
 func PruneDownloadDedup(outDir string, keep map[string]string) (int, error) {
-	if err := initDownloadRecordTable(); err != nil {
+	if err := ensureConfigDB(); err != nil {
 		return 0, err
 	}
 
@@ -463,16 +498,17 @@ func PruneDownloadDedup(outDir string, keep map[string]string) (int, error) {
 			if fileExists || !fileKnown {
 				continue
 			}
-			if err := configDB.Where("song_key = ?", entry.SongKey).Delete(&DownloadDedupEntry{}).Error; err != nil {
-				return removed, err
+			result := configDB.Where("song_key = ? AND rel_path = ?", entry.SongKey, entry.RelPath).Delete(&DownloadDedupEntry{})
+			if result.Error != nil {
+				return removed, result.Error
 			}
-			removed++
+			removed += int(result.RowsAffected)
 			continue
 		}
 		if relPath != "" && cleanDownloadRelPath(entry.RelPath) != cleanDownloadRelPath(relPath) {
 			// 文件被改名或换目录后，把路径同步过来，下次校验才不会误判。
 			if err := configDB.Model(&DownloadDedupEntry{}).
-				Where("song_key = ?", entry.SongKey).
+				Where("song_key = ? AND rel_path = ?", entry.SongKey, entry.RelPath).
 				Update("rel_path", cleanDownloadRelPath(relPath)).Error; err != nil {
 				return removed, err
 			}
@@ -482,9 +518,26 @@ func PruneDownloadDedup(outDir string, keep map[string]string) (int, error) {
 }
 
 func CountSkippable(queue []model.Song, index DownloadDedupIndex, outDir string) int {
+	// Callers may pass an old, unnormalized map. Build the fallback once
+	// on the first miss instead of converting every key for every song.
+	var legacy map[string]string
 	count := 0
 	for i := range queue {
-		if IsSongStillDownloaded(&queue[i], index, outDir) {
+		key := SongKey(&queue[i])
+		if _, ok := index[key]; !ok {
+			if legacy == nil {
+				legacy = make(map[string]string)
+				for k := range index {
+					if normalized := normalizeVariantText(k); normalized != k {
+						legacy[normalized] = k
+					}
+				}
+			}
+			if old, ok := legacy[key]; ok {
+				key = old
+			}
+		}
+		if stillDownloaded(key, index, outDir) {
 			count++
 		}
 	}
@@ -508,15 +561,10 @@ func DownloadWithDedupCheckWithTemplate(song *model.Song, outDir string, withCov
 		return &DownloadedSong{Skipped: true, Filename: key, SavedPath: savedPath}, nil
 	}
 
-	var (
-		result *DownloadedSong
-		dlErr  error
-	)
 	if filenameTemplate == "" {
-		result, dlErr = SaveSongToFile(song, outDir, withCover, withLyrics)
-	} else {
-		result, dlErr = SaveSongToFileWithTemplate(song, outDir, withCover, withLyrics, filenameTemplate)
+		filenameTemplate = DefaultDownloadFilenameTemplate
 	}
+	result, dlErr := SaveSongToFileWithTemplate(song, outDir, withCover, withLyrics, filenameTemplate)
 	if dlErr != nil {
 		_ = SaveDownloadRecord(song.Name, song.Artist, song.Source, DownloadStatusFailed, dlErr.Error())
 		return result, dlErr
@@ -541,7 +589,7 @@ func relativeDownloadPath(outDir, savedPath string) string {
 		return ""
 	}
 	rel, err := filepath.Rel(DownloadDirOrDefault(outDir), savedPath)
-	if err != nil {
+	if err != nil || !filepath.IsLocal(rel) {
 		return ""
 	}
 	return cleanDownloadRelPath(rel)
