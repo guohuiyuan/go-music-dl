@@ -85,6 +85,89 @@ func TestBuildDownloadFilenameAlbumArtistFallsBackToArtist(t *testing.T) {
 	}
 }
 
+func TestBuildDownloadFilenameEmptyFinalSegmentFallback(t *testing.T) {
+	song := &model.Song{
+		Name:   "没地址的信",
+		Artist: "阮俊霖",
+		Album:  "",
+	}
+
+	tests := []struct {
+		name     string
+		template string
+		ext      string
+		want     string
+	}{
+		{
+			name:     "empty album with ext token falls back to default filename",
+			template: "{album}.{ext}",
+			ext:      "flac",
+			want:     "阮俊霖 - 没地址的信.flac",
+		},
+		{
+			name:     "empty trailing album segment preserves parent dir and falls back",
+			template: "{artist}/{album}",
+			ext:      "mp3",
+			want:     filepath.Join("阮俊霖", "阮俊霖 - 没地址的信.mp3"),
+		},
+		{
+			name:     "empty trailing album segment with ext token preserves parent dir",
+			template: "{artist}/{album}.{ext}",
+			ext:      "mp3",
+			want:     filepath.Join("阮俊霖", "阮俊霖 - 没地址的信.mp3"),
+		},
+		{
+			name:     "traversal-only template falls back instead of bare extension",
+			template: "../..",
+			ext:      "mp3",
+			want:     "阮俊霖 - 没地址的信.mp3",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := BuildDownloadFilename(song, tt.ext, tt.template); got != tt.want {
+				t.Fatalf("BuildDownloadFilename() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestBuildDownloadFilenamePreservesDistinctNonEmptyStems(t *testing.T) {
+	first := &model.Song{
+		Name:   "Song",
+		Artist: "A",
+		Album:  "Live",
+	}
+	second := &model.Song{
+		Name:   "Song.Live",
+		Artist: "A",
+		Album:  "",
+	}
+
+	templates := []string{
+		"{artist}/{name}.{album}.{ext}",
+		"{artist}/{name}.{album}",
+	}
+	for _, tmpl := range templates {
+		t.Run(tmpl, func(t *testing.T) {
+			gotFirst := BuildDownloadFilename(first, "flac", tmpl)
+			gotSecond := BuildDownloadFilename(second, "flac", tmpl)
+			wantFirst := filepath.Join("A", "Song.Live.flac")
+			wantSecond := filepath.Join("A", "Song.Live..flac")
+			if gotFirst != wantFirst {
+				t.Fatalf("first path = %q, want %q", gotFirst, wantFirst)
+			}
+			if gotSecond != wantSecond {
+				t.Fatalf("second path = %q, want %q", gotSecond, wantSecond)
+			}
+			if gotFirst == gotSecond {
+				t.Fatalf("paths collided: %q", gotFirst)
+			}
+		})
+	}
+}
+
 func TestSaveDownloadedSongToFileCreatesTemplateSubdirectories(t *testing.T) {
 	dir := t.TempDir()
 	result := &DownloadedSong{
