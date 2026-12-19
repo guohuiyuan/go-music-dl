@@ -2452,7 +2452,7 @@ async function handleDownloadClick(link) {
   link.style.pointerEvents = "none";
   link.style.opacity = "0.6";
   try {
-    const result = await enqueueDownloadURLs([link.href]);
+    const result = await enqueueDownloadURLs([link.href], [link.closest(".song-card")?.dataset.duration]);
     showToast("下载队列", result.added ? "已加入等待队列，可在右侧“下载管理”查看。" : "此歌曲已在等待或下载中。", "success", downloadNoticeDuration());
     return true;
   } catch (error) {
@@ -4801,6 +4801,8 @@ function renderLocalMusicPageCardBase(track, options = {}) {
                     <div class="action-more-menu" role="menu" hidden>
                         ${lyricButton || '<span class="btn-circle btn-dl btn-lyric is-disabled" title="暂无歌词" aria-disabled="true"><i class="fa-solid fa-file-lines"></i></span>'}
                         ${coverButton || '<span class="btn-circle btn-dl btn-cover is-disabled" title="暂无封面" aria-disabled="true"><i class="fa-regular fa-image"></i></span>'}
+                        <button type="button" class="btn-circle btn-dl" title="导入 LRC" aria-label="导入 LRC" onclick="importTrackLyrics(this)"><i class="fa-solid fa-file-import"></i></button>
+                        <button type="button" class="btn-circle btn-dl" title="刮削歌曲信息" aria-label="刮削歌曲信息" onclick="openTrackScraper(this)"><i class="fa-solid fa-wand-magic-sparkles"></i></button>
                         <button type="button" class="btn-circle btn-delete-local" title="删除本地音乐" onclick="deleteLocalMusicFromButton(this)">
                             <i class="fa-solid fa-trash"></i>
                         </button>
@@ -6450,6 +6452,13 @@ function openUpdateModal(updateInfo = null) {
   const modal = document.getElementById("appUpdateModal");
   if (!modal) return;
 
+  const details = document.getElementById("release-details");
+  if (details) {
+    const notes = String(updateInfo?.body || "").trim();
+    details.hidden = !notes;
+    details.open = false;
+    details.querySelector("div").textContent = notes;
+  }
   if (updateInfo) {
     modal.dataset.rawDownloadUrl =
       updateInfo.download_url || updateInfo.release_url || "";
@@ -6633,10 +6642,10 @@ function createDownloadRequestID() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-async function enqueueDownloadURLs(urls) {
-  const songs = urls.map(raw => {
+async function enqueueDownloadURLs(urls, durations = []) {
+  const songs = urls.map((raw, index) => {
     const params = new URL(raw, window.location.href).searchParams;
-    return Object.fromEntries(["id", "source", "name", "artist", "album", "cover", "extra"].map(key => [key, params.get(key) || ""]).concat([["embed", params.get("embed") === "1"]]));
+    return Object.fromEntries(["id", "source", "name", "artist", "album", "cover", "extra"].map(key => [key, params.get(key) || ""]).concat([["duration", parsePositiveInt(durations[index] || params.get("duration"), 0)], ["embed", params.get("embed") === "1"]]));
   });
   const response = await fetch(`${API_ROOT}/api/downloads/queue`, {
     method: "POST",
@@ -6683,6 +6692,8 @@ async function loadDownloadQueue(page = downloadQueuePage) {
     const badge = document.getElementById("download-queue-badge");
     if (badge) { badge.textContent = active > 999 ? "999+" : active; badge.hidden = !active; }
     if (summary) summary.innerHTML = `<div class="queue-overview"><strong>${finished}<small> / ${total} 已处理</small></strong><span>下载中 ${c.downloading || 0} · 等待 ${c.waiting || 0}</span></div><progress max="${total || 1}" value="${finished}" aria-label="队列总体进度"></progress><div class="queue-outcomes">成功 ${c.success || 0} · 跳过 ${c.skipped || 0} · 失败 ${c.failed || 0} · 已取消 ${c.canceled || 0}</div>`;
+    const retrySync = document.getElementById("retry-sync-all");
+    if (retrySync) retrySync.hidden = downloadQueueFilter !== "sync" || !data.total;
     const renderKey = JSON.stringify([data.page, downloadQueueFilter, data.tasks]);
     if (list && renderKey !== downloadQueueRenderKey) {
       downloadQueueRenderKey = renderKey;
@@ -6691,8 +6702,10 @@ async function loadDownloadQueue(page = downloadQueuePage) {
         // 本地文件已保存仍可能伴随 WebDAV 或元数据失败，不能显示无条件成功。
         const hasWarning = task.Status === "success" && !!String(task.Warning || "").trim();
         const statusClass = hasWarning ? "warning" : task.Status;
-        const statusLabel = hasWarning ? "下载完成，有警告" : labels[task.Status] || "未知状态";
-        const action = task.Status === "waiting" ? `<button type="button" class="btn-pill queue-secondary-action" onclick="downloadQueueAction(${task.ID},'cancel')">取消</button>` : ["failed","canceled"].includes(task.Status) ? `<button type="button" class="btn-pill queue-secondary-action" onclick="downloadQueueAction(${task.ID},'retry')">重试</button>` : "";
+        const statusLabel = task.SyncQueued ? "已排队补传" : task.SyncPending ? "WebDAV 待补传" : hasWarning ? "下载完成，有警告" : labels[task.Status] || "未知状态";
+        const action = task.SyncPending && !task.SyncQueued
+          ? '<button type="button" class="btn-pill btn-pill-dl" onclick="downloadQueueAction(' + task.ID + ',\'sync\')">' + (task.SyncPending === 'lyric' ? '补传歌词' : '补传') + '</button>'
+          : task.Status === "waiting" ? `<button type="button" class="btn-pill queue-secondary-action" onclick="downloadQueueAction(${task.ID},'cancel')">取消</button>` : ["failed","canceled"].includes(task.Status) ? `<button type="button" class="btn-pill queue-secondary-action" onclick="downloadQueueAction(${task.ID},'retry')">重试</button>` : "";
         // reveal 按钮只在任务保存了真实本地路径时可用；直传任务 Path 为空、只有 RemotePath。
         const hasLocalPath = ["success","skipped"].includes(task.Status) && !!String(task.Path || "").trim() && !String(task.Path).startsWith("WebDAV:");
         const reveal = hasLocalPath ? `<button type="button" class="btn-pill queue-reveal-button" data-reveal-download-queue="${task.ID}" onclick="revealDownloadFile('queue',${task.ID})" title="打开文件目录" aria-label="打开文件目录：${escapeHtml(task.Name || "未知歌曲")}"><i class="fa-solid fa-folder-open" aria-hidden="true"></i><span class="download-action-label">打开文件目录</span></button>` : "";
@@ -6706,7 +6719,7 @@ async function loadDownloadQueue(page = downloadQueuePage) {
             : (task.Directory || "") + "/…")
           : task.Directory || ""));
         const detailHTML = String(detail).split(" | ").map((s) => escapeHtml(s)).join("<br>");
-        return `<article class="queue-task"><div class="queue-task-main"><strong>${escapeHtml(task.Name || "未知歌曲")}</strong><span>${escapeHtml(task.Artist || "未知歌手")} · ${escapeHtml(task.Source)}</span><small>${detailHTML}</small></div><div class="queue-task-action"><span class="queue-status queue-status-${escapeHtml(statusClass)}">${statusLabel}</span><div class="queue-task-buttons">${reveal}${action}<button type="button" class="queue-delete-button" onclick="removeDownloadQueueTask(${task.ID})" title="删除任务" aria-label="删除任务：${escapeHtml(task.Name || "未知歌曲")}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button></div></div></article>`;
+        return `<article class="queue-task"><div class="queue-task-main"><strong>${escapeHtml(task.Name || "未知歌曲")}</strong><span>${escapeHtml(task.Artist || "未知歌手")} · ${escapeHtml(task.Source + (task.ActualSource ? " → " + task.ActualSource : ""))}</span><small>${detailHTML}</small></div><div class="queue-task-action"><span class="queue-status queue-status-${escapeHtml(statusClass)}">${statusLabel}</span><div class="queue-task-buttons">${reveal}${action}<button type="button" class="queue-delete-button" onclick="removeDownloadQueueTask(${task.ID})" title="删除任务" aria-label="删除任务：${escapeHtml(task.Name || "未知歌曲")}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button></div></div></article>`;
       }).join("") || '<div class="download-records-empty">暂无任务。选择歌曲后点击“批量下载”即可加入队列。</div>';
     }
     const pagination = document.getElementById("download-queue-pagination");
@@ -6725,6 +6738,11 @@ async function loadDownloadQueue(page = downloadQueuePage) {
 
 async function downloadQueueAction(id, action) {
   try {
+    if (action === "sync" && !(await confirmAppAction({
+      title: id === "all" ? "补传全部失败项" : "补传失败项",
+      message: "将读取原始本地文件并上传到当前设置的 WebDAV 目录。已成功的音频不会重复上传。",
+      confirmLabel: "开始补传",
+    }))) return;
     const response = await fetch(`${API_ROOT}/api/downloads/queue/${id}/${action}`, {method:"POST", headers:{"X-Requested-With":"XMLHttpRequest"}});
     const data = await response.json();
     if (!response.ok || data.error) throw new Error(data.error || "操作失败");
@@ -10885,7 +10903,7 @@ function updateCardWithSong(card, song, options = {}) {
   if (shouldInspect) {
     queueInspectSong(card);
   }
-  syncSongToAPlayer(oldId, song);
+  if (!options.preservePlayback) syncSongToAPlayer(oldId, song);
   if (currentPlayingId === song.id) {
     syncMediaSession();
   }
@@ -10943,10 +10961,17 @@ function switchSource(btn, options = {}) {
   btn.style.opacity = "0.6";
 
   const duration = ds.duration || "";
-  const url = `${API_ROOT}/switch_source?name=${encodeURIComponent(name)}&artist=${encodeURIComponent(artist)}&source=${encodeURIComponent(source)}&duration=${encodeURIComponent(duration)}`;
+  const url = `${API_ROOT}/switch_source?auto=${options.auto ? 1 : 0}&name=${encodeURIComponent(name)}&artist=${encodeURIComponent(artist)}&source=${encodeURIComponent(source)}&duration=${encodeURIComponent(duration)}`;
   return fetch(url)
     .then((r) => (r.ok ? r.json() : Promise.reject()))
-    .then((song) => {
+    .then(async (song) => {
+      if (!options.auto && (song.score < 0.98 || (duration && song.duration && Math.abs(Number(duration) - song.duration) > 3))) {
+        if (!(await confirmAppAction({
+          title: "请核对换源版本",
+          message: "原曲为「" + artist + " - " + name + "」，是否换为「" + song.artist + " - " + song.name + "」？",
+          confirmLabel: "确认换源",
+        }))) return false;
+      }
       updateCardWithSong(card, song);
       clearSongCardSelection(card, { deferToolbar: !!options.deferToolbar });
       return true;
@@ -10996,6 +11021,7 @@ async function expandPlaybackQueue({local, url, totalPages}) {
   const seen = new Set(ap.list.audios.map(key));
   const append = songs => {
     if (controller.signal.aborted || playbackExpansionController !== controller) return;
+    for (const entry of ap.list.audios) seen.add(key(entry));
     const additions = [];
     for (const song of songs) {
       const entry = playbackEntryFromSong(song);
@@ -11555,7 +11581,7 @@ async function runBatchDownload() {
   if (!songs.length) return;
   if (!(await confirmBatchDownload(songs.length))) return;
   try {
-    const result = await enqueueDownloadURLs(songs.map(song => song.url));
+    const result = await enqueueDownloadURLs(songs.map(song => song.url), songs.map(song => song.duration));
     showToast("已加入下载队列", `新增 ${result.added} 首，队列中已存在 ${result.existing} 首。可继续翻页追加，进度请查看右侧“下载管理”。`, "success", downloadNoticeDuration());
     await openDownloadRecordsModal();
   } catch (error) {
@@ -11741,6 +11767,7 @@ async function batchSwitchSource(options = {}) {
       if (switchBtn) {
         await switchSource(switchBtn, {
           silent: !!options.silent,
+          auto: !!options.auto,
           deferToolbar: true,
         });
       }
@@ -12276,7 +12303,7 @@ async function downloadWholeCollection(button) {
     const response = await fetch(`${API_ROOT}/api/downloads/queue/container`, {
       method: "POST",
       headers: {"Content-Type":"application/json", "X-Requested-With":"XMLHttpRequest"},
-      body: JSON.stringify({request_id:createDownloadRequestID(),kind:button.dataset.containerKind,id:button.dataset.containerId,source:button.dataset.containerSource || "",link:button.dataset.containerLink || "",creator:button.dataset.creator || "",embed:!!webSettings.embedDownload}),
+      body: JSON.stringify({request_id:createDownloadRequestID(),playlist_name:button.dataset.playlistName || "歌单",kind:button.dataset.containerKind,id:button.dataset.containerId,source:button.dataset.containerSource || "",link:button.dataset.containerLink || "",creator:button.dataset.creator || "",embed:!!webSettings.embedDownload}),
     });
     const data = await response.json().catch(() => null);
     if (handleLocalDownloadAuthResponse(response, data)) {
@@ -12292,7 +12319,7 @@ async function downloadWholeCollection(button) {
         skippedInvalidText += `（${skippedSongs.join("、")}${skippedInvalid > skippedSongs.length ? "等" : ""}）`;
       }
     }
-    const title = skippedInvalid > 0 ? "已加入下载队列（部分跳过）" : "完整曲目已加入队列";
+    const title = skippedInvalid > 0 ? "已加入下载队列（部分跳过）" : data.playlist ? "已排队，完成后生成 M3U8" : "完整曲目已加入队列";
     const type = skippedInvalid > 0 ? "warning" : "success";
     showToast(title, `共获取 ${data.total} 首，新增 ${data.added} 首，队列中已存在 ${data.existing} 首，跳过本地音乐 ${data.skipped_local} 首${skippedInvalidText}。`, type, downloadNoticeDuration());
     await openDownloadRecordsModal();
@@ -12574,7 +12601,7 @@ function playbackSessionSong(audio) {
   return {
     id:String(audio.custom_id || ""), source:String(audio.source || ""),
     name:audio.name || "", artist:audio.artist || "", album:audio.album || "",
-    cover:audio.cover || "", duration:Number(audio.duration) || 0,
+    cover:String(audio.cover || "").startsWith("https://via.placeholder.com/") ? "" : audio.cover || "", duration:Number(audio.duration) || 0,
     extra:serializeSongExtra(audio.extra),
     original_id:audio.original_id || audio.custom_id,
     original_source:audio.original_source || audio.source,
@@ -12601,6 +12628,7 @@ function schedulePlaybackSessionSave() {
   // APlayer fires list events before completing its mutation. Snapshot afterward.
   queueMicrotask(() => {
     playbackSessionSavePending = false;
+    syncPlayerTrackControls();
     const songs = (ap?.list?.audios || []).map(playbackSessionSong).filter(song => song.id && song.source);
     savePlaybackPosition();
     void writePlaybackSession({version:1, songs}).catch(reportPlaybackSessionError);
@@ -12672,7 +12700,13 @@ function syncPlaybackQueueControls(player) {
     toolbar.className = "playback-queue-toolbar";
     toolbar.innerHTML = '<span class="playback-queue-count"></span><button type="button" class="btn-pill btn-pill-danger playback-queue-clear"><i class="fa-solid fa-trash-can" aria-hidden="true"></i> 清空清单</button>';
     toolbar.addEventListener("click", event => event.stopPropagation());
-    toolbar.querySelector("button").addEventListener("click", () => { void clearPlaybackQueue(); });
+    const save = document.createElement("button");
+    save.type = "button";
+    save.className = "btn-pill btn-pill-dl";
+    save.textContent = "另存歌单";
+    save.addEventListener("click", () => saveQueueAsCollection());
+    toolbar.querySelector(".playback-queue-clear").before(save);
+    toolbar.querySelector(".playback-queue-clear").addEventListener("click", () => { void clearPlaybackQueue(); });
     list.prepend(toolbar);
     // APlayer delegates every list click as a song switch. Intercept removals first.
     list.addEventListener("click", event => {
@@ -12688,7 +12722,7 @@ function syncPlaybackQueueControls(player) {
   const count = ap?.list?.audios?.length || 0;
   const label = toolbar.querySelector(".playback-queue-count");
   if (label.textContent !== `播放清单 · ${count} 首`) label.textContent = `播放清单 · ${count} 首`;
-  toolbar.querySelector("button").disabled = !count;
+  toolbar.querySelectorAll("button").forEach(button => { button.disabled = !count; });
   if (list.dataset.queueControlsCount === String(count) && (!count || ol.lastElementChild?.querySelector(".playback-remove-track"))) return;
   list.dataset.queueControlsCount = String(count);
   for (const row of ol.children) {

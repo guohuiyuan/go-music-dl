@@ -218,7 +218,7 @@
                         <span class="setting-switch" aria-hidden="true"></span>
                         <span class="setting-toggle-text">自动选择无效音源并批量换源</span>
                     </label>
-                    <p class="setting-hint">音乐列表检测完成后，会自动选中当前列表全部无效歌曲并执行批量换源，默认开启。</p>
+                    <p class="setting-hint">列表失效或下载队列中的音质不可用时，自动查找同名、同歌手的版本。已知时长相差超过 3 秒的候选会跳过，下载最多换源一次。</p>
                 </div>
                 <div id="desktop-lan-settings-section" class="cookie-item setting-item desktop-lan-settings" style="display: none;">
                     <div class="settings-section-heading">
@@ -592,6 +592,10 @@
         </div>
         <div class="modal-body">
             <span id="updateCheckStatus" class="setting-inline-status" role="status"></span>
+            <details class="release-details" id="release-details" hidden>
+                <summary>本次更新内容</summary>
+                <div></div>
+            </details>
             <div class="update-modal-actions">
                 <button type="button" id="appUpdateCloseBtn" class="btn-pill btn-pill-dl" onclick="closeUpdateModal()">关闭</button>
                 <button type="button" id="appUpdateOpenRepoBtn" class="btn-pill btn-pill-primary" onclick="openLatestUpdatePage('release')"><i class="fa-solid fa-arrow-up-right-from-square"></i> 打开发布页</button>
@@ -693,14 +697,15 @@
                 <div class="utility-modal-toolbar queue-toolbar">
                     <div class="queue-filter">
                         <label for="download-queue-filter">显示任务</label>
-                        <select id="download-queue-filter" onchange="downloadQueueFilter=this.value;loadDownloadQueue(1)"><option value="">全部</option><option value="active">等待与下载中</option><option value="success">成功</option><option value="skipped">跳过</option><option value="failed">失败</option><option value="canceled">已取消</option></select>
+                        <select id="download-queue-filter" onchange="downloadQueueFilter=this.value;loadDownloadQueue(1)"><option value="">全部</option><option value="active">等待与下载中</option><option value="success">成功</option><option value="skipped">跳过</option><option value="failed">失败</option><option value="canceled">已取消</option><option value="sync">WebDAV 待补传</option></select>
                     </div>
                     <div class="utility-modal-actions queue-toolbar-actions">
+                        <button type="button" class="btn-pill btn-pill-dl" id="retry-sync-all" hidden onclick="downloadQueueAction('all','sync')">全部补传</button>
                         <button type="button" class="btn-pill queue-refresh" onclick="loadDownloadQueue()"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> 刷新</button>
                         <button type="button" class="btn-pill btn-pill-danger" onclick="clearDownloadQueue()"><i class="fa-solid fa-trash-can" aria-hidden="true"></i> 清空任务</button>
                     </div>
                 </div>
-                <p class="queue-note">关闭此面板不会停止下载。重启应用后自动恢复等待任务；此处显示任务状态和总体进度。</p>
+                <p class="queue-note">整单下载会在本地生成 M3U8。双写同步失败时，选择「WebDAV 待补传」即可批量补传。</p>
                 <p id="download-queue-error" role="status"></p>
                 <div id="download-queue-list" class="utility-modal-list"></div>
                 <nav id="download-queue-pagination" class="utility-modal-pagination" aria-label="下载队列分页"></nav>

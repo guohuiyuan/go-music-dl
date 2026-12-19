@@ -686,6 +686,7 @@ func StartWithOptions(port string, opts StartOptions) {
 	api.GET("/style.css", func(c *gin.Context) { c.FileFromFS("templates/static/css/style.css", http.FS(templateFS)) })
 	api.GET("/videogen.css", func(c *gin.Context) { c.FileFromFS("templates/static/css/videogen.css", http.FS(templateFS)) })
 	api.GET("/videogen.js", func(c *gin.Context) { c.FileFromFS("templates/static/js/videogen.js", http.FS(templateFS)) })
+	api.GET("/library.js", func(c *gin.Context) { c.FileFromFS("templates/static/js/library.js", http.FS(templateFS)) })
 	api.GET("/app.js", func(c *gin.Context) { c.FileFromFS("templates/static/js/app.js", http.FS(templateFS)) })
 	api.GET("/source-selection.js", func(c *gin.Context) { c.FileFromFS("templates/static/js/source-selection.js", http.FS(templateFS)) })
 	vendorAssets, err := embeddedVendorFS()

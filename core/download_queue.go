@@ -2,7 +2,7 @@ package core
 
 import (
 	"context"
-	"crypto/sha256"
+
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +25,8 @@ const (
 // DownloadTaskInput stores metadata, not expiring stream URLs. Settings are captured
 // when enqueued so a later directory change cannot redirect an existing batch.
 type DownloadTaskInput struct {
+	SyncRetry        *DownloadTask   `json:"-"`
+	Playlist         []PlaylistEntry `json:",omitempty"`
 	Song             model.Song
 	Directory        string
 	FilenameTemplate string
@@ -32,20 +34,23 @@ type DownloadTaskInput struct {
 }
 
 type DownloadTask struct {
-	ID         uint   `gorm:"primaryKey"`
-	Removed    bool   `gorm:"not null;default:false" json:"-"`
-	RequestKey string `gorm:"uniqueIndex" json:"-"`
-	TaskKey    string `gorm:"index" json:"-"`
-	Payload    string `gorm:"type:text;not null" json:"-"`
-	Name       string
-	Artist     string
-	Source     string
-	Directory  string
-	Status     string `gorm:"index"`
-	Attempts   int
-	Error      string
-	Warning    string
-	Path       string
+	ActualSource string
+	SyncPending  string
+	SyncQueued   bool   `gorm:"index;not null;default:false"`
+	ID           uint   `gorm:"primaryKey"`
+	Removed      bool   `gorm:"not null;default:false" json:"-"`
+	RequestKey   string `gorm:"uniqueIndex" json:"-"`
+	TaskKey      string `gorm:"index" json:"-"`
+	Payload      string `gorm:"type:text;not null" json:"-"`
+	Name         string
+	Artist       string
+	Source       string
+	Directory    string
+	Status       string `gorm:"index"`
+	Attempts     int
+	Error        string
+	Warning      string
+	Path         string
 	// RemotePath 仅用于展示云端位置（WebDAV 直传/双写），不参与本地 reveal。
 	RemotePath string
 	CreatedAt  time.Time
@@ -55,10 +60,12 @@ type DownloadTask struct {
 // DownloadTaskResult 中 Path 必须是真实本地路径（供 reveal 使用）；云端位置
 // 用 RemotePath 单独传递，前端据此展示并决定是否显示「打开文件目录」按钮。
 type DownloadTaskResult struct {
-	Status     string
-	Path       string
-	Warning    string
-	RemotePath string
+	ActualSource string
+	SyncPending  string
+	Status       string
+	Path         string
+	Warning      string
+	RemotePath   string
 }
 
 type DownloadTaskProcessor func(DownloadTaskInput) (DownloadTaskResult, error)
@@ -81,14 +88,23 @@ func OpenDownloadQueue() (*DownloadQueue, error) {
 	if err := configDB.Exec("CREATE UNIQUE INDEX IF NOT EXISTS download_tasks_active_key ON download_tasks(task_key) WHERE status IN ('waiting', 'downloading')").Error; err != nil {
 		return nil, err
 	}
+	// Classify warnings saved before separate WebDAV retries were introduced.
+	if err := configDB.Exec("UPDATE download_tasks SET sync_pending = CASE WHEN warning LIKE '%WebDAV lyric: %' THEN 'lyric' ELSE 'audio' END WHERE sync_pending IS NULL AND status = 'success' AND path <> '' AND (warning LIKE '%WebDAV: %' OR warning LIKE '%WebDAV lyric: %')").Error; err != nil {
+		return nil, err
+	}
 	return &DownloadQueue{db: configDB, done: make(chan struct{})}, nil
 }
 
 // Enqueue commits the entire batch before acknowledging it to the client.
 func (q *DownloadQueue) Enqueue(requestID string, inputs []DownloadTaskInput) (added int, err error) {
+	return q.EnqueuePlaylist(requestID, inputs, nil)
+}
+
+// EnqueuePlaylist places an optional export job after all its audio jobs in the same transaction.
+func (q *DownloadQueue) EnqueuePlaylist(requestID string, inputs []DownloadTaskInput, export *DownloadTaskInput) (added int, err error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if strings.TrimSpace(requestID) == "" || len(requestID) > 128 || len(inputs) == 0 || len(inputs) > 20000 {
+	if strings.TrimSpace(requestID) == "" || len(requestID) > 128 || (len(inputs) == 0 && export == nil) || len(inputs) > 20000 {
 		return 0, errors.New("invalid download batch")
 	}
 	err = q.db.Transaction(func(tx *gorm.DB) error {
@@ -104,10 +120,10 @@ func (q *DownloadQueue) Enqueue(requestID string, inputs []DownloadTaskInput) (a
 			if err != nil {
 				return err
 			}
-			identity, _ := json.Marshal([]string{input.Song.Source, input.Song.ID, input.Directory})
+
 			batch = append(batch, DownloadTask{
 				RequestKey: fmt.Sprintf("%s:%d", requestID, i),
-				TaskKey:    fmt.Sprintf("%x", sha256.Sum256(identity)),
+				TaskKey:    downloadTaskKey(input),
 				Payload:    string(payload),
 				Name:       input.Song.Name,
 				Artist:     input.Song.Artist,
@@ -123,6 +139,9 @@ func (q *DownloadQueue) Enqueue(requestID string, inputs []DownloadTaskInput) (a
 				added += int(result.RowsAffected)
 				batch = batch[:0]
 			}
+		}
+		if export != nil {
+			return enqueueExport(tx, requestID, inputs, *export)
 		}
 		return nil
 	})
@@ -151,7 +170,9 @@ func (q *DownloadQueue) List(page, size int, status string) ([]DownloadTask, int
 		counts[g.Status] = g.Count
 	}
 	query := q.db.Model(&DownloadTask{}).Where("removed = ?", false)
-	if status == "active" {
+	if status == "sync" {
+		query = query.Where("sync_pending <> ?", "")
+	} else if status == "active" {
 		query = query.Where("status IN ?", []string{TaskWaiting, TaskDownloading})
 	} else if status != "" {
 		query = query.Where("status = ?", status)
@@ -176,6 +197,43 @@ func (q *DownloadQueue) Get(id uint) (DownloadTask, error) {
 	}
 	err := q.db.Where("id = ? AND removed = ?", id, false).First(&task).Error
 	return task, err
+}
+
+// QueueSync keeps local success intact, including across restarts. Zero selects all failures.
+func (q *DownloadQueue) QueueSync(id uint) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	tx := q.db.Model(&DownloadTask{}).Where("removed = ? AND sync_queued = ? AND sync_pending <> '' AND status = ? AND path <> ''", false, false, DownloadStatusSuccess)
+	if id != 0 {
+		tx = tx.Where("id = ?", id)
+	}
+	result := tx.Update("sync_queued", true)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return errors.New("没有可补传的任务")
+	}
+	return nil
+}
+
+func (q *DownloadQueue) finishSync(task *DownloadTask, result DownloadTaskResult, err error) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	warning, _, _ := strings.Cut(task.Warning, "WebDAV:")
+	warning, _, _ = strings.Cut(warning, "WebDAV lyric:")
+	if err != nil {
+		if result.SyncPending == "" {
+			result.SyncPending = task.SyncPending
+		}
+		if result.RemotePath == "" {
+			result.RemotePath = task.RemotePath
+		}
+		warning = appendDownloadWarning(warning, "WebDAV: "+err.Error())
+	}
+	return q.db.Model(&DownloadTask{}).Where("id = ? AND sync_queued = ?", task.ID, true).Updates(map[string]any{
+		"warning": strings.TrimSpace(warning), "remote_path": result.RemotePath, "sync_pending": result.SyncPending, "sync_queued": false,
+	}).Error
 }
 
 func (q *DownloadQueue) Retry(id uint) error {
@@ -246,13 +304,16 @@ func (q *DownloadQueue) claim() (*DownloadTask, error) {
 	defer q.mu.Unlock()
 	var task DownloadTask
 	err := q.db.Transaction(func(tx *gorm.DB) error {
-		lookup := tx.Where("status = ?", TaskWaiting).Order("id ASC").Limit(1).Find(&task)
+		lookup := tx.Where("status = ? OR sync_queued = ?", TaskWaiting, true).Order("id ASC").Limit(1).Find(&task)
 		if lookup.Error != nil {
 			return lookup.Error
 		}
 		if lookup.RowsAffected == 0 {
 			return gorm.ErrRecordNotFound
 		}
+		if task.SyncQueued {
+			return nil
+		} // Single worker. Keep local success visible during a retry.
 		result := tx.Model(&DownloadTask{}).Where("id = ? AND status = ?", task.ID, TaskWaiting).Updates(map[string]interface{}{"status": TaskDownloading, "attempts": gorm.Expr("attempts + 1")})
 		if result.Error != nil {
 			return result.Error
@@ -281,7 +342,7 @@ func (q *DownloadQueue) finish(id uint, result DownloadTaskResult, err error) er
 		if err := tx.Where("id = ? AND removed = ?", id, true).Delete(&DownloadTask{}).Error; err != nil {
 			return err
 		}
-		return tx.Model(&DownloadTask{}).Where("id = ? AND status = ?", id, TaskDownloading).Updates(map[string]interface{}{"status": status, "error": message, "warning": result.Warning, "path": result.Path, "remote_path": result.RemotePath}).Error
+		return tx.Model(&DownloadTask{}).Where("id = ? AND status = ?", id, TaskDownloading).Updates(map[string]interface{}{"status": status, "error": message, "warning": result.Warning, "path": result.Path, "remote_path": result.RemotePath, "actual_source": result.ActualSource, "sync_pending": result.SyncPending}).Error
 	})
 }
 func processDownloadTask(process DownloadTaskProcessor, input DownloadTaskInput) (result DownloadTaskResult, err error) {
@@ -314,10 +375,23 @@ func (q *DownloadQueue) Start(ctx context.Context, process DownloadTaskProcessor
 					err = json.Unmarshal([]byte(task.Payload), &input)
 					var result DownloadTaskResult
 					if err == nil {
-						result, err = processDownloadTask(process, input)
+						if task.SyncQueued {
+							input.SyncRetry = task
+						}
+						if len(input.Playlist) > 0 {
+							result, err = q.exportPlaylist(input)
+						} else {
+							result, err = processDownloadTask(process, input)
+						}
 					}
 					for {
-						if saveErr := q.finish(task.ID, result, err); saveErr == nil {
+						var saveErr error
+						if task.SyncQueued {
+							saveErr = q.finishSync(task, result, err)
+						} else {
+							saveErr = q.finish(task.ID, result, err)
+						}
+						if saveErr == nil {
 							break
 						} else {
 							log.Printf("persist download task %d: %v", task.ID, saveErr)

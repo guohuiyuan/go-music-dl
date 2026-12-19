@@ -1,8 +1,11 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
+	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -21,14 +24,15 @@ var (
 )
 
 type queueSongRequest struct {
-	ID     string `json:"id"`
-	Source string `json:"source"`
-	Name   string `json:"name"`
-	Artist string `json:"artist"`
-	Album  string `json:"album"`
-	Cover  string `json:"cover"`
-	Extra  string `json:"extra"`
-	Embed  bool   `json:"embed"`
+	ID       string `json:"id"`
+	Source   string `json:"source"`
+	Name     string `json:"name"`
+	Artist   string `json:"artist"`
+	Album    string `json:"album"`
+	Cover    string `json:"cover"`
+	Extra    string `json:"extra"`
+	Duration int    `json:"duration"`
+	Embed    bool   `json:"embed"`
 }
 
 func RegisterDownloadQueueRoutes(api *gin.RouterGroup, queue *core.DownloadQueue) {
@@ -74,7 +78,7 @@ func RegisterDownloadQueueRoutes(api *gin.RouterGroup, queue *core.DownloadQueue
 				c.JSON(400, gin.H{"error": "歌曲缺少 ID 或音源，或属于本地音乐"})
 				return
 			}
-			inputs = append(inputs, core.DownloadTaskInput{Song: model.Song{ID: s.ID, Source: s.Source, Name: s.Name, Artist: s.Artist, Album: s.Album, Cover: s.Cover, Extra: parseSongExtraQuery(s.Extra)}, Directory: taskDirectory, FilenameTemplate: settings.DownloadFilenameTemplate, Embed: s.Embed})
+			inputs = append(inputs, core.DownloadTaskInput{Song: model.Song{ID: s.ID, Source: s.Source, Name: s.Name, Duration: s.Duration, Artist: s.Artist, Album: s.Album, Cover: s.Cover, Extra: parseSongExtraQuery(s.Extra)}, Directory: taskDirectory, FilenameTemplate: settings.DownloadFilenameTemplate, Embed: s.Embed})
 		}
 		added, err := queue.Enqueue(req.RequestID, inputs)
 		if err != nil {
@@ -126,11 +130,13 @@ func RegisterDownloadQueueRoutes(api *gin.RouterGroup, queue *core.DownloadQueue
 			return
 		}
 		id, err := strconv.ParseUint(c.Param("id"), 10, 32)
-		if err != nil {
+		if (err != nil || id == 0) && (c.Param("id") != "all" || c.Param("action") != "sync") {
 			c.JSON(400, gin.H{"error": "invalid task id"})
 			return
 		}
 		switch c.Param("action") {
+		case "sync":
+			err = queue.QueueSync(uint(id))
 		case "retry":
 			err = queue.Retry(uint(id))
 		case "cancel":
@@ -151,6 +157,43 @@ func RegisterDownloadQueueRoutes(api *gin.RouterGroup, queue *core.DownloadQueue
 }
 
 func processQueuedDownload(input core.DownloadTaskInput) (core.DownloadTaskResult, error) {
+	if input.SyncRetry != nil {
+		return retryWebDAV(input.SyncRetry)
+	}
+	result, err := downloadFromSource(input)
+	if err == nil || !canSwitchDownload(err) || !core.GetWebSettings().AutoSwitchInvalidSources {
+		return result, err
+	}
+	original := input.Song
+	alternate, _, matchErr := selectSwitchSong(original.Name, original.Artist, original.Source, "", original.Duration, true)
+	if matchErr != nil {
+		return result, fmt.Errorf("%w（未找到可信的替代音源）", err)
+	}
+	input.Song = *alternate
+	input.Song.Name, input.Song.Artist = original.Name, original.Artist
+	if original.Album != "" {
+		input.Song.Album = original.Album
+	}
+	result, secondErr := downloadFromSource(input)
+	result.ActualSource = alternate.Source
+	if secondErr != nil {
+		return result, fmt.Errorf("%v；换源至 %s 后失败：%w", err, alternate.Source, secondErr)
+	}
+	return result, nil
+}
+
+// Only retry resolution failures. Never repeat local writes or failed WebDAV requests here.
+func canSwitchDownload(err error) bool {
+	msg := strings.ToLower(err.Error())
+	for _, s := range []string{"webdav", "401", "403", "429", "unauthorized", "forbidden", "vip required", "requires cookie", "版权", "登录", "会员", "timeout", "rate limit"} {
+		if strings.Contains(msg, s) {
+			return false
+		}
+	}
+	return strings.HasPrefix(msg, "audio unavailable from quality ") || strings.Contains(msg, "audio quality") && strings.Contains(msg, "unavailable") || msg == "empty download url" || strings.HasPrefix(msg, "no playable quality") || strings.HasPrefix(msg, "track unavailable")
+}
+
+func downloadFromSource(input core.DownloadTaskInput) (core.DownloadTaskResult, error) {
 	input.Directory = core.DownloadDirOrDefault(input.Directory)
 	song := input.Song
 	settings := core.GetWebSettings()
@@ -185,6 +228,10 @@ func processQueuedDownload(input core.DownloadTaskInput) (core.DownloadTaskResul
 	indexSavedLocalMusicFile(result, input.Directory)
 	if core.WebDAVConfigured(settings) {
 		if err := queueUploadSongToWebDAV(settings, result.Filename, result.Data); err != nil {
+			outcome.SyncPending = "audio"
+			if result.LyricPath != "" && settings.DownloadLyricsToLocal {
+				outcome.SyncPending = "both"
+			}
 			outcome.Warning += " WebDAV: " + err.Error()
 		} else {
 			// 本地 + 云端双写：Path 保留真实本地路径（reveal 可用），云端位置放 RemotePath
@@ -193,10 +240,52 @@ func processQueuedDownload(input core.DownloadTaskInput) (core.DownloadTaskResul
 			if strings.TrimSpace(result.Lyric) != "" && settings.DownloadLyricsToLocal {
 				lrcName := strings.TrimSuffix(result.Filename, path.Ext(result.Filename)) + ".lrc"
 				if err := queueUploadLyricToWebDAV(settings, lrcName, result.Lyric); err != nil {
+					outcome.SyncPending = "lyric"
 					outcome.Warning += " WebDAV lyric: " + err.Error()
 				}
 			}
 		}
 	}
 	return outcome, nil
+}
+
+// Retry from the original local directory, without contacting the music provider.
+func retryWebDAV(task *core.DownloadTask) (core.DownloadTaskResult, error) {
+	out := core.DownloadTaskResult{RemotePath: task.RemotePath, SyncPending: task.SyncPending}
+	settings := core.GetWebSettings()
+	if !core.WebDAVConfigured(settings) {
+		return out, fmt.Errorf("请先启用 WebDAV")
+	}
+	rel, err := filepath.Rel(task.Directory, task.Path)
+	if err != nil || !filepath.IsLocal(rel) || !isLocalMusicAudioFile(rel) {
+		return out, fmt.Errorf("原始文件路径无效")
+	}
+	root, err := os.OpenRoot(task.Directory)
+	if err != nil {
+		return out, err
+	}
+	defer func() { _ = root.Close() }()
+	if task.SyncPending != "lyric" {
+		data, err := root.ReadFile(rel)
+		if err != nil {
+			return out, fmt.Errorf("原始音频不可读：%w", err)
+		}
+		if err = queueUploadSongToWebDAV(settings, rel, data); err != nil {
+			return out, err
+		}
+	}
+	out.RemotePath = "WebDAV:" + path.Join(settings.WebDAVDir, filepath.ToSlash(rel))
+	if task.SyncPending != "audio" {
+		out.SyncPending = "lyric"
+		name := strings.TrimSuffix(rel, filepath.Ext(rel)) + ".lrc"
+		data, err := root.ReadFile(name)
+		if err != nil {
+			return out, fmt.Errorf("原始歌词不可读：%w", err)
+		}
+		if err = queueUploadLyricToWebDAV(settings, name, string(data)); err != nil {
+			return out, err
+		}
+	}
+	out.SyncPending = ""
+	return out, nil
 }

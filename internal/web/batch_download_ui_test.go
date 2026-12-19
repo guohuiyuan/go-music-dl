@@ -35,7 +35,7 @@ func TestBatchDownloadEnqueuesDurableTasks(t *testing.T) {
 	for _, want := range []string{
 		"await confirmBatchDownload(songs.length)",
 		"downloadNoticeDuration()",
-		"enqueueDownloadURLs(songs.map(song => song.url))",
+		"enqueueDownloadURLs(songs.map(song => song.url), songs.map(song => song.duration))",
 		"下载管理",
 		"已加入下载队列",
 		"result.added",

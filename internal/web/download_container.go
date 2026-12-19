@@ -12,13 +12,14 @@ import (
 )
 
 type downloadContainerRequest struct {
-	RequestID string `json:"request_id"`
-	Kind      string `json:"kind"`
-	ID        string `json:"id"`
-	Source    string `json:"source"`
-	Link      string `json:"link"`
-	Creator   string `json:"creator"`
-	Embed     bool   `json:"embed"`
+	PlaylistName string `json:"playlist_name"`
+	RequestID    string `json:"request_id"`
+	Kind         string `json:"kind"`
+	ID           string `json:"id"`
+	Source       string `json:"source"`
+	Link         string `json:"link"`
+	Creator      string `json:"creator"`
+	Embed        bool   `json:"embed"`
 }
 
 const maxSkippedDownloadSongLabels = 5
@@ -67,6 +68,30 @@ func loadDownloadContainerSongs(req downloadContainerRequest) ([]model.Song, err
 }
 
 func registerDownloadContainerRoute(api *gin.RouterGroup, queue *core.DownloadQueue) {
+	api.POST("/api/playback/container", func(c *gin.Context) {
+		if !allowSameOriginWrite(c) {
+			c.JSON(403, gin.H{"error": "forbidden"})
+			return
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
+		var req downloadContainerRequest
+		if c.ShouldBindJSON(&req) != nil {
+			c.JSON(400, gin.H{"error": "无效歌单"})
+			return
+		}
+		songs, err := loadDownloadContainerSongs(req)
+		if err != nil || len(songs) > 20000 {
+			c.JSON(400, gin.H{"error": "读取完整歌单失败或超过 20000 首"})
+			return
+		}
+		rows := make([]gin.H, 0, len(songs))
+		for _, s := range songs {
+			if s.ID != "" && s.Source != "" {
+				rows = append(rows, gin.H{"id": s.ID, "name": s.Name, "artist": s.Artist, "source": s.Source, "album": s.Album, "duration": s.Duration, "cover": s.Cover, "extra": s.Extra})
+			}
+		}
+		c.JSON(200, gin.H{"songs": rows})
+	})
 	api.POST("/api/downloads/queue/container", func(c *gin.Context) {
 		if !allowSameOriginWrite(c) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
@@ -101,12 +126,21 @@ func registerDownloadContainerRoute(api *gin.RouterGroup, queue *core.DownloadQu
 		// 等待/下载中的展示目录由前端按 webSettings.webdavDirectOnly 处理。
 		taskDirectory := core.DownloadDirOrDefault(settings.DownloadDir)
 		inputs := make([]core.DownloadTaskInput, 0, len(songs))
+		var export *core.DownloadTaskInput
+		if name := strings.TrimSpace(req.PlaylistName); name != "" && (!settings.WebDAVDirectOnly || !core.WebDAVConfigured(settings)) {
+			export = &core.DownloadTaskInput{Directory: taskDirectory, Song: model.Song{Name: name}}
+		}
 		local := 0
 		skippedInvalid := 0
 		skippedSongs := make([]string, 0, maxSkippedDownloadSongLabels)
 		for _, song := range songs {
 			if isLocalMusicSource(song.Source) {
 				local++
+				if export != nil {
+					if rel, err := decodeLocalMusicID(song.ID); err == nil && isLocalMusicAudioFile(rel) {
+						export.Playlist = append(export.Playlist, core.PlaylistEntry{Local: rel})
+					}
+				}
 				continue
 			}
 			if strings.TrimSpace(song.ID) == "" || strings.TrimSpace(song.Source) == "" {
@@ -116,9 +150,12 @@ func registerDownloadContainerRoute(api *gin.RouterGroup, queue *core.DownloadQu
 				}
 				continue
 			}
+			if export != nil {
+				export.Playlist = append(export.Playlist, core.PlaylistEntry{Index: len(inputs)})
+			}
 			inputs = append(inputs, core.DownloadTaskInput{Song: song, Directory: taskDirectory, FilenameTemplate: settings.DownloadFilenameTemplate, Embed: req.Embed})
 		}
-		if len(inputs) == 0 {
+		if len(inputs) == 0 && (export == nil || len(export.Playlist) == 0) {
 			if skippedInvalid > 0 {
 				message := fmt.Sprintf("没有可加入下载队列的歌曲，已跳过 %d 首缺少歌曲 ID 或音源的歌曲", skippedInvalid)
 				if len(skippedSongs) > 0 {
@@ -133,12 +170,13 @@ func registerDownloadContainerRoute(api *gin.RouterGroup, queue *core.DownloadQu
 			c.JSON(400, gin.H{"error": "歌单中均为已有本地音乐，无需重复下载"})
 			return
 		}
-		added, err := queue.Enqueue(req.RequestID, inputs)
+		added, err := queue.EnqueuePlaylist(req.RequestID, inputs, export)
 		if err != nil {
 			c.JSON(500, gin.H{"error": "加入队列失败：" + err.Error()})
 			return
 		}
 		c.JSON(http.StatusAccepted, gin.H{
+			"playlist":        export != nil,
 			"added":           added,
 			"existing":        len(inputs) - added,
 			"total":           len(songs),

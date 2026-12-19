@@ -1237,7 +1237,7 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 			return
 		}
 
-		selected, selectedScore, err := findBestSwitchSong(name, artist, current, target, origDuration)
+		selected, selectedScore, err := selectSwitchSong(name, artist, current, target, origDuration, c.Query("auto") == "1")
 		if err != nil {
 			c.JSON(404, gin.H{"error": err.Error()})
 			return
@@ -1945,6 +1945,21 @@ const (
 )
 
 func findBestSwitchSong(name string, artist string, current string, target string, origDuration int) (*model.Song, float64, error) {
+	return selectSwitchSong(name, artist, current, target, origDuration, false)
+}
+
+// Manual search may offer other versions. Automatic replacement must preserve identity.
+func strictSwitchMatch(name, artist string, duration int, song model.Song) bool {
+	a := core.NormalizeText(artist)
+	if a == "" || a == "unknown" || a == "未知歌手" || a != core.NormalizeText(song.Artist) ||
+		core.NormalizeText(name) != core.NormalizeText(song.Name) || song.ID == "" ||
+		song.Source == "spotify" || isTruthyEnvValue(song.Extra["preview_only"]) {
+		return false
+	}
+	return duration <= 0 || song.Duration <= 0 || core.IntAbs(duration-song.Duration) <= 3
+}
+
+func selectSwitchSong(name, artist, current, target string, origDuration int, strict bool) (*model.Song, float64, error) {
 	name = strings.TrimSpace(name)
 	artist = strings.TrimSpace(artist)
 	current = strings.TrimSpace(current)
@@ -1973,6 +1988,15 @@ func findBestSwitchSong(name string, artist string, current string, target strin
 		go func(s string, f func(string) ([]model.Song, error)) {
 			defer wg.Done()
 			sourceCandidates := searchSwitchSourceCandidates(s, f, keyword, name, artist, origDuration)
+			if strict {
+				filtered := sourceCandidates[:0]
+				for _, candidate := range sourceCandidates {
+					if strictSwitchMatch(name, artist, origDuration, candidate.song) {
+						filtered = append(filtered, candidate)
+					}
+				}
+				sourceCandidates = filtered
+			}
 			if len(sourceCandidates) == 0 {
 				return
 			}

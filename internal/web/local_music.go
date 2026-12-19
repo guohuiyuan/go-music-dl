@@ -53,7 +53,7 @@ var localMusicAudioExts = map[string]struct{}{
 	".wma":  {},
 }
 
-var localMusicCoverExts = []string{".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"}
+var localMusicCoverExts = []string{".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp", ".gif"}
 var localMusicLyricExts = []string{".lrc", ".txt", ".lyric"}
 var localMusicMetaCacheMu sync.RWMutex
 var localMusicMetaCache = make(map[string]*localMusicTrack)
@@ -213,6 +213,8 @@ func extractBitrateFromAudioFile(absPath string) int {
 }
 
 func RegisterLocalMusicRoutes(api *gin.RouterGroup) {
+	api.POST("/local_music/lyrics", libraryWrite, importLocalLyrics)
+	api.POST("/local_music/metadata", libraryWrite, scrapeLocalTrack)
 	api.GET("/local_music_page", func(c *gin.Context) {
 		errMsg := ""
 		tracks := []*localMusicTrack{}
@@ -1147,6 +1149,7 @@ func (sidecars sidecarCache) buildTrack(rootAbs, audioPath string) (*localMusicT
 	if probe, err := probeLocalMusicTrack(track); err == nil && probe != nil {
 		applyLocalProbeResult(track, probe)
 	}
+	sidecars.fillTags(track)
 	cacheLocalMusicTrack(rootAbs, track)
 	return track, nil
 }
@@ -1468,7 +1471,7 @@ func (cache sidecarCache) find(audioPath string, exts []string) (string, string,
 	base := strings.TrimSuffix(audioPath, filepath.Ext(audioPath))
 	if cache == nil {
 		for _, ext := range exts {
-			if info, err := os.Stat(base + ext); err == nil && !info.IsDir() {
+			if info, err := os.Lstat(base + ext); err == nil && info.Mode().IsRegular() {
 				return base + ext, ext, true
 			}
 		}
@@ -1483,7 +1486,7 @@ func (cache sidecarCache) find(audioPath string, exts []string) (string, string,
 		files = make(map[string][]string)
 		for _, entry := range entries {
 			ext := strings.ToLower(filepath.Ext(entry.Name()))
-			if entry.IsDir() || (!slices.Contains(localMusicCoverExts, ext) && !slices.Contains(localMusicLyricExts, ext)) {
+			if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || (ext != ".musicdl" && !slices.Contains(localMusicCoverExts, ext) && !slices.Contains(localMusicLyricExts, ext)) {
 				continue
 			}
 			key := strings.ToLower(strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name())))

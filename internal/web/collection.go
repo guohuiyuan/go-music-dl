@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -665,6 +667,7 @@ func RegisterCollectionRoutes(api *gin.RouterGroup) {
 	})
 
 	colAPI := api.Group("/collections")
+	colAPI.POST("/from-queue", libraryWrite, saveQueueCollection)
 
 	colAPI.GET("", func(c *gin.Context) {
 		var collections []Collection
@@ -1018,4 +1021,58 @@ func RegisterCollectionRoutes(api *gin.RouterGroup) {
 		}
 		c.JSON(200, gin.H{"status": "ok"})
 	})
+}
+
+// Save the queue as one transaction. Manual collections read newest first.
+func saveQueueCollection(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<20)
+	var req struct {
+		Name  string
+		Songs []struct {
+			ID, Source, Name, Artist, Album, Cover, Extra string
+			Duration                                      int
+		}
+	}
+	if c.ShouldBindJSON(&req) != nil || strings.TrimSpace(req.Name) == "" || len(req.Name) > 500 || len(req.Songs) == 0 || len(req.Songs) > 20000 {
+		c.JSON(400, gin.H{"error": "请输入歌单名称并选择 1 到 20000 首歌曲"})
+		return
+	}
+	rows := make([]SavedSong, 0, len(req.Songs))
+	seen := map[[2]string]bool{}
+	for _, song := range req.Songs {
+		key := [2]string{strings.TrimSpace(song.Source), strings.TrimSpace(song.ID)}
+		if key[0] == "" || key[1] == "" {
+			c.JSON(400, gin.H{"error": "缺少歌曲 ID 或音源"})
+			return
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		extra := decodeSongExtraMap(song.Extra)
+		if extra == nil {
+			extra = map[string]string{}
+		}
+		if song.Album != "" {
+			extra["album"] = song.Album
+		}
+		metadata, _ := json.Marshal(extra)
+		rows = append(rows, SavedSong{AddedAt: time.Now(), Source: key[0], SongID: key[1], Name: song.Name, Artist: song.Artist, Extra: string(metadata), Cover: song.Cover, Duration: song.Duration})
+	}
+	col := Collection{Name: strings.TrimSpace(req.Name), Kind: collectionKindManual, ContentType: collectionContentPlaylist, Source: "local", Cover: rows[0].Cover}
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&col).Error; err != nil {
+			return err
+		}
+		slices.Reverse(rows)
+		for i := range rows {
+			rows[i].CollectionID = col.ID
+		}
+		return tx.CreateInBatches(rows, 50).Error
+	})
+	if err != nil {
+		c.JSON(500, gin.H{"error": "歌单保存失败"})
+		return
+	}
+	c.JSON(200, gin.H{"id": col.ID, "added": len(rows), "duplicate": len(req.Songs) - len(rows)})
 }

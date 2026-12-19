@@ -214,7 +214,8 @@ func BuildDownloadFilename(song *model.Song, ext string, filenameTemplate string
 	source := ""
 	id := ""
 	if song != nil {
-		if GetWebSettings().NormalizeChineseVariants {
+		settings := GetWebSettings()
+		if settings.NormalizeChineseVariants {
 			song = NormalizeSongForDownload(song)
 		}
 		if strings.TrimSpace(song.Name) != "" {
@@ -224,6 +225,9 @@ func BuildDownloadFilename(song *model.Song, ext string, filenameTemplate string
 			artist = strings.TrimSpace(song.Artist)
 		}
 		albumArtist = downloadAlbumArtist(song)
+		if settings.NormalizeChineseVariants {
+			albumArtist = normalizeVariantText(albumArtist)
+		}
 		album = strings.TrimSpace(song.Album)
 		source = strings.TrimSpace(song.Source)
 		id = strings.TrimSpace(song.ID)

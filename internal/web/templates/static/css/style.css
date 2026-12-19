@@ -4205,3 +4205,43 @@ html[data-theme="dark"] .lan-url-code {
         animation: none !important;
     }
 }
+
+/* Library dialogs use the current player theme. */
+.library-dialog {
+    width: min(480px, calc(100vw - 32px));
+    max-height: 85dvh;
+    overflow: auto;
+    margin: auto;
+    padding: 21px;
+    box-sizing: border-box;
+    color: var(--text-main);
+    background: var(--card-bg, white);
+    border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+    border-radius: 18px;
+    box-shadow: 0 24px 80px #0f172a38;
+    font-size: 14px;
+}
+.library-dialog::backdrop { background: #0f172a73; backdrop-filter: blur(3px); }
+.library-dialog header, .library-dialog form { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; }
+.library-dialog header { justify-content: space-between; font-size: 17px; margin-bottom: 14px; }
+.library-dialog .modal-close { font-size: 22px; position: static; }
+.library-dialog p, .release-details div { line-height: 1.65; font-size: 13px; color: var(--text-sub); margin: 10px 0; overflow-wrap: anywhere; }
+.library-dialog form p { width: 100%; margin: 0; }
+.library-dialog form input, .library-dialog select { color: inherit; background: var(--card-bg); padding: 9px; border-radius: 9px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); min-width: 0; }
+.library-dialog form input { flex: 1; }
+.library-dialog input { accent-color: var(--primary-color); }
+.library-dialog fieldset { border: none; padding: 0; margin: 14px 0 0; }
+.library-dialog fieldset label { display:inline-flex; align-items:center; gap:4px; margin: 9px 12px 0 0; }
+.library-dialog button:disabled { opacity: 0.55; cursor: default; }
+.library-results { max-height: 28dvh; overflow: auto; }
+.library-results label { display: flex; gap: 10px; align-items:center; padding:10px; border-radius:9px; cursor: pointer; line-height:1.5; overflow-wrap:anywhere; }
+.library-results label:hover, .library-results label:has(:checked) { background: color-mix(in srgb, var(--primary-color) 12%, transparent); }
+.release-details { margin:12px 0; }
+.release-details summary { cursor:pointer; color:var(--primary-color); font-weight:600; }
+.release-details div { white-space:pre-wrap; max-height:32dvh; overflow:auto; }
+.aplayer .playback-queue-toolbar { flex-wrap: wrap; }
+.queue-toolbar-actions [hidden] { display:none; }
+
+.library-dialog header .modal-close { border: none; background: transparent; cursor: pointer; }
+.library-dialog fieldset button:enabled { background: var(--primary-strong); color: white; }
+.container-download-button + .btn-pill { margin-top: 6px; width: 100%; justify-content: center; }
