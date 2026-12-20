@@ -3,7 +3,9 @@ param(
     [string]$OutputRoot = "desktop_app\ffmpeg\android",
     [string]$BaseUrl = "https://sourceforge.net/projects/xabe-ffmpeg.mirror/files/executables",
     [string]$AndroidHome = $env:ANDROID_HOME,
-    [string]$AndroidNdkRoot = $env:ANDROID_NDK_ROOT
+    [string]$AndroidNdkRoot = $env:ANDROID_NDK_ROOT,
+    [ValidateSet("armeabi-v7a", "arm64-v8a", "x86", "x86_64")]
+    [string]$Abi
 )
 
 $ErrorActionPreference = "Stop"
@@ -116,6 +118,7 @@ New-Item -ItemType Directory -Path $workRoot -Force | Out-Null
 
 try {
     foreach ($item in $items) {
+        if ($Abi -and $item.Abi -ne $Abi) { continue }
         $zipPath = Join-Path $workRoot $item.Zip
         $extractRoot = Join-Path $workRoot $item.Abi
         $abiRoot = Join-Path $outputRootFull $item.Abi

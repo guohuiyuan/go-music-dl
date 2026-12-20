@@ -49,7 +49,7 @@ jobs:
       - name: Package CLI (macOS)
         run: |
           version="${GITHUB_REF_NAME#v}"
-          if [ -z "$version" ]; then
+          if [[ "$GITHUB_REF_TYPE" != tag || -z "$version" ]]; then
             version="0.1.0"
           fi
 
@@ -109,6 +109,22 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: '1.25'
+          cache: false
+      # Isolate the compiler cache from other jobs building different targets.
+      - name: Locate Go compiler cache
+        id: compiler
+        shell: bash
+        run: |
+          echo "path=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
+      - name: Cache cli compilation
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.compiler.outputs.path }}
+          key: cli-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.version }}-${{ hashFiles('go.sum', 'tools/gio-cmd/go.sum') }}
+          restore-keys: |
+            cli-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.version }}-
+
 
       - name: Download macOS CLI packages
         uses: actions/download-artifact@v4
@@ -121,15 +137,14 @@ jobs:
         uses: goreleaser/goreleaser-action@v5
         with:
           version: "~> v2"
-          args: release --clean
+          # Branch dispatch tests packaging and warms the default branch cache.
+          args: release --clean ${{ !startsWith(github.ref, 'refs/tags/v') && '--snapshot' || '' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # 3. desktop_go release assets, named like .goreleaser.yml archives
   build-desktop-go:
     name: Build desktop_go (${{ matrix.goos }}-${{ matrix.goarch }})
-    needs:
-      - goreleaser
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
@@ -213,7 +228,7 @@ jobs:
         if: matrix.goos == 'linux'
         run: |
           version="${GITHUB_REF_NAME#v}"
-          if [ -z "$version" ]; then
+          if [[ "$GITHUB_REF_TYPE" != tag || -z "$version" ]]; then
             version="0.1.0"
           fi
 
@@ -269,7 +284,7 @@ jobs:
         if: matrix.goos == 'darwin'
         run: |
           version="${GITHUB_REF_NAME#v}"
-          if [ -z "$version" ]; then
+          if [[ "$GITHUB_REF_TYPE" != tag || -z "$version" ]]; then
             version="0.1.0"
           fi
 
@@ -379,46 +394,45 @@ jobs:
 
       - name: Upload desktop_go Artifacts (Linux)
         if: matrix.goos == 'linux'
-        uses: Wandalen/wretry.action@v3.8.0
+        uses: actions/upload-artifact@v4
         with:
-          attempt_limit: 5
-          attempt_delay: 10000
-          action: softprops/action-gh-release@v2
-          with: |
-            files: |
-              ${{ matrix.archive_name }}
-              music-dl-desktop-go-linux-${{ matrix.goarch }}.deb
-              music-dl-desktop-go-linux-${{ matrix.goarch }}.rpm
-              music-dl-desktop-go-linux-${{ matrix.goarch }}.AppImage
+          name: desktop-${{ github.job }}-${{ matrix.goos }}-${{ matrix.goarch }}
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            ${{ matrix.archive_name }}
+            music-dl-desktop-go-linux-${{ matrix.goarch }}.deb
+            music-dl-desktop-go-linux-${{ matrix.goarch }}.rpm
+            music-dl-desktop-go-linux-${{ matrix.goarch }}.AppImage
+
 
       - name: Upload desktop_go Artifacts (macOS)
         if: matrix.goos == 'darwin'
-        uses: Wandalen/wretry.action@v3.8.0
+        uses: actions/upload-artifact@v4
         with:
-          attempt_limit: 5
-          attempt_delay: 10000
-          action: softprops/action-gh-release@v2
-          with: |
-            files: |
-              ${{ matrix.archive_name }}
-              music-dl-desktop-go-macos-${{ matrix.goarch }}.dmg
-              music-dl-desktop-go-macos-${{ matrix.goarch }}.pkg
+          name: desktop-${{ github.job }}-${{ matrix.goos }}-${{ matrix.goarch }}
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            ${{ matrix.archive_name }}
+            music-dl-desktop-go-macos-${{ matrix.goarch }}.dmg
+            music-dl-desktop-go-macos-${{ matrix.goarch }}.pkg
+
 
       - name: Upload desktop_go Artifacts (Windows)
         if: matrix.goos == 'windows'
-        uses: Wandalen/wretry.action@v3.8.0
+        uses: actions/upload-artifact@v4
         with:
-          attempt_limit: 5
-          attempt_delay: 10000
-          action: softprops/action-gh-release@v2
-          with: |
-            files: ${{ matrix.archive_name }}
+          name: desktop-${{ github.job }}-${{ matrix.goos }}-${{ matrix.goarch }}
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            ${{ matrix.archive_name }}
+
 
   # 4. Android APK build via package_app.bat
   build-android-apk:
     name: Build Android APK
-    needs:
-      - goreleaser
     runs-on: windows-latest
     environment: release
     steps:
@@ -431,6 +445,22 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: '1.25'
+          cache: false
+      # Isolate the compiler cache from other jobs building different targets.
+      - name: Locate Go compiler cache
+        id: compiler
+        shell: bash
+        run: |
+          echo "path=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
+      - name: Cache android compilation
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.compiler.outputs.path }}
+          key: android-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.version }}-${{ hashFiles('go.sum', 'tools/gio-cmd/go.sum') }}
+          restore-keys: |
+            android-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.version }}-
+
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -438,68 +468,45 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Install missing Android components
+        shell: pwsh
+        run: |
+          $sdk = $env:ANDROID_HOME
+          if (!$sdk) { $sdk = $env:ANDROID_SDK_ROOT }
+          if (!$sdk) { throw 'Android SDK not found' }
+          $packages = @()
+          if (!(Test-Path "$sdk/platforms/android-33/android.jar")) { $packages += 'platforms;android-33' }
+          if (!(Test-Path "$sdk/build-tools/34.0.0/apksigner.bat")) { $packages += 'build-tools;34.0.0' }
+          if (!(Test-Path "$sdk/platform-tools/adb.exe")) { $packages += 'platform-tools' }
+          $ndk = Get-ChildItem "$sdk/ndk/*/source.properties" -ErrorAction SilentlyContinue |
+            Where-Object { $_.Directory.Name -match '^\d+' -and [int]$Matches[0] -ge 27 } |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$ndk) { $packages += 'ndk;27.0.12077973' }
+          if ($packages.Count) {
+            & "$sdk/cmdline-tools/latest/bin/sdkmanager.bat" @packages
+            if ($LASTEXITCODE) { throw "sdkmanager failed: $LASTEXITCODE" }
+          }
+          "ANDROID_HOME=$sdk" >> $env:GITHUB_ENV
+          "ANDROID_SDK_ROOT=$sdk" >> $env:GITHUB_ENV
+          if ($ndk) { "ANDROID_NDK_ROOT=$($ndk.DirectoryName)" >> $env:GITHUB_ENV }
+
+      - name: Cache Android FFmpeg
+        id: ffmpeg
+        uses: actions/cache@v4
         with:
-          # The action's default still includes the removed legacy "tools" package.
-          packages: platform-tools
-
-      - name: Resolve Android SDK Paths
-        shell: cmd
-        run: |
-          set "SDKMANAGER="
-
-          if not defined SDKMANAGER if defined ANDROID_SDK_ROOT if exist "%ANDROID_SDK_ROOT%\cmdline-tools\latest\bin\sdkmanager.bat" set "SDKMANAGER=%ANDROID_SDK_ROOT%\cmdline-tools\latest\bin\sdkmanager.bat"
-          if not defined SDKMANAGER if defined ANDROID_SDK_ROOT if exist "%ANDROID_SDK_ROOT%\cmdline-tools\bin\sdkmanager.bat" set "SDKMANAGER=%ANDROID_SDK_ROOT%\cmdline-tools\bin\sdkmanager.bat"
-          if not defined SDKMANAGER if defined ANDROID_HOME if exist "%ANDROID_HOME%\cmdline-tools\latest\bin\sdkmanager.bat" set "SDKMANAGER=%ANDROID_HOME%\cmdline-tools\latest\bin\sdkmanager.bat"
-          if not defined SDKMANAGER if defined ANDROID_HOME if exist "%ANDROID_HOME%\cmdline-tools\bin\sdkmanager.bat" set "SDKMANAGER=%ANDROID_HOME%\cmdline-tools\bin\sdkmanager.bat"
-
-          if not defined SDKMANAGER for /f "delims=" %%p in ('where sdkmanager.bat 2^>nul') do if not defined SDKMANAGER set "SDKMANAGER=%%p"
-
-          if not defined SDKMANAGER (
-            echo ERROR: sdkmanager.bat not found after setup-android.
-            where sdkmanager.bat
-            exit /b 1
-          )
-
-          set "DETECTED_ANDROID_HOME="
-          if defined ANDROID_SDK_ROOT if exist "%ANDROID_SDK_ROOT%\cmdline-tools" set "DETECTED_ANDROID_HOME=%ANDROID_SDK_ROOT%"
-          if not defined DETECTED_ANDROID_HOME if defined ANDROID_HOME if exist "%ANDROID_HOME%\cmdline-tools" set "DETECTED_ANDROID_HOME=%ANDROID_HOME%"
-
-          if not defined DETECTED_ANDROID_HOME (
-            for %%I in ("%SDKMANAGER%\..\..\..\..") do set "SDK_ROOT_CANDIDATE1=%%~fI"
-            for %%I in ("%SDKMANAGER%\..\..\..") do set "SDK_ROOT_CANDIDATE2=%%~fI"
-
-            if exist "%SDK_ROOT_CANDIDATE1%\cmdline-tools" (
-              set "DETECTED_ANDROID_HOME=%SDK_ROOT_CANDIDATE1%"
-            ) else (
-              set "DETECTED_ANDROID_HOME=%SDK_ROOT_CANDIDATE2%"
-            )
-          )
-
-          if not exist "%DETECTED_ANDROID_HOME%\platform-tools" mkdir "%DETECTED_ANDROID_HOME%\platform-tools"
-
-          echo SDKMANAGER=%SDKMANAGER%>> %GITHUB_ENV%
-          echo ANDROID_HOME=%DETECTED_ANDROID_HOME%>> %GITHUB_ENV%
-          echo ANDROID_SDK_ROOT=%DETECTED_ANDROID_HOME%>> %GITHUB_ENV%
-
-          echo Using SDKMANAGER=%SDKMANAGER%
-          echo Using ANDROID_HOME=%DETECTED_ANDROID_HOME%
-
-      - name: Install Android Packages
-        shell: cmd
-        run: |
-          if not defined SDKMANAGER (
-            echo ERROR: SDKMANAGER env is empty.
-            exit /b 1
-          )
-          call "%SDKMANAGER%" --licenses < NUL
-          call "%SDKMANAGER%" "platform-tools" "platforms;android-33" "build-tools;34.0.0" "ndk;27.0.12077973"
+          path: desktop_app/ffmpeg/android
+          key: android-ffmpeg-${{ hashFiles('.github/scripts/download_android_ffmpeg.ps1') }}
 
       - name: Download Android FFmpeg binaries
-        shell: powershell
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        shell: pwsh
         run: |
-          .\.github\scripts\download_android_ffmpeg.ps1 -OutputRoot .\desktop_app\ffmpeg\android
+          $scriptPath = (Resolve-Path .github/scripts/download_android_ffmpeg.ps1).Path
+          'armeabi-v7a','arm64-v8a','x86','x86_64' | ForEach-Object -Parallel {
+            $ErrorActionPreference = 'Stop'
+            & $using:scriptPath -Abi $_
+          } -ThrottleLimit 4
+          if ($Error.Count) { throw 'Failed to prepare all four FFmpeg builds' }
 
       - name: Decode Android signing keystore
         shell: powershell
@@ -549,28 +556,16 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: music-dl-android-apk
+          compression-level: 0
           path: |
             music-dl.apk
             music-dl_arm64-v8a.apk
             music-dl_x86_64.apk
 
-      - name: Upload APK to Release
-        uses: Wandalen/wretry.action@v3.8.0
-        with:
-          attempt_limit: 5
-          attempt_delay: 10000
-          action: softprops/action-gh-release@v2
-          with: |
-            files: |
-              music-dl.apk
-              music-dl_arm64-v8a.apk
-              music-dl_x86_64.apk
 
   # 5. iOS app build via Gio UI
   build-ios-app:
     name: Build iOS App
-    needs:
-      - goreleaser
     runs-on: macos-15
     steps:
       - name: Checkout
@@ -599,16 +594,6 @@ jobs:
             music-dl-ios-unsigned.ipa
             music-dl-ios-unsigned.ipa.sha256
 
-      - name: Upload unsigned iOS signing package to Release
-        uses: Wandalen/wretry.action@v3.8.0
-        with:
-          attempt_limit: 5
-          attempt_delay: 10000
-          action: softprops/action-gh-release@v2
-          with: |
-            files: |
-              music-dl-ios-unsigned.ipa
-              music-dl-ios-unsigned.ipa.sha256
 
       - name: Check iOS signing inputs
         id: ios_signing
@@ -664,22 +649,9 @@ jobs:
             music-dl-ios.ipa
             music-dl-ios.ipa.sha256
 
-      - name: Upload iOS App to Release
-        if: steps.ios_signing.outputs.enabled == 'true'
-        uses: Wandalen/wretry.action@v3.8.0
-        with:
-          attempt_limit: 5
-          attempt_delay: 10000
-          action: softprops/action-gh-release@v2
-          with: |
-            files: |
-              music-dl-ios.ipa
-              music-dl-ios.ipa.sha256
 
   # 6. Windows desktop build
   build-windows-desktop:
-    needs:
-      - goreleaser
     runs-on: windows-latest
     strategy:
       matrix:
@@ -695,6 +667,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.25'
+          cache: false
       - uses: dtolnay/rust-toolchain@1.95.0
         with:
           targets: ${{ matrix.target }}
@@ -703,6 +676,7 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: desktop
+          key: ${{ matrix.target }}
 
       - name: Build Go Backend
         run: |
@@ -733,18 +707,17 @@ jobs:
           if ($icon.Size.Width -lt 16 -or $icon.Size.Height -lt 16) { throw "desktop icon is unexpectedly small" }
 
       - name: Upload Artifacts
-        uses: Wandalen/wretry.action@v3.8.0
+        uses: actions/upload-artifact@v4
         with:
-          attempt_limit: 5
-          attempt_delay: 10000
-          action: softprops/action-gh-release@v2
-          with: |
-            files: music-dl-desktop-rust-windows-${{ matrix.arch_name }}.zip
+          name: desktop-${{ github.job }}-${{ matrix.arch_name }}
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            music-dl-desktop-rust-windows-${{ matrix.arch_name }}.zip
+
 
   # 7. macOS desktop build
   build-macos:
-    needs:
-      - goreleaser
     runs-on: macos-latest
     strategy:
       matrix:
@@ -766,6 +739,7 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: desktop
+          key: ${{ matrix.target }}
 
       - name: Install Packaging Tools
         run: brew install create-dmg
@@ -857,20 +831,18 @@ jobs:
           codesign --verify --deep --strict bundle/music-dl-desktop-rust.app
 
       - name: Upload Artifacts
-        uses: Wandalen/wretry.action@v3.8.0
+        uses: actions/upload-artifact@v4
         with:
-          attempt_limit: 5
-          attempt_delay: 10000
-          action: softprops/action-gh-release@v2
-          with: |
-            files: |
-              music-dl-desktop-rust-macos-*.dmg
-              music-dl-desktop-rust-macos-*.pkg
+          name: desktop-${{ github.job }}-${{ matrix.arch_name }}
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            music-dl-desktop-rust-macos-*.dmg
+            music-dl-desktop-rust-macos-*.pkg
+
 
   # 8. Linux desktop build
   build-linux-desktop:
-    needs:
-      - goreleaser
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -888,8 +860,19 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev imagemagick libfuse2 rpm
-          cargo install cargo-deb
-          cargo install cargo-generate-rpm
+
+      - name: Cache Linux packaging utilities
+        id: tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/cargo-deb
+            ~/.cargo/bin/cargo-generate-rpm
+          key: linux-packaging-${{ runner.arch }}-v1
+
+      - name: Install Linux packaging utilities
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked cargo-deb cargo-generate-rpm
 
       - name: Build Go Backend
         run: go build -ldflags "-s -w" -o music-dl ./cmd/music-dl
@@ -939,13 +922,42 @@ jobs:
           rm -rf squashfs-root
 
       - name: Upload Desktop Artifacts
-        uses: Wandalen/wretry.action@v3.8.0
+        uses: actions/upload-artifact@v4
         with:
-          attempt_limit: 5
-          attempt_delay: 10000
-          action: softprops/action-gh-release@v2
-          with: |
-            files: |
-              *.deb
-              *.rpm
-              music-dl-desktop-rust-linux-amd64.AppImage
+          name: desktop-${{ github.job }}
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            *.deb
+            *.rpm
+            music-dl-desktop-rust-linux-amd64.AppImage
+
+  publish-apps:
+    name: Verify and attach application packages
+    needs: [goreleaser, build-desktop-go, build-android-apk, build-ios-app, build-windows-desktop, build-macos, build-linux-desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Check package set
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd packages
+          # GoReleaser already includes the four CLI installers.
+          mkdir -p ../cli
+          mv go-music-dl_darwin_{arm64,amd64}.{pkg,dmg} ../cli/
+          test "$(find . -type f -name '*.apk' | wc -l)" -eq 3
+          test "$(find . -type f -name '*.AppImage' | wc -l)" -eq 2
+          for checksum in *.ipa.sha256; do sha256sum -c "$checksum"; done
+          count=$(find . -type f | wc -l)
+          echo "Assembled $count application files"
+          [[ $count == 26 || $count == 28 ]]
+      - name: Attach packages to the existing CLI release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: packages/*
+          fail_on_unmatched_files: true
