@@ -2,8 +2,10 @@ package core
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/guohuiyuan/music-lib/model"
@@ -273,6 +275,182 @@ func TestSaveDownloadedSongAvoidsFallbackCollisionInBothOrders(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestCommitDownloadTempFileConcurrentWithoutHardLinks(t *testing.T) {
+	t.Run("retries next suffix when concurrent writer creates target", func(t *testing.T) {
+		dir := t.TempDir()
+		origLink := linkDownloadFile
+		origOpen := openExclusiveDownloadFile
+		t.Cleanup(func() {
+			linkDownloadFile = origLink
+			openExclusiveDownloadFile = origOpen
+		})
+
+		targetPath := filepath.Join(dir, "Song.flac")
+		linkDownloadFile = func(oldname, newname string) error {
+			return errors.ErrUnsupported
+		}
+		injected := false
+		openExclusiveDownloadFile = func(path string) (*os.File, error) {
+			if path == targetPath && !injected {
+				injected = true
+				if err := os.WriteFile(targetPath, []byte("other-writer-audio"), 0644); err != nil {
+					t.Fatalf("inject concurrent file: %v", err)
+				}
+			}
+			return origOpen(path)
+		}
+
+		saved, err := saveDownloadedSongToFileWithLyricSidecar(&DownloadedSong{
+			Data:     []byte("new-audio"),
+			Filename: "Song.flac",
+		}, dir, false)
+		if err != nil {
+			t.Fatalf("save failed: %v", err)
+		}
+		wantSecond := filepath.Join(dir, "Song (2).flac")
+		if saved.SavedPath != wantSecond {
+			t.Fatalf("SavedPath = %q, want %q", saved.SavedPath, wantSecond)
+		}
+		gotFirst, err := os.ReadFile(targetPath)
+		if err != nil {
+			t.Fatalf("read existing file: %v", err)
+		}
+		if string(gotFirst) != "other-writer-audio" {
+			t.Fatalf("existing file overwritten: got %q", string(gotFirst))
+		}
+		gotSecond, err := os.ReadFile(saved.SavedPath)
+		if err != nil {
+			t.Fatalf("read second file: %v", err)
+		}
+		if string(gotSecond) != "new-audio" {
+			t.Fatalf("second file content = %q, want new-audio", string(gotSecond))
+		}
+	})
+
+	t.Run("returns explicit error when exclusive create is unsupported", func(t *testing.T) {
+		dir := t.TempDir()
+		origLink := linkDownloadFile
+		origOpen := openExclusiveDownloadFile
+		t.Cleanup(func() {
+			linkDownloadFile = origLink
+			openExclusiveDownloadFile = origOpen
+		})
+
+		linkDownloadFile = func(oldname, newname string) error {
+			return errors.ErrUnsupported
+		}
+		openExclusiveDownloadFile = func(path string) (*os.File, error) {
+			return nil, errors.ErrUnsupported
+		}
+
+		_, err := saveDownloadedSongToFileWithLyricSidecar(&DownloadedSong{
+			Data:     []byte("new-audio"),
+			Filename: "Song.flac",
+		}, dir, false)
+		if !errors.Is(err, errors.ErrUnsupported) {
+			t.Fatalf("err = %v, want errors.ErrUnsupported", err)
+		}
+	})
+}
+
+func TestSaveDownloadedSongAvoidsCrossFormatLyricCollision(t *testing.T) {
+	intro := &model.Song{
+		Name:   "Intro",
+		Artist: "A",
+		Album:  "A - Live",
+	}
+	live := &model.Song{
+		Name:   "Live",
+		Artist: "A",
+		Album:  "",
+	}
+
+	orders := []struct {
+		name      string
+		first     *model.Song
+		firstExt  string
+		firstLrc  string
+		second    *model.Song
+		secondExt string
+		secondLrc string
+	}{
+		{
+			name:      "flac-first-then-mp3",
+			first:     intro,
+			firstExt:  "flac",
+			firstLrc:  "[00:01.00]intro lyric",
+			second:    live,
+			secondExt: "mp3",
+			secondLrc: "[00:01.00]live lyric",
+		},
+		{
+			name:      "mp3-first-then-flac",
+			first:     live,
+			firstExt:  "mp3",
+			firstLrc:  "[00:01.00]live lyric",
+			second:    intro,
+			secondExt: "flac",
+			secondLrc: "[00:01.00]intro lyric",
+		},
+	}
+
+	for _, tc := range orders {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			res1 := &DownloadedSong{
+				Data:     []byte("audio-1"),
+				Filename: BuildDownloadFilename(tc.first, tc.firstExt, "{album}.{ext}"),
+				Lyric:    tc.firstLrc,
+			}
+			res2 := &DownloadedSong{
+				Data:     []byte("audio-2"),
+				Filename: BuildDownloadFilename(tc.second, tc.secondExt, "{album}.{ext}"),
+				Lyric:    tc.secondLrc,
+			}
+
+			saved1, err := saveDownloadedSongToFileWithLyricSidecar(res1, dir, true)
+			if err != nil {
+				t.Fatalf("first save failed: %v", err)
+			}
+			saved2, err := saveDownloadedSongToFileWithLyricSidecar(res2, dir, true)
+			if err != nil {
+				t.Fatalf("second save failed: %v", err)
+			}
+
+			if saved1.LyricPath == "" || saved2.LyricPath == "" {
+				t.Fatalf("missing lyric paths: first=%q second=%q", saved1.LyricPath, saved2.LyricPath)
+			}
+			if saved1.LyricPath == saved2.LyricPath {
+				t.Fatalf("both tracks shared lyric path %q", saved1.LyricPath)
+			}
+			if saved2.Warning != "" {
+				t.Fatalf("unexpected second warning: %q", saved2.Warning)
+			}
+
+			wantLrc1 := strings.TrimSuffix(saved1.SavedPath, filepath.Ext(saved1.SavedPath)) + ".lrc"
+			wantLrc2 := strings.TrimSuffix(saved2.SavedPath, filepath.Ext(saved2.SavedPath)) + ".lrc"
+			if saved1.LyricPath != wantLrc1 || saved2.LyricPath != wantLrc2 {
+				t.Fatalf("lyric paths do not match audio stems: (%q, %q) vs (%q, %q)", saved1.LyricPath, saved2.LyricPath, wantLrc1, wantLrc2)
+			}
+
+			lrcData1, err := os.ReadFile(saved1.LyricPath)
+			if err != nil {
+				t.Fatalf("read first lyric: %v", err)
+			}
+			lrcData2, err := os.ReadFile(saved2.LyricPath)
+			if err != nil {
+				t.Fatalf("read second lyric: %v", err)
+			}
+			if string(lrcData1) != StandardLRCForExport(tc.firstLrc) {
+				t.Fatalf("first lyric = %q, want %q", string(lrcData1), StandardLRCForExport(tc.firstLrc))
+			}
+			if string(lrcData2) != StandardLRCForExport(tc.secondLrc) {
+				t.Fatalf("second lyric = %q, want %q", string(lrcData2), StandardLRCForExport(tc.secondLrc))
+			}
+		})
 	}
 }
 

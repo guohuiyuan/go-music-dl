@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path"
@@ -179,6 +180,24 @@ func TestDownloadSongToWebDAVOnlyUsesPropfindListing(t *testing.T) {
 	}
 	if len(rec.head) != 0 {
 		t.Fatalf("expected no HEAD fallback when PROPFIND works, got %d HEADs: %v", len(rec.head), rec.head)
+	}
+}
+
+func TestDownloadSongToWebDAVOnlyReportsFallbackFilenameConflict(t *testing.T) {
+	intro := &model.Song{ID: "10", Source: "netease", Name: "Intro", Artist: "A", Album: "A - Live"}
+	live := &model.Song{ID: "11", Source: "netease", Name: "Live", Artist: "A", Album: ""}
+	tmpl := "{album}.{ext}"
+
+	existing := BuildDownloadFilename(intro, "flac", tmpl)
+	rec := setupWebDAVDirectTest(t, []string{"/dav/music/" + existing})
+	_ = rec
+
+	result, err := DownloadSongToWebDAVOnly(live, false, false, tmpl)
+	if !errors.Is(err, ErrWebDAVFilenameConflict) {
+		t.Fatalf("err = %v, want ErrWebDAVFilenameConflict (result=%+v)", err, result)
+	}
+	if result != nil && result.Skipped {
+		t.Fatalf("fallback collision must not be treated as Skipped: %+v", result)
 	}
 }
 

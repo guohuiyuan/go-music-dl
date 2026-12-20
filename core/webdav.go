@@ -22,7 +22,10 @@ const (
 	webDAVErrorBodyLimit = 4096
 )
 
-var webDAVHTTPClient = &http.Client{Timeout: webDAVUploadTimeout}
+var (
+	webDAVHTTPClient          = &http.Client{Timeout: webDAVUploadTimeout}
+	ErrWebDAVFilenameConflict = errors.New("webdav filename conflict")
+)
 
 // WebDAVConfigured reports whether WebDAV should be used for downloads.
 func WebDAVConfigured(settings WebSettings) bool {
@@ -117,16 +120,25 @@ func DownloadSongToWebDAVOnly(song *model.Song, withCover, withLyrics bool, file
 	probeWarning := ""
 	probeExts := []string{"flac", "mp3", "m4a", "wav", "ogg", "wma", "aac"}
 	probeCandidates := make([]string, 0, len(probeExts))
+	usedFallback := false
 	for _, ext := range probeExts {
-		probe := BuildDownloadFilename(song, ext, filenameTemplate)
+		probe, fallback := buildDownloadFilenameWithFallback(song, ext, filenameTemplate)
 		if strings.TrimSpace(probe) != "" {
 			probeCandidates = append(probeCandidates, probe)
+			if fallback {
+				usedFallback = true
+			}
 		}
 	}
 	if len(probeCandidates) > 0 {
 		probeName, probeWarning = probeWebDAVExistingFile(settings, probeCandidates)
 	}
 	if probeName != "" {
+		if usedFallback {
+			conflictErr := fmt.Errorf("%w: fallback path %s already exists on WebDAV", ErrWebDAVFilenameConflict, probeName)
+			_ = SaveDownloadRecordWithoutDedup(song.Name, song.Artist, song.Source, DownloadStatusFailed, conflictErr.Error())
+			return nil, conflictErr
+		}
 		// 只写展示用的下载历史，不写本地文件去重表（云端记录没有本地 RelPath，
 		// 写入会覆盖用户本地文件的真实路径，导致切回本地模式后被误判已下载）。
 		_ = SaveDownloadRecordWithoutDedup(song.Name, song.Artist, song.Source, DownloadStatusSkipped, "")

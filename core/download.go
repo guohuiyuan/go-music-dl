@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -191,18 +192,36 @@ func saveDownloadedSongToFileWithLyricSidecar(result *DownloadedSong, outDir str
 		return nil, err
 	}
 
-	fileName, filePath, err = commitDownloadTempFile(temporaryPath, targetDir, fileName)
+	lrc := ""
+	if exportLyrics && strings.TrimSpace(result.Lyric) != "" {
+		lrc = StandardLRCForExport(result.Lyric)
+	}
+
+	var lyricPath string
+	fileName, filePath, lyricPath, err = commitDownloadTempFile(temporaryPath, targetDir, fileName, lrc)
 	if err != nil {
 		return nil, err
 	}
 
 	result.Filename = fileName
 	result.SavedPath = filePath
-	saveDownloadedSongLyricSidecar(result, exportLyrics)
+	if lyricPath != "" {
+		result.LyricPath = lyricPath
+	} else {
+		saveDownloadedSongLyricSidecar(result, exportLyrics)
+	}
 	return result, nil
 }
 
-func commitDownloadTempFile(tempPath, targetDir, fileName string) (string, string, error) {
+var (
+	linkDownloadFile          = os.Link
+	openExclusiveDownloadFile = func(path string) (*os.File, error) {
+		return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	}
+	downloadAudioExts = []string{".flac", ".mp3", ".m4a", ".wav", ".ogg", ".wma", ".aac"}
+)
+
+func commitDownloadTempFile(tempPath, targetDir, fileName, lrc string) (string, string, string, error) {
 	dir := filepath.Dir(fileName)
 	base := filepath.Base(fileName)
 	ext := filepath.Ext(base)
@@ -219,24 +238,116 @@ func commitDownloadTempFile(tempPath, targetDir, fileName string) (string, strin
 			}
 		}
 		candidatePath := filepath.Join(targetDir, candidateRel)
-		if err := os.Link(tempPath, candidatePath); err == nil {
-			return candidateRel, candidatePath, nil
-		} else if errors.Is(err, os.ErrExist) {
+		candidateLrcPath := ""
+		claimedLrc := false
+
+		if lrc != "" {
+			hasSibling, siblingErr := hasSiblingAudioFile(candidatePath)
+			if siblingErr != nil {
+				return "", "", "", siblingErr
+			}
+			if hasSibling {
+				continue
+			}
+			lrcPath := strings.TrimSuffix(candidatePath, filepath.Ext(candidatePath)) + ".lrc"
+			if err := writeNewFile(lrcPath, []byte(lrc), 0644); err == nil {
+				candidateLrcPath = lrcPath
+				claimedLrc = true
+			} else if errors.Is(err, os.ErrExist) {
+				if attempt > 1 {
+					continue
+				}
+				hasSibling, siblingErr := hasSiblingAudioFile(candidatePath)
+				if siblingErr != nil {
+					return "", "", "", siblingErr
+				}
+				if hasSibling {
+					continue
+				}
+			}
+		}
+
+		err := linkDownloadFile(tempPath, candidatePath)
+		if err == nil {
+			return candidateRel, candidatePath, candidateLrcPath, nil
+		}
+		if errors.Is(err, os.ErrExist) {
+			if claimedLrc {
+				_ = os.Remove(candidateLrcPath)
+			}
 			continue
-		} else if _, statErr := os.Stat(candidatePath); statErr == nil {
+		}
+
+		copyErr := commitExclusiveCopy(tempPath, candidatePath)
+		if copyErr == nil {
+			return candidateRel, candidatePath, candidateLrcPath, nil
+		}
+		if claimedLrc {
+			_ = os.Remove(candidateLrcPath)
+		}
+		if errors.Is(copyErr, os.ErrExist) {
 			continue
-		} else if !os.IsNotExist(statErr) {
-			return "", "", statErr
-		} else if renameErr := os.Rename(tempPath, candidatePath); renameErr == nil {
-			return candidateRel, candidatePath, nil
-		} else {
-			return "", "", renameErr
+		}
+		return "", "", "", copyErr
+	}
+	return "", "", "", fmt.Errorf("too many filename collisions for %s", fileName)
+}
+
+func hasSiblingAudioFile(candidatePath string) (bool, error) {
+	ext := filepath.Ext(candidatePath)
+	stemPath := strings.TrimSuffix(candidatePath, ext)
+	lowerExt := strings.ToLower(ext)
+	for _, otherExt := range downloadAudioExts {
+		if otherExt == lowerExt {
+			continue
+		}
+		if _, err := os.Stat(stemPath + otherExt); err == nil {
+			return true, nil
+		} else if !os.IsNotExist(err) {
+			return false, err
 		}
 	}
-	return "", "", fmt.Errorf("too many filename collisions for %s", fileName)
+	return false, nil
+}
+
+func commitExclusiveCopy(tempPath, candidatePath string) error {
+	dst, err := openExclusiveDownloadFile(candidatePath)
+	if err != nil {
+		return err
+	}
+	keep := false
+	defer func() {
+		_ = dst.Close()
+		if !keep {
+			_ = os.Remove(candidatePath)
+		}
+	}()
+
+	src, err := os.Open(tempPath)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+
+	if _, err := io.Copy(dst, src); err != nil {
+		return err
+	}
+	if err := dst.Sync(); err != nil {
+		return err
+	}
+	if err := dst.Close(); err != nil {
+		return err
+	}
+	keep = true
+	return nil
 }
 
 func BuildDownloadFilename(song *model.Song, ext string, filenameTemplate string) string {
+	filename, _ := buildDownloadFilenameWithFallback(song, ext, filenameTemplate)
+	return filename
+}
+
+func buildDownloadFilenameWithFallback(song *model.Song, ext string, filenameTemplate string) (string, bool) {
 	template := strings.TrimSpace(filenameTemplate)
 	if template == "" {
 		template = DefaultDownloadFilenameTemplate
@@ -318,7 +429,9 @@ func BuildDownloadFilename(song *model.Song, ext string, filenameTemplate string
 		}
 	}
 
+	usedFallback := false
 	if filePart == "" || filePart == "." || filePart == ".." {
+		usedFallback = true
 		fallback := sanitizeDownloadPathSegment(replacer.Replace(strings.TrimSpace(DefaultDownloadFilenameTemplate)))
 		if fallback == "" || fallback == "." || fallback == ".." {
 			fallback = "download"
@@ -329,7 +442,7 @@ func BuildDownloadFilename(song *model.Song, ext string, filenameTemplate string
 		filePart = sanitizeDownloadPathSegment(fallback)
 	}
 
-	return filepath.Join(append(dirParts, filePart)...)
+	return filepath.Join(append(dirParts, filePart)...), usedFallback
 }
 
 func downloadAlbumArtist(song *model.Song) string {
