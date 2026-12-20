@@ -125,7 +125,6 @@ jobs:
           restore-keys: |
             cli-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.version }}-
 
-
       - name: Download macOS CLI packages
         uses: actions/download-artifact@v4
         with:
@@ -405,7 +404,6 @@ jobs:
             music-dl-desktop-go-linux-${{ matrix.goarch }}.rpm
             music-dl-desktop-go-linux-${{ matrix.goarch }}.AppImage
 
-
       - name: Upload desktop_go Artifacts (macOS)
         if: matrix.goos == 'darwin'
         uses: actions/upload-artifact@v4
@@ -418,7 +416,6 @@ jobs:
             music-dl-desktop-go-macos-${{ matrix.goarch }}.dmg
             music-dl-desktop-go-macos-${{ matrix.goarch }}.pkg
 
-
       - name: Upload desktop_go Artifacts (Windows)
         if: matrix.goos == 'windows'
         uses: actions/upload-artifact@v4
@@ -428,7 +425,6 @@ jobs:
           compression-level: 0
           path: |
             ${{ matrix.archive_name }}
-
 
   # 4. Android APK build via package_app.bat
   build-android-apk:
@@ -460,7 +456,6 @@ jobs:
           key: android-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.version }}-${{ hashFiles('go.sum', 'tools/gio-cmd/go.sum') }}
           restore-keys: |
             android-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.version }}-
-
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -499,14 +494,19 @@ jobs:
 
       - name: Download Android FFmpeg binaries
         if: steps.ffmpeg.outputs.cache-hit != 'true'
-        shell: pwsh
+        shell: python
         run: |
-          $scriptPath = (Resolve-Path .github/scripts/download_android_ffmpeg.ps1).Path
-          'armeabi-v7a','arm64-v8a','x86','x86_64' | ForEach-Object -Parallel {
-            $ErrorActionPreference = 'Stop'
-            & $using:scriptPath -Abi $_
-          } -ThrottleLimit 4
-          if ($Error.Count) { throw 'Failed to prepare all four FFmpeg builds' }
+          import concurrent.futures
+          import subprocess
+
+          def prepare(abi):
+              subprocess.run([
+                  "pwsh", "-NoProfile", "-File", ".github/scripts/download_android_ffmpeg.ps1",
+                  "-Abi", abi,
+              ], check=True)
+
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              list(pool.map(prepare, ["armeabi-v7a", "arm64-v8a", "x86", "x86_64"]))
 
       - name: Decode Android signing keystore
         shell: powershell
@@ -562,7 +562,6 @@ jobs:
             music-dl_arm64-v8a.apk
             music-dl_x86_64.apk
 
-
   # 5. iOS app build via Gio UI
   build-ios-app:
     name: Build iOS App
@@ -593,7 +592,6 @@ jobs:
           path: |
             music-dl-ios-unsigned.ipa
             music-dl-ios-unsigned.ipa.sha256
-
 
       - name: Check iOS signing inputs
         id: ios_signing
@@ -648,7 +646,6 @@ jobs:
           path: |
             music-dl-ios.ipa
             music-dl-ios.ipa.sha256
-
 
   # 6. Windows desktop build
   build-windows-desktop:
@@ -714,7 +711,6 @@ jobs:
           compression-level: 0
           path: |
             music-dl-desktop-rust-windows-${{ matrix.arch_name }}.zip
-
 
   # 7. macOS desktop build
   build-macos:
@@ -840,7 +836,6 @@ jobs:
             music-dl-desktop-rust-macos-*.dmg
             music-dl-desktop-rust-macos-*.pkg
 
-
   # 8. Linux desktop build
   build-linux-desktop:
     runs-on: ubuntu-latest
@@ -928,8 +923,8 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           path: |
-            *.deb
-            *.rpm
+            music-dl-desktop-rust-linux-amd64.deb
+            music-dl-desktop-rust-linux-amd64.rpm
             music-dl-desktop-rust-linux-amd64.AppImage
 
   publish-apps:
