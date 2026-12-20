@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 jobs:
-  # 1. Build macOS CLI installer packages for GoReleaser extra files
+  # 1. Build macOS CLI installers independently of GoReleaser.
   build-cli-macos-packages:
     name: Build CLI macOS packages (${{ matrix.goarch }})
     runs-on: ${{ matrix.runner }}
@@ -89,6 +89,8 @@ jobs:
       - name: Upload CLI macOS packages
         uses: actions/upload-artifact@v4
         with:
+          compression-level: 0
+          if-no-files-found: error
           name: cli-macos-packages-${{ matrix.goarch }}
           path: |
             go-music-dl_darwin_${{ matrix.goarch }}.dmg
@@ -96,8 +98,6 @@ jobs:
 
   # 2. CLI release by GoReleaser
   goreleaser:
-    needs:
-      - build-cli-macos-packages
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -124,13 +124,6 @@ jobs:
           key: cli-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.version }}-${{ hashFiles('go.sum', 'tools/gio-cmd/go.sum') }}
           restore-keys: |
             cli-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.version }}-
-
-      - name: Download macOS CLI packages
-        uses: actions/download-artifact@v4
-        with:
-          pattern: cli-macos-packages-*
-          path: extra-release-assets
-          merge-multiple: true
 
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v5
@@ -928,8 +921,8 @@ jobs:
             music-dl-desktop-rust-linux-amd64.AppImage
 
   publish-apps:
-    name: Verify and attach application packages
-    needs: [goreleaser, build-desktop-go, build-android-apk, build-ios-app, build-windows-desktop, build-macos, build-linux-desktop]
+    name: Verify and attach installers and applications
+    needs: [goreleaser, build-cli-macos-packages, build-desktop-go, build-android-apk, build-ios-app, build-windows-desktop, build-macos, build-linux-desktop]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -941,15 +934,13 @@ jobs:
         run: |
           set -euo pipefail
           cd packages
-          # GoReleaser already includes the four CLI installers.
-          mkdir -p ../cli
-          mv go-music-dl_darwin_{arm64,amd64}.{pkg,dmg} ../cli/
+          for file in go-music-dl_darwin_{arm64,amd64}.{pkg,dmg}; do test -s "$file"; done
           test "$(find . -type f -name '*.apk' | wc -l)" -eq 3
           test "$(find . -type f -name '*.AppImage' | wc -l)" -eq 2
           for checksum in *.ipa.sha256; do sha256sum -c "$checksum"; done
           count=$(find . -type f | wc -l)
-          echo "Assembled $count application files"
-          [[ $count == 26 || $count == 28 ]]
+          echo "Assembled $count installer and application files"
+          [[ $count == 30 || $count == 32 ]]
       - name: Attach packages to the existing CLI release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2

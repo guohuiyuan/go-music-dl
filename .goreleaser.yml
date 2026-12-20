@@ -66,9 +66,6 @@ changelog:
 
 release:
   mode: append
-  extra_files:
-    - glob: ./extra-release-assets/go-music-dl_darwin_*.dmg
-    - glob: ./extra-release-assets/go-music-dl_darwin_*.pkg
 
 archives:
   # Linux & macOS 打包格式 (tar.gz)
