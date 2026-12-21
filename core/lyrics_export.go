@@ -15,9 +15,10 @@ const (
 )
 
 var (
-	lrcTimingTokenRe     = regexp.MustCompile(`\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]`)
-	lrcTimingLineStartRe = regexp.MustCompile(`^(?:\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\])+`)
-	lrcMetadataLineRe    = regexp.MustCompile(`^\[[A-Za-z][A-Za-z0-9_-]*:[^\]]*\]$`)
+	lrcTimingTokenRe         = regexp.MustCompile(`\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]`)
+	lrcEnhancedTimingTokenRe = regexp.MustCompile(`<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>`)
+	lrcTimingLineStartRe     = regexp.MustCompile(`^(?:\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]\s*)+`)
+	lrcMetadataLineRe        = regexp.MustCompile(`^\[[A-Za-z][A-Za-z0-9_-]*:[^\]]*\]$`)
 )
 
 // StandardLRCForExport converts provider-specific karaoke timing into a
@@ -54,9 +55,11 @@ func LRCForExport(raw, format string) string {
 			lines = append(lines, line)
 			continue
 		}
+		prefix := strings.Join(lrcTimingTokenRe.FindAllString(start, -1), "")
 		text := lrcTimingTokenRe.ReplaceAllString(line[len(start):], "")
+		text = lrcEnhancedTimingTokenRe.ReplaceAllString(text, "")
 		text = strings.TrimSpace(text)
-		lines = append(lines, start+text)
+		lines = append(lines, prefix+text)
 	}
 	if len(lines) == 0 {
 		return ""
