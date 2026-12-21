@@ -1570,23 +1570,7 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 			c.String(404, "Lyric not found")
 			return
 		}
-		if saveLocal {
-			standardLRC := core.StandardLRCForExport(lrc)
-			if standardLRC == "" {
-				c.String(http.StatusNotFound, "Lyric not found")
-				return
-			}
-			filename := lyricDownloadFilename(song)
-			c.Header("X-Lyric-Format", classifyLyricFormat(standardLRC))
-			saveWebAssetRelativeResponse(c, filename, []byte(standardLRC))
-			return
-		}
-		lrc = formatLyricForMode(lrc, c.DefaultQuery("format", "auto"))
-		c.Header("X-Lyric-Format", classifyLyricFormat(lrc))
-
-		filename := lyricDownloadFilename(song)
-		setDownloadHeader(c, filename)
-		c.String(200, lrc)
+		serveLyricDownload(c, lrc, lyricDownloadFilename(song), saveLocal)
 	}
 	api.GET("/download_lrc", downloadLRCHandler)
 	api.POST("/download_lrc", downloadLRCHandler)
@@ -1909,6 +1893,29 @@ func lyricSongFromQuery(c *gin.Context) *model.Song {
 		Duration: duration,
 		Extra:    parseSongExtraQuery(c.Query("extra")),
 	}
+}
+
+// UI downloads opt into the saved format. Keep explicit playback and API
+// formats independent so changing the export setting cannot strip their timing.
+func serveLyricDownload(c *gin.Context, raw, filename string, saveLocal bool) {
+	mode := c.DefaultQuery("format", "auto")
+	var lrc string
+	if saveLocal || mode == "export" {
+		lrc = core.LRCForExport(raw, core.GetWebSettings().LyricSaveFormat)
+	} else {
+		lrc = formatLyricForMode(raw, mode)
+	}
+	if lrc == "" {
+		c.String(http.StatusNotFound, "Lyric not found")
+		return
+	}
+	c.Header("X-Lyric-Format", classifyLyricFormat(lrc))
+	if saveLocal {
+		saveWebAssetRelativeResponse(c, filename, []byte(lrc))
+		return
+	}
+	setDownloadHeader(c, filename)
+	c.String(http.StatusOK, lrc)
 }
 
 func lyricDownloadFilename(song *model.Song) string {

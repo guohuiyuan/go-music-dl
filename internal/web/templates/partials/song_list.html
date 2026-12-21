@@ -284,7 +284,7 @@
                     </button>
                     <div class="action-more-menu" role="menu" hidden>
                         {{ if index .Extra "lyric" }}
-                        <a href="{{$.Root}}/download_lrc?id={{.ID}}&source={{.Source}}&name={{.Name}}&artist={{.Artist}}&album={{.Album}}&duration={{.Duration}}&extra={{urlquery (tojson .Extra)}}"
+                        <a href="{{$.Root}}/download_lrc?format=export&id={{.ID}}&source={{.Source}}&name={{.Name}}&artist={{.Artist}}&album={{.Album}}&duration={{.Duration}}&extra={{urlquery (tojson .Extra)}}"
                            id="lrc-{{.ID}}" class="btn-circle btn-dl btn-lyric" title="下载歌词" target="_blank" rel="noopener">
                             <i class="fa-solid fa-file-lines"></i>
                         </a>
@@ -355,7 +355,7 @@
                         </a>
                         {{ end }}
 
-                        <a href="{{$.Root}}/download_lrc?id={{.ID}}&source={{.Source}}&name={{.Name}}&artist={{.Artist}}&album={{.Album}}&duration={{.Duration}}&extra={{urlquery (tojson .Extra)}}"
+                        <a href="{{$.Root}}/download_lrc?format=export&id={{.ID}}&source={{.Source}}&name={{.Name}}&artist={{.Artist}}&album={{.Album}}&duration={{.Duration}}&extra={{urlquery (tojson .Extra)}}"
                            id="lrc-{{.ID}}" class="btn-circle btn-dl btn-lyric" title="下载歌词" target="_blank" rel="noopener">
                             <i class="fa-solid fa-file-lines"></i>
                         </a>

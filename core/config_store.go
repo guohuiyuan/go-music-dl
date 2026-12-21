@@ -60,6 +60,8 @@ type WebSettings struct {
 	// 开启后音频不落本地磁盘、只直传云端。老用户数据库中不存在该字段，
 	// 反序列化后为 false，与旧行为（本地保存 + 同步上传）完全兼容。
 	WebDAVDirectOnly         bool              `json:"webdavDirectOnly"`
+	GenerateAlbumM3U8        bool              `json:"generateAlbumM3U8"`
+	LyricSaveFormat          string            `json:"lyricSaveFormat"`
 	DownloadLyricsToLocal    bool              `json:"downloadLyricsToLocal"`
 	DownloadDir              string            `json:"downloadDir"`
 	DownloadFilenameTemplate string            `json:"downloadFilenameTemplate"`
@@ -242,6 +244,8 @@ func defaultWebSettings() WebSettings {
 		EmbedDownload:            true,
 		DownloadToLocal:          false,
 		WebDAVDirectOnly:         false,
+		GenerateAlbumM3U8:        true,
+		LyricSaveFormat:          LyricSaveLine,
 		DownloadLyricsToLocal:    false,
 		DownloadDir:              DefaultWebDownloadDir,
 		DownloadFilenameTemplate: DefaultDownloadFilenameTemplate,
@@ -296,6 +300,9 @@ func normalizeWebSettings(settings WebSettings) WebSettings {
 	settings.DownloadFilenameTemplate = strings.TrimSpace(settings.DownloadFilenameTemplate)
 	if settings.DownloadFilenameTemplate == "" {
 		settings.DownloadFilenameTemplate = DefaultDownloadFilenameTemplate
+	}
+	if settings.LyricSaveFormat != LyricSaveWord {
+		settings.LyricSaveFormat = LyricSaveLine
 	}
 	settings.DefaultAudioQuality = normalizeDefaultAudioQuality(settings.DefaultAudioQuality)
 	settings.AudioQualityDefaults = normalizeAudioQualityDefaults(settings.AudioQualityDefaults)

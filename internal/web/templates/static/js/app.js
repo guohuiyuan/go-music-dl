@@ -126,6 +126,8 @@ let webSettings = {
   requireAuth: false,
   aiTokenRequired: false,
   downloadLyricsToLocal: false,
+  generateAlbumM3U8: true,
+  lyricSaveFormat: "line",
   webdavDirectOnly: false,
   downloadDir: "data/downloads",
   downloadFilenameTemplate: "{name} - {artist}",
@@ -188,6 +190,8 @@ function normalizeWebSettings(raw) {
     requireAuth: false,
     aiTokenRequired: false,
     downloadLyricsToLocal: false,
+    generateAlbumM3U8: true,
+    lyricSaveFormat: "line",
     webdavDirectOnly: false,
     downloadDir: "data/downloads",
     downloadFilenameTemplate: "{name} - {artist}",
@@ -244,6 +248,10 @@ function normalizeWebSettings(raw) {
 
   if (typeof raw.embedDownload === "boolean") {
     next.embedDownload = raw.embedDownload;
+  }
+  if (raw.lyricSaveFormat === "word") next.lyricSaveFormat = "word";
+  if (typeof raw.generateAlbumM3U8 === "boolean") {
+    next.generateAlbumM3U8 = raw.generateAlbumM3U8;
   }
   if (typeof raw.downloadLyricsToLocal === "boolean") {
     next.downloadLyricsToLocal = raw.downloadLyricsToLocal;
@@ -1529,6 +1537,10 @@ function applyWebSettings(settings) {
   if (webdavDirectOnlyToggle) {
     webdavDirectOnlyToggle.checked = webSettings.webdavDirectOnly;
   }
+  const lyricFormat = document.getElementById("setting-lyric-save-format");
+  if (lyricFormat) lyricFormat.value = webSettings.lyricSaveFormat;
+  const albumM3U8Toggle = document.getElementById("setting-generate-album-m3u8");
+  if (albumM3U8Toggle) albumM3U8Toggle.checked = webSettings.generateAlbumM3U8;
   const downloadLyricsToggle = document.getElementById(
     "setting-download-lyrics-to-local",
   );
@@ -2163,7 +2175,7 @@ function lyricURLsForSong(song) {
   return {
     line: buildLyricRequestURL(song, "lyric", "line"),
     auto: buildLyricRequestURL(song, "lyric", "auto"),
-    download: buildLyricRequestURL(song, "download_lrc", "auto"),
+    download: buildLyricRequestURL(song, "download_lrc", "export"),
   };
 }
 
@@ -7630,6 +7642,10 @@ async function saveCookies() {
       aiTokenRequired: webSettings.aiTokenRequired,
       embedDownload: !!document.getElementById("setting-embed-download")
         ?.checked,
+      lyricSaveFormat: document.getElementById("setting-lyric-save-format")
+        ?.value ?? webSettings.lyricSaveFormat,
+      generateAlbumM3U8: document.getElementById("setting-generate-album-m3u8")
+        ?.checked ?? webSettings.generateAlbumM3U8,
       downloadLyricsToLocal: !!document.getElementById(
         "setting-download-lyrics-to-local",
       )?.checked,

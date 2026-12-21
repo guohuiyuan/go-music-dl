@@ -22,6 +22,33 @@ func TestStandardLRCForExport(t *testing.T) {
 	}
 }
 
+func TestLyricSaveFormat(t *testing.T) {
+	const raw = "[ti:Test]\n[00:01.00]你[00:01.50]好[00:02.00]\n[00:01.00]Hello"
+	const word = "[ti:Test]\r\n[00:01.00]你[00:01.50]好[00:02.00]\r\n[00:01.00]Hello\r\n"
+	const line = "[ti:Test]\r\n[00:01.00]你好\r\n[00:01.00]Hello\r\n"
+	for mode, want := range map[string]string{LyricSaveLine: line, LyricSaveWord: word, "invalid": line} {
+		if got := LRCForExport(raw, mode); got != want {
+			t.Errorf("%s: got %q, want %q", mode, got, want)
+		}
+		if got := LRCForExport(line, mode); got != line {
+			t.Errorf("unexpected change to line-only source: %q", got)
+		}
+	}
+	setLyricSidecarSettingForTest(t, true)
+	settings := GetWebSettings()
+	settings.LyricSaveFormat = LyricSaveWord
+	if err := SaveWebSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := saveDownloadedSongToFile(&DownloadedSong{Filename: "song.mp3", Data: []byte("audio"), Lyric: raw}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(saved.LyricPath); err != nil || string(b) != word {
+		t.Fatalf("word sidecar %q: %v", b, err)
+	}
+}
+
 func TestSaveDownloadedSongLyricSidecarWhenEnabled(t *testing.T) {
 	setLyricSidecarSettingForTest(t, true)
 	outDir := t.TempDir()

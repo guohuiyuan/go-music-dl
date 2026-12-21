@@ -1674,20 +1674,17 @@ func serveLocalMusicLyric(c *gin.Context, song *model.Song, download bool, saveL
 		return
 	}
 
+	if download {
+		local := len(saveLocal) > 0 && saveLocal[0]
+		filename := localMusicLyricFilename(track)
+		if local {
+			filename = localMusicLyricSidecarFilename(track)
+		}
+		serveLyricDownload(c, lyrics, filename, local)
+		return
+	}
 	lyrics = formatLyricForMode(lyrics, c.DefaultQuery("format", "auto"))
 	c.Header("X-Lyric-Format", classifyLyricFormat(lyrics))
-	if download {
-		if len(saveLocal) > 0 && saveLocal[0] {
-			standardLRC := core.StandardLRCForExport(lyrics)
-			if standardLRC == "" {
-				c.String(http.StatusNotFound, "Lyric not found")
-				return
-			}
-			saveWebAssetRelativeResponse(c, localMusicLyricSidecarFilename(track), []byte(standardLRC))
-			return
-		}
-		setDownloadHeader(c, localMusicLyricFilename(track))
-	}
 	c.String(http.StatusOK, lyrics)
 }
 

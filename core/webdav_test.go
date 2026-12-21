@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -8,6 +9,47 @@ import (
 	"sync"
 	"testing"
 )
+
+func TestWebDAVLyricFormatsAndDirectConflict(t *testing.T) {
+	bodies := make(chan string, 3)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			if r.Header.Get("If-None-Match") == "*" {
+				w.WriteHeader(http.StatusPreconditionFailed)
+				return
+			}
+			data, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+			}
+			bodies <- string(data)
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer server.Close()
+	s := WebSettings{WebDAVEnabled: true, WebDAVURL: server.URL}
+	const raw = "[00:01.00]你[00:02.00]好"
+	for mode, want := range map[string]string{LyricSaveLine: "[00:01.00]你好\r\n", LyricSaveWord: raw + "\r\n"} {
+		s.LyricSaveFormat = mode
+		if err := UploadLyricToWebDAV(s, "new.lrc", raw); err != nil {
+			t.Fatal(err)
+		}
+		if got := <-bodies; got != want {
+			t.Fatalf("%s got %q", mode, got)
+		}
+	}
+	s.LyricSaveFormat = LyricSaveLine
+	if err := UploadSavedLyricToWebDAV(s, "retry.lrc", []byte(raw)); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-bodies; got != raw {
+		t.Fatalf("retry reformatted lyrics %q", got)
+	}
+	s.WebDAVDirectOnly = true
+	if err := UploadSongToWebDAV(s, "existing.mp3", []byte("audio")); !errors.Is(err, ErrWebDAVFilenameConflict) {
+		t.Fatal(err)
+	}
+}
 
 func TestUploadSongToWebDAVCreatesDirectoriesAndUploads(t *testing.T) {
 	var (

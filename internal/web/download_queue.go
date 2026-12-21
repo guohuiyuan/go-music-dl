@@ -21,6 +21,7 @@ var (
 	queueDownloadWithDedupCheck   = core.DownloadWithDedupCheckWithTemplate
 	queueUploadSongToWebDAV       = core.UploadSongToWebDAV
 	queueUploadLyricToWebDAV      = core.UploadLyricToWebDAV
+	queueUploadSavedLyricToWebDAV = core.UploadSavedLyricToWebDAV
 )
 
 type queueSongRequest struct {
@@ -282,7 +283,7 @@ func retryWebDAV(task *core.DownloadTask) (core.DownloadTaskResult, error) {
 		if err != nil {
 			return out, fmt.Errorf("原始歌词不可读：%w", err)
 		}
-		if err = queueUploadLyricToWebDAV(settings, name, string(data)); err != nil {
+		if err = queueUploadSavedLyricToWebDAV(settings, name, data); err != nil {
 			return out, err
 		}
 	}

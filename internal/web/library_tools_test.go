@@ -79,8 +79,8 @@ func TestRetryWebDAVUploadsOnlyMissingFiles(t *testing.T) {
 	if err := core.SaveWebSettings(core.WebSettings{WebDAVEnabled: true, WebDAVURL: "http://127.0.0.1:1", WebDAVDir: "music"}); err != nil {
 		t.Fatal(err)
 	}
-	oldAudio, oldLyrics := queueUploadSongToWebDAV, queueUploadLyricToWebDAV
-	defer func() { queueUploadSongToWebDAV = oldAudio; queueUploadLyricToWebDAV = oldLyrics }()
+	oldAudio, oldLyrics := queueUploadSongToWebDAV, queueUploadSavedLyricToWebDAV
+	defer func() { queueUploadSongToWebDAV = oldAudio; queueUploadSavedLyricToWebDAV = oldLyrics }()
 	puts := 0
 	queueUploadSongToWebDAV = func(_ core.WebSettings, path string, data []byte) error {
 		puts++
@@ -89,8 +89,8 @@ func TestRetryWebDAVUploadsOnlyMissingFiles(t *testing.T) {
 		}
 		return nil
 	}
-	queueUploadLyricToWebDAV = func(_ core.WebSettings, path, text string) error {
-		if path != "x.lrc" || text != "lyrics" {
+	queueUploadSavedLyricToWebDAV = func(_ core.WebSettings, path string, text []byte) error {
+		if path != "x.lrc" || string(text) != "[00:01]A[00:02]B" {
 			t.Fatal(path, text)
 		}
 		return nil
@@ -104,7 +104,7 @@ func TestRetryWebDAVUploadsOnlyMissingFiles(t *testing.T) {
 		t.Fatal(out, err)
 	}
 	task.SyncPending, task.RemotePath = out.SyncPending, out.RemotePath
-	if err = os.WriteFile(filepath.Join(dir, "x.lrc"), []byte("lyrics"), 0600); err != nil {
+	if err = os.WriteFile(filepath.Join(dir, "x.lrc"), []byte("[00:01]A[00:02]B"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	out, err = retryWebDAV(task)

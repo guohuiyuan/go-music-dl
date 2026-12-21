@@ -320,7 +320,23 @@
                         <span class="setting-switch" aria-hidden="true"></span>
                         <span class="setting-toggle-text">保存音乐时同时生成同名 LRC</span>
                     </label>
-                    <p class="setting-hint">开启后保存音乐会在音频同目录生成标准 LRC，歌词按钮也会直接保存到本地目录；关闭时保留浏览器下载。已有同名歌词不会被覆盖。</p>
+                    <p class="setting-hint">开启后，歌词按钮也会将 LRC 保存到本地目录。关闭后，点击歌词按钮会通过浏览器下载。已有同名文件不会被覆盖。</p>
+                </div>
+                <div class="cookie-item">
+                    <label for="setting-lyric-save-format">歌词保存格式</label>
+                    <select id="setting-lyric-save-format" aria-describedby="setting-lyric-save-format-hint">
+                        <option value="line">标准逐行 LRC（默认）</option>
+                        <option value="word">逐字 LRC</option>
+                    </select>
+                    <p class="setting-hint" id="setting-lyric-save-format-hint">逐行格式兼容更多播放器。逐字格式保留每个字的时间戳，音源只提供逐行歌词时仍按逐行保存。此设置不影响在线播放。</p>
+                </div>
+                <div class="cookie-item setting-item">
+                    <label class="setting-toggle" for="setting-generate-album-m3u8">
+                        <input type="checkbox" id="setting-generate-album-m3u8" aria-describedby="setting-generate-album-m3u8-hint" checked>
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">下载整张专辑时自动生成 M3U8</span>
+                    </label>
+                    <p class="setting-hint" id="setting-generate-album-m3u8-hint">关闭后，新加入队列的专辑不再生成播放列表。下载整个歌单时仍会生成 M3U8。</p>
                 </div>
                 <div class="cookie-item">
                     <label for="setting-download-dir">本地下载目录</label>
@@ -705,7 +721,7 @@
                         <button type="button" class="btn-pill btn-pill-danger" onclick="clearDownloadQueue()"><i class="fa-solid fa-trash-can" aria-hidden="true"></i> 清空任务</button>
                     </div>
                 </div>
-                <p class="queue-note">整单下载会在本地生成 M3U8。双写同步失败时，选择「WebDAV 待补传」即可批量补传。</p>
+                <p class="queue-note">可在「下载与同步」中关闭专辑下载的 M3U8 导出。双写同步失败时，选择「WebDAV 待补传」即可批量补传。</p>
                 <p id="download-queue-error" role="status"></p>
                 <div id="download-queue-list" class="utility-modal-list"></div>
                 <nav id="download-queue-pagination" class="utility-modal-pagination" aria-label="下载队列分页"></nav>

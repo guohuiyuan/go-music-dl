@@ -9,6 +9,11 @@ import (
 	"strings"
 )
 
+const (
+	LyricSaveLine = "line"
+	LyricSaveWord = "word"
+)
+
 var (
 	lrcTimingTokenRe     = regexp.MustCompile(`\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]`)
 	lrcTimingLineStartRe = regexp.MustCompile(`^(?:\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\])+`)
@@ -19,6 +24,12 @@ var (
 // conservative line-based LRC suitable for local music players. It preserves
 // metadata, translations, valid repeated leading timestamps, and line order.
 func StandardLRCForExport(raw string) string {
+	return LRCForExport(raw, LyricSaveLine)
+}
+
+// LRCForExport retains the provider's inline timing in word mode. A source
+// with only line timestamps stays line-timed without inventing word times.
+func LRCForExport(raw, format string) string {
 	raw = strings.TrimPrefix(raw, "\uFEFF")
 	if strings.TrimSpace(raw) == "" {
 		return ""
@@ -32,7 +43,7 @@ func StandardLRCForExport(raw string) string {
 		if line == "" {
 			continue
 		}
-		if lrcMetadataLineRe.MatchString(line) {
+		if format == LyricSaveWord || lrcMetadataLineRe.MatchString(line) {
 			lines = append(lines, line)
 			continue
 		}
@@ -53,13 +64,8 @@ func StandardLRCForExport(raw string) string {
 	return strings.Join(lines, "\r\n") + "\r\n"
 }
 
-func saveDownloadedSongLyricSidecar(result *DownloadedSong, exportLyrics bool) {
-	if !exportLyrics || result == nil || strings.TrimSpace(result.SavedPath) == "" || strings.TrimSpace(result.Lyric) == "" {
-		return
-	}
-
-	lrc := StandardLRCForExport(result.Lyric)
-	if lrc == "" {
+func saveDownloadedSongLyricSidecar(result *DownloadedSong, lrc string) {
+	if lrc == "" || result == nil || result.SavedPath == "" {
 		return
 	}
 	lrcPath := strings.TrimSuffix(result.SavedPath, filepath.Ext(result.SavedPath)) + ".lrc"

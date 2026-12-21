@@ -454,6 +454,59 @@ func TestSaveDownloadedSongAvoidsCrossFormatLyricCollision(t *testing.T) {
 	}
 }
 
+func TestConcurrentAudioFormatsReserveSeparateLyricNames(t *testing.T) {
+	newDownloadDedupTestDB(t)
+	dir := t.TempDir()
+	link := linkDownloadFile
+	t.Cleanup(func() { linkDownloadFile = link })
+	// Interleave a second writer after the sibling check, before publication.
+	var second *DownloadedSong
+	linkDownloadFile = func(old, dest string) error {
+		linkDownloadFile = link
+		var err error
+		second, err = saveDownloadedSongToFileWithLyricSidecar(&DownloadedSong{
+			Filename: "Same.mp3", Data: []byte("two"), Lyric: "[00:01.00]two",
+		}, dir, true)
+		if err != nil {
+			return err
+		}
+		return link(old, dest)
+	}
+	first, err := saveDownloadedSongToFileWithLyricSidecar(&DownloadedSong{
+		Filename: "Same.flac", Data: []byte("one"), Lyric: "[00:01.00]one",
+	}, dir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second == nil || first.LyricPath == second.LyricPath {
+		t.Fatal("concurrent downloads shared a lyric path")
+	}
+	for _, song := range []*DownloadedSong{first, second} {
+		if data, err := os.ReadFile(song.LyricPath); err != nil || string(data) != StandardLRCForExport(song.Lyric) {
+			t.Fatalf("%s has wrong lyrics %q: %v", song.Filename, data, err)
+		}
+	}
+}
+
+func TestAudioWithoutLyricsAvoidsExistingSidecar(t *testing.T) {
+	dir := t.TempDir()
+	for _, file := range []string{"Same.flac", "Same.lrc", "Same (2).lrc"} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte("existing"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved, err := saveDownloadedSongToFileWithLyricSidecar(&DownloadedSong{Filename: "Same.mp3", Data: []byte("two")}, dir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Filename != "Same (3).mp3" || saved.LyricPath != "" {
+		t.Fatalf("unexpected association: %+v", saved)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 4 {
+		t.Fatalf("unexpected temporary files: %v %v", entries, err)
+	}
+}
+
 func TestLiveMiguHighestQualityDownload(t *testing.T) {
 	cookie := os.Getenv("MIGU_TEST_COOKIE")
 	if cookie == "" {

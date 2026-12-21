@@ -201,6 +201,23 @@ func TestDownloadSongToWebDAVOnlyReportsFallbackFilenameConflict(t *testing.T) {
 	}
 }
 
+func TestWebDAVReverseFallbackConflict(t *testing.T) {
+	// The first upload used its default artist-title fallback. The next
+	// song has a real album of the same name, so a name match proves nothing.
+	for _, tmpl := range []string{"{album}.{ext}", "{artist}/{album}"} {
+		t.Run(tmpl, func(t *testing.T) {
+			rec := setupWebDAVDirectTest(t, nil)
+			first := &model.Song{Artist: "A", Name: "Live", ID: "1", Source: "qq"}
+			second := &model.Song{Artist: "A", Name: "Intro", Album: "A - Live", ID: "2", Source: "qq"}
+			rec.existing["/dav/music/"+filepath.ToSlash(BuildDownloadFilename(first, "flac", tmpl))] = true
+			got, err := DownloadSongToWebDAVOnly(second, false, false, tmpl)
+			if !errors.Is(err, ErrWebDAVFilenameConflict) || got != nil {
+				t.Fatalf("expected conflict: %+v %v", got, err)
+			}
+		})
+	}
+}
+
 func TestParseWebDAVPropfindFilesWhitespaceAndPercent(t *testing.T) {
 	body := []byte(`<?xml version="1.0" encoding="utf-8"?>
 <D:multistatus xmlns:D="DAV:">

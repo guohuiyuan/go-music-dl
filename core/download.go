@@ -1,6 +1,7 @@
 package core
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -194,22 +195,17 @@ func saveDownloadedSongToFileWithLyricSidecar(result *DownloadedSong, outDir str
 
 	lrc := ""
 	if exportLyrics && strings.TrimSpace(result.Lyric) != "" {
-		lrc = StandardLRCForExport(result.Lyric)
+		lrc = LRCForExport(result.Lyric, GetWebSettings().LyricSaveFormat)
 	}
 
-	var lyricPath string
-	fileName, filePath, lyricPath, err = commitDownloadTempFile(temporaryPath, targetDir, fileName, lrc)
+	fileName, filePath, err = commitDownloadTempFile(temporaryPath, targetDir, fileName)
 	if err != nil {
 		return nil, err
 	}
 
 	result.Filename = fileName
 	result.SavedPath = filePath
-	if lyricPath != "" {
-		result.LyricPath = lyricPath
-	} else {
-		saveDownloadedSongLyricSidecar(result, exportLyrics)
-	}
+	saveDownloadedSongLyricSidecar(result, lrc)
 	return result, nil
 }
 
@@ -221,76 +217,60 @@ var (
 	downloadAudioExts = []string{".flac", ".mp3", ".m4a", ".wav", ".ogg", ".wma", ".aac"}
 )
 
-func commitDownloadTempFile(tempPath, targetDir, fileName, lrc string) (string, string, string, error) {
-	dir := filepath.Dir(fileName)
-	base := filepath.Base(fileName)
-	ext := filepath.Ext(base)
-	stem := strings.TrimSuffix(base, ext)
-
+func commitDownloadTempFile(tempPath, targetDir, fileName string) (string, string, error) {
+	ext := filepath.Ext(fileName)
+	stem := strings.TrimSuffix(fileName, ext)
 	for attempt := 1; attempt <= 10000; attempt++ {
-		candidateRel := fileName
+		rel := fileName
 		if attempt > 1 {
-			candidateBase := fmt.Sprintf("%s (%d)%s", stem, attempt, ext)
-			if dir == "." {
-				candidateRel = candidateBase
-			} else {
-				candidateRel = filepath.Join(dir, candidateBase)
-			}
+			rel = fmt.Sprintf("%s (%d)%s", stem, attempt, ext)
 		}
-		candidatePath := filepath.Join(targetDir, candidateRel)
-		candidateLrcPath := ""
-		claimedLrc := false
-
-		if lrc != "" {
-			hasSibling, siblingErr := hasSiblingAudioFile(candidatePath)
-			if siblingErr != nil {
-				return "", "", "", siblingErr
-			}
-			if hasSibling {
-				continue
-			}
-			lrcPath := strings.TrimSuffix(candidatePath, filepath.Ext(candidatePath)) + ".lrc"
-			if err := writeNewFile(lrcPath, []byte(lrc), 0644); err == nil {
-				candidateLrcPath = lrcPath
-				claimedLrc = true
-			} else if errors.Is(err, os.ErrExist) {
-				if attempt > 1 {
-					continue
-				}
-				hasSibling, siblingErr := hasSiblingAudioFile(candidatePath)
-				if siblingErr != nil {
-					return "", "", "", siblingErr
-				}
-				if hasSibling {
-					continue
-				}
-			}
-		}
-
-		err := linkDownloadFile(tempPath, candidatePath)
-		if err == nil {
-			return candidateRel, candidatePath, candidateLrcPath, nil
-		}
+		candidate := filepath.Join(targetDir, rel)
+		err := commitAudioCandidate(tempPath, candidate, attempt == 1)
 		if errors.Is(err, os.ErrExist) {
-			if claimedLrc {
-				_ = os.Remove(candidateLrcPath)
-			}
 			continue
 		}
-
-		copyErr := commitExclusiveCopy(tempPath, candidatePath)
-		if copyErr == nil {
-			return candidateRel, candidatePath, candidateLrcPath, nil
+		if err != nil {
+			return "", "", err
 		}
-		if claimedLrc {
-			_ = os.Remove(candidateLrcPath)
-		}
-		if errors.Is(copyErr, os.ErrExist) {
-			continue
-		}
-		return "", "", "", copyErr
+		return rel, candidate, nil
 	}
-	return "", "", "", fmt.Errorf("too many filename collisions for %s", fileName)
+	return "", "", fmt.Errorf("too many filename collisions for %s", fileName)
+}
+
+// Audio formats share a lyric path. Reserve the stem across writers until the
+// audio exists, even if this track has no lyrics. Never expose a provisional LRC.
+func commitAudioCandidate(tempPath, candidate string, original bool) error {
+	stem := strings.TrimSuffix(candidate, filepath.Ext(candidate))
+	// A fixed-length name also works for filenames near the filesystem limit.
+	key := sha256.Sum256([]byte(strings.ToLower(filepath.Base(stem))))
+	lockPath := filepath.Join(filepath.Dir(candidate), fmt.Sprintf(".musicdl-%x.lock", key[:16]))
+	lock, err := os.OpenFile(lockPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(lockPath) }()
+	if err := lock.Close(); err != nil {
+		return err
+	}
+	if sibling, err := hasSiblingAudioFile(candidate); err != nil {
+		return err
+	} else if sibling {
+		return os.ErrExist
+	}
+	// A standalone user LRC can belong to the original name, but never adopt
+	// an unrelated sidecar while choosing a numbered alternative.
+	if !original {
+		if _, err := os.Lstat(stem + ".lrc"); err == nil {
+			return os.ErrExist
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
+	if err := linkDownloadFile(tempPath, candidate); err == nil || errors.Is(err, os.ErrExist) {
+		return err
+	}
+	return commitExclusiveCopy(tempPath, candidate)
 }
 
 func hasSiblingAudioFile(candidatePath string) (bool, error) {
@@ -327,7 +307,7 @@ func commitExclusiveCopy(tempPath, candidatePath string) error {
 	if err != nil {
 		return err
 	}
-	defer src.Close()
+	defer func() { _ = src.Close() }()
 
 	if _, err := io.Copy(dst, src); err != nil {
 		return err

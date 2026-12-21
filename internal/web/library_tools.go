@@ -296,7 +296,7 @@ func saveScrapedFiles(root *os.Root, track *localMusicTrack, song model.Song, re
 		var lyric string
 		if fn := core.GetLyricFunc(song.Source); fn != nil {
 			if text, err := fn(&song); err == nil {
-				lyric = core.StandardLRCForExport(text)
+				lyric = core.LRCForExport(text, core.GetWebSettings().LyricSaveFormat)
 			}
 		}
 		write("歌词", ".lrc", []byte(lyric))

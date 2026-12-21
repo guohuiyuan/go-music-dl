@@ -84,6 +84,12 @@ func TestWebSettingsDefaultAndPersist(t *testing.T) {
 	t.Cleanup(resetConfigStateForTest)
 
 	defaults := GetWebSettings()
+	if defaults.LyricSaveFormat != LyricSaveLine {
+		t.Fatal("expected line-based LRC by default")
+	}
+	if !defaults.GenerateAlbumM3U8 {
+		t.Fatal("album M3U8 export should be enabled by default")
+	}
 	if !defaults.EmbedDownload {
 		t.Fatalf("default EmbedDownload should be true")
 	}
@@ -188,6 +194,7 @@ func TestWebSettingsDefaultAndPersist(t *testing.T) {
 		EmbedDownload:            true,
 		DownloadToLocal:          true,
 		DownloadLyricsToLocal:    true,
+		LyricSaveFormat:          LyricSaveWord,
 		DownloadDir:              "",
 		DownloadFilenameTemplate: "{artist} - {name}.{ext}",
 		WebDAVEnabled:            true,
@@ -231,6 +238,7 @@ func TestWebSettingsDefaultAndPersist(t *testing.T) {
 		EmbedDownload:            true,
 		DownloadToLocal:          true,
 		DownloadLyricsToLocal:    true,
+		LyricSaveFormat:          LyricSaveWord,
 		DownloadDir:              normalizeWebDownloadDir(DefaultWebDownloadDir),
 		DownloadFilenameTemplate: "{artist} - {name}.{ext}",
 		WebDAVEnabled:            true,
@@ -381,6 +389,12 @@ func TestWebSettingsLegacyPayloadUsesCurrentSwitchDefaults(t *testing.T) {
 	}
 
 	got := GetWebSettings()
+	if got.LyricSaveFormat != LyricSaveLine {
+		t.Fatal("expected line-based LRC for legacy settings")
+	}
+	if !got.GenerateAlbumM3U8 {
+		t.Fatal("legacy settings should keep album M3U8 export enabled")
+	}
 	if !got.AutoSwitchInvalidSources {
 		t.Fatalf("legacy settings should default AutoSwitchInvalidSources to true: %#v", got)
 	}

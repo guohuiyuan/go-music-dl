@@ -109,6 +109,57 @@ func TestDownloadWholeAlbumAndImportedLocalAlbum(t *testing.T) {
 	}
 }
 
+func TestAlbumM3U8Preference(t *testing.T) {
+	r, q := setupContainerTests(t)
+	album, playlist := albumDetailFuncProvider, playlistDetailFuncProvider
+	t.Cleanup(func() { albumDetailFuncProvider, playlistDetailFuncProvider = album, playlist })
+	tracks := func(string) func(string) ([]model.Song, error) {
+		return func(id string) ([]model.Song, error) {
+			return []model.Song{{ID: id, Name: "Track"}}, nil
+		}
+	}
+	albumDetailFuncProvider, playlistDetailFuncProvider = tracks, tracks
+	imported := Collection{Name: "Saved album", Kind: collectionKindImported, ContentType: collectionContentAlbum, Source: "qq", ExternalID: "imported"}
+	if err := db.Create(&imported).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		kind, id            string
+		enabled, wantExport bool
+	}{
+		{"album", "off", false, false},
+		{"collection", fmt.Sprint(imported.ID), false, false},
+		{"playlist", "mix", false, true},
+		{"album", "on", true, true},
+	} {
+		settings := core.GetWebSettings()
+		settings.GenerateAlbumM3U8 = tc.enabled
+		if err := core.SaveWebSettings(settings); err != nil {
+			t.Fatal(err)
+		}
+		w := containerRequest(r, "/api/downloads/queue/container", downloadContainerRequest{
+			RequestID: tc.id, Kind: tc.kind, ID: tc.id, Source: "qq", PlaylistName: tc.id,
+		})
+		var result struct {
+			Added    int
+			Playlist bool
+		}
+		if w.Code != http.StatusAccepted || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Added != 1 || result.Playlist != tc.wantExport {
+			t.Fatalf("%+v: %d %s", tc, w.Code, w.Body.String())
+		}
+	}
+	tasks, total, _, err := q.List(1, 20, "")
+	if err != nil || total != 6 {
+		t.Fatalf("want 4 audio and 2 M3U8 tasks, got %d: %v", total, err)
+	}
+	for _, task := range tasks {
+		if task.Source == "M3U8" && task.Name != "on" && task.Name != "mix" {
+			t.Fatalf("unexpected playlist export: %s", task.Name)
+		}
+	}
+}
+
 func TestDownloadWholeAlbumCarriesCreatorAsAlbumArtist(t *testing.T) {
 	r, q := setupContainerTests(t)
 	original := albumDetailFuncProvider

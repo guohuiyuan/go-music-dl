@@ -724,16 +724,19 @@ func StartWithOptions(port string, opts StartOptions) {
 		c.JSON(200, publicWebSettingsPayload())
 	})
 	configAPI.POST("/settings", func(c *gin.Context) {
-		var req core.WebSettings
+		// Older clients omit these export preferences.
+		previous := core.GetWebSettings()
+		req := core.WebSettings{GenerateAlbumM3U8: previous.GenerateAlbumM3U8, LyricSaveFormat: previous.LyricSaveFormat}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid settings payload"})
 			return
 		}
 		// 全局密码开关只能通过带二次密码验证的 /auth/require-auth 改，
 		// 防止普通设置保存绕过密码确认。
-		req.RequireAuth = core.GetWebSettings().RequireAuth
-		req.AITokenRequired = core.GetWebSettings().AITokenRequired
-		previousLAN := core.GetWebSettings().LanControlEnabled
+		current := core.GetWebSettings()
+		req.RequireAuth = current.RequireAuth
+		req.AITokenRequired = current.AITokenRequired
+		previousLAN := current.LanControlEnabled
 		if err := core.SaveWebSettings(req); err != nil {
 			status := http.StatusInternalServerError
 			if errors.Is(err, core.ErrInvalidWebSettings) {

@@ -2,6 +2,8 @@ package web
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,6 +11,36 @@ import (
 	"github.com/guohuiyuan/go-music-dl/core"
 	"github.com/guohuiyuan/music-lib/model"
 )
+
+func TestLocalLyricSaveFormatDoesNotChangePlayback(t *testing.T) {
+	initCollectionDBForTest(t)
+	dir := t.TempDir()
+	withLocalMusicDownloadDir(t, dir)
+	const raw = "[00:01.00]你[00:01.50]好[00:02.00]"
+	for name, data := range map[string]string{"track.mp3": "audio", "track.lrc": raw} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := newLocalMusicTestRouter()
+	for _, tc := range []struct{ mode, route, format, kind, want string }{
+		{"line", "download_lrc", "export", "line", "[00:01.00]你好\r\n"},
+		{"word", "download_lrc", "export", "karaoke", raw + "\r\n"},
+		{"line", "lyric", "auto", "karaoke", raw},
+		{"line", "download_lrc", "auto", "karaoke", raw},
+		{"word", "lyric", "line", "line", "[00:01.00]你好"},
+	} {
+		if err := core.SaveWebSettings(core.WebSettings{DownloadDir: dir, LyricSaveFormat: tc.mode}); err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		url := RoutePrefix + "/" + tc.route + "?source=local&id=" + encodeLocalMusicID("track.mp3") + "&format=" + tc.format
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, url, nil))
+		if w.Code != 200 || w.Header().Get("X-Lyric-Format") != tc.kind || w.Body.String() != tc.want {
+			t.Fatalf("%+v got %d %s %q", tc, w.Code, w.Header().Get("X-Lyric-Format"), w.Body.String())
+		}
+	}
+}
 
 func TestLyricDownloadFilenameUsesAudioFilenameTemplate(t *testing.T) {
 	initCollectionDBForTest(t)

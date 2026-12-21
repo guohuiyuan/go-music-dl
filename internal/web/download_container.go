@@ -36,24 +36,24 @@ func downloadSongLabel(song model.Song) string {
 	return name + " - " + artist
 }
 
-func loadDownloadContainerSongs(req downloadContainerRequest) ([]model.Song, error) {
+func loadDownloadContainerSongs(req downloadContainerRequest) ([]model.Song, string, error) {
+	var collection *Collection
 	switch req.Kind {
 	case "collection":
 		id, err := strconv.ParseUint(req.ID, 10, 32)
 		if err != nil || id == 0 {
-			return nil, fmt.Errorf("无效的本地歌单 ID")
+			return nil, "", fmt.Errorf("无效的本地歌单 ID")
 		}
-		collection, err := loadCollection(req.ID)
+		collection, err = loadCollection(req.ID)
 		if err != nil {
-			return nil, fmt.Errorf("本地歌单不存在")
+			return nil, "", fmt.Errorf("本地歌单不存在")
 		}
-		return loadCollectionSongs(collection)
 	case collectionContentPlaylist, collectionContentAlbum:
 		source := strings.TrimSpace(req.Source)
 		if source == "" || isLocalMusicSource(source) || strings.TrimSpace(req.ID) == "" {
-			return nil, fmt.Errorf("缺少平台或歌单/专辑 ID")
+			return nil, "", fmt.Errorf("缺少平台或歌单/专辑 ID")
 		}
-		collection := &Collection{
+		collection = &Collection{
 			Kind:        collectionKindImported,
 			ContentType: req.Kind,
 			Source:      source,
@@ -61,10 +61,11 @@ func loadDownloadContainerSongs(req downloadContainerRequest) ([]model.Song, err
 			Link:        req.Link,
 			Creator:     strings.TrimSpace(req.Creator),
 		}
-		return loadImportedCollectionSongs(collection)
 	default:
-		return nil, fmt.Errorf("不支持的下载类型")
+		return nil, "", fmt.Errorf("不支持的下载类型")
 	}
+	songs, err := loadCollectionSongs(collection)
+	return songs, collection.normalizedContentType(), err
 }
 
 func registerDownloadContainerRoute(api *gin.RouterGroup, queue *core.DownloadQueue) {
@@ -79,7 +80,7 @@ func registerDownloadContainerRoute(api *gin.RouterGroup, queue *core.DownloadQu
 			c.JSON(400, gin.H{"error": "无效歌单"})
 			return
 		}
-		songs, err := loadDownloadContainerSongs(req)
+		songs, _, err := loadDownloadContainerSongs(req)
 		if err != nil || len(songs) > 20000 {
 			c.JSON(400, gin.H{"error": "读取完整歌单失败或超过 20000 首"})
 			return
@@ -107,7 +108,7 @@ func registerDownloadContainerRoute(api *gin.RouterGroup, queue *core.DownloadQu
 			return
 		}
 		settings := core.GetWebSettings()
-		songs, err := loadDownloadContainerSongs(req)
+		songs, contentType, err := loadDownloadContainerSongs(req)
 		if err != nil {
 			c.JSON(400, gin.H{"error": "获取完整曲目失败：" + err.Error()})
 			return
@@ -127,7 +128,9 @@ func registerDownloadContainerRoute(api *gin.RouterGroup, queue *core.DownloadQu
 		taskDirectory := core.DownloadDirOrDefault(settings.DownloadDir)
 		inputs := make([]core.DownloadTaskInput, 0, len(songs))
 		var export *core.DownloadTaskInput
-		if name := strings.TrimSpace(req.PlaylistName); name != "" && (!settings.WebDAVDirectOnly || !core.WebDAVConfigured(settings)) {
+		exportEnabled := contentType != collectionContentAlbum || settings.GenerateAlbumM3U8
+		directOnly := settings.WebDAVDirectOnly && core.WebDAVConfigured(settings)
+		if name := strings.TrimSpace(req.PlaylistName); name != "" && exportEnabled && !directOnly {
 			export = &core.DownloadTaskInput{Directory: taskDirectory, Song: model.Song{Name: name}}
 		}
 		local := 0
