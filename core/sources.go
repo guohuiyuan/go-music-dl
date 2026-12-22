@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/guohuiyuan/music-lib/apple"
@@ -154,7 +155,16 @@ func GetLyricFunc(source string) func(*model.Song) (string, error) {
 
 func GetAlbumSearchFunc(source string) SearchPlaylistFunc {
 	if client, ok := optionalClient[albumClient](source, GetAlbumSourceNames()); ok {
-		return client.SearchAlbum
+		// Web and CLI searches run each source in its own goroutine. Keep a
+		// provider panic local to that source so other results can still be used.
+		return func(keyword string) (albums []model.Playlist, err error) {
+			defer func() {
+				if recover() != nil {
+					err = errors.New("专辑搜索异常")
+				}
+			}()
+			return client.SearchAlbum(keyword)
+		}
 	}
 	return nil
 }
