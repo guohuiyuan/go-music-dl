@@ -15,4 +15,7 @@ services:
           create_host_path: true
     environment:
       - TZ=Asia/Shanghai
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      - UMASK=${UMASK:-022}
     command: [ "./music-dl", "web", "--port", "8080", "--no-browser" ]

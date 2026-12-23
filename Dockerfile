@@ -21,18 +21,17 @@ RUN apk --no-cache add ca-certificates tzdata ffmpeg su-exec \
 ENV TZ=Asia/Shanghai
 ENV MUSIC_DL_CONTAINER=1
 
-RUN adduser -D -s /bin/sh appuser
+RUN adduser -D -s /bin/sh appuser && chmod 0755 /home/appuser
 
 WORKDIR /home/appuser/
 
 COPY --from=builder /app/music-dl .
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chown -R appuser:appuser /home/appuser/
-RUN chmod 755 /usr/local/bin/docker-entrypoint.sh
+RUN chmod 755 /usr/local/bin/docker-entrypoint.sh /home/appuser/music-dl
 
 EXPOSE 8080
 
-# The entrypoint prepares the bind-mounted data directory, then runs the app
-# as the unprivileged appuser.
+# The entrypoint runs as PUID:PGID after preparing writable storage.
+# Both IDs default to those of appuser.
 ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["./music-dl", "web", "--port", "8080", "--no-browser"]

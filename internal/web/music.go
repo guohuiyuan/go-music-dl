@@ -1792,7 +1792,7 @@ func saveWebAssetToLocal(filename string, data []byte) (string, string, error) {
 		targetDir = core.DefaultWebDownloadDir
 	}
 	targetDir = filepath.Clean(targetDir)
-	if err := os.MkdirAll(targetDir, 0755); err != nil {
+	if err := os.MkdirAll(targetDir, core.DownloadDirMode()); err != nil {
 		return "", "", err
 	}
 	savedFilename := utils.SanitizeFilename(strings.TrimSpace(filename))
@@ -1800,7 +1800,7 @@ func saveWebAssetToLocal(filename string, data []byte) (string, string, error) {
 		savedFilename = "download"
 	}
 	savedPath := filepath.Join(targetDir, savedFilename)
-	if err := os.WriteFile(savedPath, data, 0644); err != nil {
+	if err := os.WriteFile(savedPath, data, core.DownloadFileMode()); err != nil {
 		return "", "", err
 	}
 	return savedPath, savedFilename, nil
@@ -1829,7 +1829,7 @@ func saveWebAssetRelativeToLocal(filename string, data []byte) (string, string, 
 	if !isPathInside(targetDir, savedPath) {
 		return "", "", fmt.Errorf("invalid relative filename")
 	}
-	if err := os.MkdirAll(filepath.Dir(savedPath), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(savedPath), core.DownloadDirMode()); err != nil {
 		return "", "", err
 	}
 
@@ -1844,7 +1844,7 @@ func saveWebAssetRelativeToLocal(filename string, data []byte) (string, string, 
 		return "", "", err
 	}
 
-	file, err := os.OpenFile(savedPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	file, err := os.OpenFile(savedPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, core.DownloadFileMode())
 	if err != nil {
 		return "", "", err
 	}

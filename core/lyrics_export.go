@@ -86,7 +86,7 @@ func saveDownloadedSongLyricSidecar(result *DownloadedSong, lrc string) {
 		result.Warning = appendDownloadWarning(result.Warning, fmt.Sprintf("lyrics file check failed: %v", err))
 		return
 	}
-	if err := writeNewFile(lrcPath, []byte(lrc), 0644); err != nil {
+	if err := writeNewFile(lrcPath, []byte(lrc), DownloadFileMode()); err != nil {
 		result.LyricPath = ""
 		result.Warning = appendDownloadWarning(result.Warning, fmt.Sprintf("lyrics file write failed: %v", err))
 	}

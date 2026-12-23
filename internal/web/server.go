@@ -659,7 +659,7 @@ func StartWithOptions(port string, opts StartOptions) {
 	})
 
 	videoDir := "data/video_output"
-	_ = os.MkdirAll(videoDir, 0755)
+	_ = os.MkdirAll(videoDir, core.DownloadDirMode())
 
 	api := r.Group(RoutePrefix)
 

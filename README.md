@@ -88,6 +88,22 @@ docker compose up -d --pull always --remove-orphans
 
 访问 `http://localhost:8080`。首次启动会自动创建 `./data` 并配置好容器写权限；Compose 不依赖仓库里的 Dockerfile 或其他文件，只需 `docker-compose.yml` 和镜像即可启动。修改源码后可使用 `docker compose -f docker-compose.dev.yml up -d --build` 本地构建。
 
+#### NAS 共享下载目录
+
+默认以 `appuser`（`1000:1000`）运行，`UMASK=022`，新文件权限为 `644`，新目录为 `755`。如果需要让刮削器等同组程序修改、重命名歌曲，可以在 Compose 文件同目录的 `.env` 中设置以下变量。以 Unraid 常用的 `nobody:users` 为例：
+
+```dotenv
+PUID=99
+PGID=100
+UMASK=002
+```
+
+运行 `docker compose up -d` 使配置生效。使用 `docker run` 时添加 `-e PUID=99 -e PGID=100 -e UMASK=002`。请按宿主机实际用户和组填写数字 ID，`PUID` 不能为 `0`。
+
+`002` 让新音频、歌词、封面和 M3U8 文件使用 `664`，新目录使用 `775`。若只允许所有者访问，可设为 `077`（文件 `600`、目录 `700`）。建议只将 `./data/downloads` 共享给其他程序，避免暴露 `settings.db` 中的配置和 Cookie。
+
+启动时仅在必要时调整数据目录、默认下载目录、视频输出目录和配置数据库的归属，不递归修改已有音乐库。已有文件或子目录仍无法写入时，请在宿主机检查对应路径的属主、组和访问权限。自定义挂载目录也需提前授予运行用户写权限。
+
 ### AI / Agent 调用
 
 Web 服务提供 AI 能力索引和播放器控制接口。搜索、歌单、专辑、排行榜、歌单分类、换源、歌词、下载和本地音乐等能力全部复用现有的 `/music/*` 接口，不再维护第二套 AI 包装路由。

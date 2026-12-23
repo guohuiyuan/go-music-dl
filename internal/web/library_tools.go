@@ -93,7 +93,7 @@ func refreshLibraryTrack(c *gin.Context, track *localMusicTrack, warnings []stri
 
 func writeSidecar(root *os.Root, name string, data []byte, replace bool) error {
 	temp := filepath.Join(filepath.Dir(name), ".musicdl-"+rand.Text()+".part")
-	f, err := root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	f, err := root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, core.DownloadFileMode())
 	if err != nil {
 		return err
 	}
@@ -107,7 +107,7 @@ func writeSidecar(root *os.Root, name string, data []byte, replace bool) error {
 	}
 	if !replace {
 		// Reserve the destination without displacing another import.
-		dst, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+		dst, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, core.DownloadFileMode())
 		if err != nil {
 			return err
 		}

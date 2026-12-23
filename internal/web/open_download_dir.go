@@ -32,7 +32,7 @@ func prepareOpenDownloadDirectory(configured string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve download directory: %w", err)
 	}
-	if err := os.MkdirAll(absolute, 0o755); err != nil {
+	if err := os.MkdirAll(absolute, core.DownloadDirMode()); err != nil {
 		return "", fmt.Errorf("create download directory: %w", err)
 	}
 	info, err := os.Stat(absolute)

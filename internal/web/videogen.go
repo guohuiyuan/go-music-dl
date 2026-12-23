@@ -87,7 +87,7 @@ func startRenderEncoder(videoDir, audioPath string) (string, string, io.WriteClo
 	if err != nil {
 		return "", "", nil, nil, nil, err
 	}
-	if err := os.MkdirAll(absVideoDir, 0755); err != nil {
+	if err := os.MkdirAll(absVideoDir, core.DownloadDirMode()); err != nil {
 		return "", "", nil, nil, nil, err
 	}
 

@@ -162,13 +162,13 @@ func saveDownloadedSongToFileWithLyricSidecar(result *DownloadedSong, outDir str
 
 	targetDir := DownloadDirOrDefault(outDir)
 
-	if err := os.MkdirAll(targetDir, 0755); err != nil {
+	if err := os.MkdirAll(targetDir, DownloadDirMode()); err != nil {
 		return nil, err
 	}
 
 	fileName := sanitizeDownloadRelativePath(result.Filename)
 	filePath := filepath.Join(targetDir, fileName)
-	if err := os.MkdirAll(filepath.Dir(filePath), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(filePath), DownloadDirMode()); err != nil {
 		return nil, err
 	}
 	// Commit only a complete file. A killed download must not leave a partial
@@ -183,7 +183,7 @@ func saveDownloadedSongToFileWithLyricSidecar(result *DownloadedSong, outDir str
 		_ = temporary.Close()
 		return nil, err
 	}
-	if err = temporary.Chmod(0644); err != nil {
+	if err = temporary.Chmod(DownloadFileMode()); err != nil {
 		_ = temporary.Close()
 		return nil, err
 	}
@@ -214,7 +214,7 @@ func saveDownloadedSongToFileWithLyricSidecar(result *DownloadedSong, outDir str
 var (
 	linkDownloadFile          = os.Link
 	openExclusiveDownloadFile = func(path string) (*os.File, error) {
-		return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+		return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, DownloadFileMode())
 	}
 	downloadAudioExts = []string{".flac", ".mp3", ".m4a", ".wav", ".ogg", ".wma", ".aac"}
 )

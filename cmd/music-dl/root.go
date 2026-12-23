@@ -70,7 +70,7 @@ var rootCmd = &cobra.Command{
 
 		// 确保目录存在
 		if _, err := os.Stat(outDir); os.IsNotExist(err) {
-			_ = os.MkdirAll(outDir, 0755)
+			_ = os.MkdirAll(outDir, core.DownloadDirMode())
 		}
 
 		// 如果有 URL (功能未完成，先保留提示)

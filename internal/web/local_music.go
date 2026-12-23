@@ -1263,7 +1263,7 @@ func saveUploadedLocalMusic(file *multipart.FileHeader) (*localMusicTrack, error
 	}
 
 	dir := localMusicDownloadDir()
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(dir, core.DownloadDirMode()); err != nil {
 		return nil, err
 	}
 	rootAbs, err := filepath.Abs(dir)
@@ -1322,7 +1322,7 @@ func createLocalMusicFile(dir, filename string) (*os.File, error) {
 	ext := filepath.Ext(filename)
 	base := strings.TrimSuffix(filename, ext)
 	for i := 1; ; i++ {
-		f, err := os.OpenFile(filepath.Join(dir, filename), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+		f, err := os.OpenFile(filepath.Join(dir, filename), os.O_WRONLY|os.O_CREATE|os.O_EXCL, core.DownloadFileMode())
 		if !os.IsExist(err) {
 			return f, err
 		}

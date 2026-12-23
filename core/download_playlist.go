@@ -124,7 +124,7 @@ func (q *DownloadQueue) exportPlaylist(input DownloadTaskInput) (DownloadTaskRes
 			name = fmt.Sprintf("%s (%d).m3u8", base, i)
 		}
 		full := filepath.Join(input.Directory, name)
-		err = writeNewFile(full, []byte(list.String()), 0644)
+		err = writeNewFile(full, []byte(list.String()), DownloadFileMode())
 		if errors.Is(err, os.ErrExist) {
 			continue
 		}
