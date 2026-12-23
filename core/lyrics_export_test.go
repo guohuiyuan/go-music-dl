@@ -22,6 +22,17 @@ func TestStandardLRCForExport(t *testing.T) {
 	}
 }
 
+func TestStandardLRCForExportSpacedTimestampsAndEnhancedTags(t *testing.T) {
+	raw := "[00:03.00] [00:10.00] Chorus line\n" +
+		"[00:12.00]<00:12.00>Hello <00:12.50>world<00:13.00>"
+	want := "[00:03.00][00:10.00]Chorus line\r\n" +
+		"[00:12.00]Hello world\r\n"
+
+	if got := StandardLRCForExport(raw); got != want {
+		t.Fatalf("StandardLRCForExport() mismatch\ngot:  %q\nwant: %q", got, want)
+	}
+}
+
 func TestLyricSaveFormat(t *testing.T) {
 	const raw = "[ti:Test]\n[00:01.00]你[00:01.50]好[00:02.00]\n[00:01.00]Hello"
 	const word = "[ti:Test]\r\n[00:01.00]你[00:01.50]好[00:02.00]\r\n[00:01.00]Hello\r\n"
