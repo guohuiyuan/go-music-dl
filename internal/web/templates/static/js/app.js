@@ -734,17 +734,22 @@ function populateAudioQualityDefaults(preferred) {
       group.appendChild(choice);
     }
     row.appendChild(group);
-    if (!availableOptions.length) {
+    const qqWarning = source === "qq" && audioQualityWarnings.qq;
+    if (qqWarning || !availableOptions.length) {
       const empty = document.createElement("span");
       empty.className = "audio-quality-source-empty";
-      empty.textContent = "当前 Cookie 无可播放音质";
+      empty.textContent = qqWarning || (source === "qq"
+        ? "暂未检测到可用音质，重新登录或重启服务后可重试"
+        : "当前 Cookie 无可播放音质");
       row.appendChild(empty);
     }
     container.appendChild(row);
   }
   const hint = document.getElementById("setting-default-audio-quality-hint");
   if (hint) {
-    const warnings = Object.entries(audioQualityWarnings).map(
+    const warnings = Object.entries(audioQualityWarnings).filter(
+      ([source]) => source !== "qq",
+    ).map(
       ([source, warning]) =>
         `${AUDIO_QUALITY_SOURCE_LABELS[source] || source}：${warning}`,
     );
@@ -5900,10 +5905,19 @@ function cookieFromQRLoginResult(result) {
 function handleQRLoginSuccess(result) {
   clearQRLoginPoll();
   const cookie = cookieFromQRLoginResult(result);
+  const source = qrLoginCookieSource(qrLoginState.source);
+  if (source === "qq" && !cookie) {
+    setQRLoginStatus("未收到 QQ 音乐登录凭据，请重新扫码", "error");
+    return;
+  }
   const input = document.getElementById(
-    `cookie-${qrLoginCookieSource(qrLoginState.source)}`,
+    `cookie-${source}`,
   );
   if (input && cookie) input.value = cookie;
+  if (source === "qq") {
+    // Ignore any pending settings response that used the previous login.
+    void refreshConfigQuality(++systemConfigLoadSequence);
+  }
   setQRLoginStatus("登录成功，Cookie 已保存", "success");
   showToast(
     "扫码登录成功",

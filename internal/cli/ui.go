@@ -187,7 +187,7 @@ type modelState struct {
 // 启动 UI 的入口
 func StartUI(initialKeyword string, sources []string, outDir string, withCover bool, withLyrics bool) {
 	// 1. 加载 Cookies
-	core.CM.Load()
+	core.LoadSourceCookies()
 
 	ti := textinput.New()
 	ti.Placeholder = "输入歌名、歌手或粘贴分享链接 (Tab 切换搜歌单)..."
@@ -346,7 +346,7 @@ func (m modelState) updateInput(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if strings.TrimSpace(val) != "" {
 				m.state = stateLoading
 				// 重新加载 Cookie 以防外部文件变动
-				core.CM.Load()
+				core.LoadSourceCookies()
 				// 清空旧数据
 				m.songs = nil
 				m.playlists = nil
@@ -366,7 +366,7 @@ func (m modelState) updateInput(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.playlists = nil
 			m.statusMsg = "正在获取每日推荐歌单..."
 			// 重新加载 Cookie 以防外部文件变动
-			core.CM.Load()
+			core.LoadSourceCookies()
 			return m, tea.Batch(m.spinner.Tick, recommendPlaylistsCmd(m.sources))
 		}
 	}

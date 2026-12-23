@@ -35,7 +35,7 @@ var searchServerCmd = &cobra.Command{
 	Hidden: true,
 	Args:   cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		core.CM.Load()
+		core.LoadSourceCookies()
 		return runSearchServer(cmd.OutOrStdout(), core.GetSearchFunc)
 	},
 }

@@ -248,23 +248,17 @@ func TestGetAudioQualityOptionsCoalescesConcurrentProbes(t *testing.T) {
 			Label: "High",
 		}},
 	}
-	type result struct {
-		options []model.AudioQualityOption
-		err     error
-	}
-	results := make(chan result, 2)
+	results := make(chan audioQualityCacheEntry, 2)
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		options, err := getAudioQualityOptionsWithProvider(source, cookie, provider)
-		results <- result{options: options, err: err}
+		results <- getAudioQualityOptionsWithProvider(source, cookie, provider)
 	}()
 	<-provider.started
 	go func() {
 		defer wg.Done()
-		options, err := getAudioQualityOptionsWithProvider(source, cookie, provider)
-		results <- result{options: options, err: err}
+		results <- getAudioQualityOptionsWithProvider(source, cookie, provider)
 	}()
 
 	time.Sleep(50 * time.Millisecond)
@@ -284,9 +278,9 @@ func TestGetAudioQualityOptionsCoalescesConcurrentProbes(t *testing.T) {
 		}
 	}
 
-	options, err := getAudioQualityOptionsWithProvider(source, cookie, provider)
-	if err != nil || len(options) != 1 {
-		t.Fatalf("cached options = %#v, err = %v", options, err)
+	report := getAudioQualityOptionsWithProvider(source, cookie, provider)
+	if report.err != nil || len(report.options) != 1 {
+		t.Fatalf("cached options = %#v, err = %v", report.options, report.err)
 	}
 	if got := provider.calls.Load(); got != 1 {
 		t.Fatalf("cached provider calls = %d, want 1", got)
@@ -326,7 +320,7 @@ func TestGetAudioQualityOptionsReusesProbeUntilCookieChanges(t *testing.T) {
 
 	provider := &countingAudioQualityProvider{}
 	for i := 0; i < 3; i++ {
-		if _, err := getAudioQualityOptionsWithProvider(source, "cookie-a", provider); err != nil {
+		if err := getAudioQualityOptionsWithProvider(source, "cookie-a", provider).err; err != nil {
 			t.Fatalf("first cookie probe %d: %v", i, err)
 		}
 	}
@@ -334,17 +328,58 @@ func TestGetAudioQualityOptionsReusesProbeUntilCookieChanges(t *testing.T) {
 		t.Fatalf("unchanged cookie provider calls = %d, want 1", got)
 	}
 
-	if _, err := getAudioQualityOptionsWithProvider(source, "cookie-b", provider); err != nil {
+	if err := getAudioQualityOptionsWithProvider(source, "cookie-b", provider).err; err != nil {
 		t.Fatalf("changed cookie probe: %v", err)
 	}
 	if got := provider.calls.Load(); got != 2 {
 		t.Fatalf("changed cookie provider calls = %d, want 2", got)
 	}
 
-	if _, err := getAudioQualityOptionsWithProvider(source, "cookie-a", provider); err != nil {
+	if err := getAudioQualityOptionsWithProvider(source, "cookie-a", provider).err; err != nil {
 		t.Fatalf("restored cookie probe: %v", err)
 	}
 	if got := provider.calls.Load(); got != 2 {
 		t.Fatalf("restored cached cookie provider calls = %d, want 2", got)
+	}
+}
+
+type qqProbeStub struct {
+	countingAudioQualityProvider
+	err error
+}
+
+func (p *qqProbeStub) QualityWarning() string { return "请重新扫码登录" }
+
+func (p *qqProbeStub) AvailableQualityOptions() ([]model.AudioQualityOption, error) {
+	opts, _ := p.countingAudioQualityProvider.AvailableQualityOptions()
+	if p.err != nil {
+		return nil, p.err
+	}
+	return opts, nil
+}
+
+func TestQQQualityReportCachedOncePerCookie(t *testing.T) {
+	for _, cookie := range []string{"qq-fallback", "qq-failed"} {
+		t.Cleanup(func() {
+			audioQualityOptionsCache.Lock()
+			defer audioQualityOptionsCache.Unlock()
+			delete(audioQualityOptionsCache.entries, audioQualityCacheKey("qq", cookie))
+		})
+		p := &qqProbeStub{}
+		if cookie == "qq-failed" {
+			p.err = errors.New("upstream failure")
+		}
+		for range 3 {
+			report := getAudioQualityOptionsWithProvider("qq", cookie, p)
+			if report.warning != p.QualityWarning() || report.err != p.err {
+				t.Fatalf("lost QQ probe status: %+v", report)
+			}
+			if p.err == nil && len(report.options) != 1 {
+				t.Fatal("lost fallback quality")
+			}
+		}
+		if got := p.calls.Load(); got != 1 {
+			t.Fatalf("probe calls = %d, want 1", got)
+		}
 	}
 }

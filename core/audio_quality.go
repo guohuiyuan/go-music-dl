@@ -11,12 +11,13 @@ import (
 
 type audioQualityCacheEntry struct {
 	options []model.AudioQualityOption
+	warning string
+	err     error
 }
 
 type audioQualityInflight struct {
-	done    chan struct{}
-	options []model.AudioQualityOption
-	err     error
+	done   chan struct{}
+	result audioQualityCacheEntry
 }
 
 var audioQualityOptionsCache = struct {
@@ -110,15 +111,29 @@ func ResolveSongAudioQuality(song *model.Song, requestedQuality string) string {
 	)
 }
 
+// LoadSourceCookies starts the QQ account check when credentials are loaded.
+// The settings page shares the same cached result and in-flight request.
+func LoadSourceCookies() {
+	CM.Load()
+	if strings.TrimSpace(CM.Get("qq")) != "" {
+		go GetAudioQualityOptions("qq")
+	}
+}
+
 // GetAudioQualityOptions returns the selectable qualities for a source using
-// the currently configured cookie. It probes the provider once per cookie and
-// reuses that measured range until the cookie changes.
+// the currently configured cookie. Account warnings are shown in settings
+// without preventing the use of verified fallback tiers.
 func GetAudioQualityOptions(source string) ([]model.AudioQualityOption, error) {
+	result := audioQualityReport(source)
+	return result.options, result.err
+}
+
+func audioQualityReport(source string) audioQualityCacheEntry {
 	source = strings.ToLower(strings.TrimSpace(source))
 	cookie := strings.TrimSpace(CM.Get(source))
 	provider, ok := audioQualityProviderForSource(source, cookie)
 	if !ok {
-		return nil, nil
+		return audioQualityCacheEntry{}
 	}
 	return getAudioQualityOptionsWithProvider(source, cookie, provider)
 }
@@ -127,37 +142,46 @@ func getAudioQualityOptionsWithProvider(
 	source string,
 	cookie string,
 	provider accountAudioQualityProvider,
-) ([]model.AudioQualityOption, error) {
+) audioQualityCacheEntry {
 	cacheKey := audioQualityCacheKey(source, cookie)
 
 	audioQualityOptionsCache.Lock()
 	if cached, exists := audioQualityOptionsCache.entries[cacheKey]; exists {
 		audioQualityOptionsCache.Unlock()
-		return append([]model.AudioQualityOption(nil), cached.options...), nil
+		return cached.clone()
 	}
 	if pending := audioQualityOptionsCache.inflight[cacheKey]; pending != nil {
 		audioQualityOptionsCache.Unlock()
 		<-pending.done
-		return append([]model.AudioQualityOption(nil), pending.options...), pending.err
+		return pending.result.clone()
 	}
 	pending := &audioQualityInflight{done: make(chan struct{})}
 	audioQualityOptionsCache.inflight[cacheKey] = pending
 	audioQualityOptionsCache.Unlock()
 
 	options, err := provider.AvailableQualityOptions()
-
-	audioQualityOptionsCache.Lock()
-	if err == nil {
-		audioQualityOptionsCache.entries[cacheKey] = audioQualityCacheEntry{
-			options: append([]model.AudioQualityOption(nil), options...),
+	result := audioQualityCacheEntry{options: options, err: err}
+	if source == "qq" {
+		if reporter, ok := provider.(interface{ QualityWarning() string }); ok {
+			result.warning = reporter.QualityWarning()
 		}
 	}
-	pending.options = append([]model.AudioQualityOption(nil), options...)
-	pending.err = err
+
+	audioQualityOptionsCache.Lock()
+	// QQ sends login, membership and quality checks in one request per cookie.
+	if err == nil || source == "qq" {
+		audioQualityOptionsCache.entries[cacheKey] = result
+	}
+	pending.result = result
 	delete(audioQualityOptionsCache.inflight, cacheKey)
 	close(pending.done)
 	audioQualityOptionsCache.Unlock()
-	return append([]model.AudioQualityOption(nil), options...), err
+	return result.clone()
+}
+
+func (entry audioQualityCacheEntry) clone() audioQualityCacheEntry {
+	entry.options = append([]model.AudioQualityOption(nil), entry.options...)
+	return entry
 }
 
 func audioQualityCacheKey(source, cookie string) string {
@@ -177,12 +201,14 @@ func GetAllAudioQualityOptions() (map[string][]model.AudioQualityOption, map[str
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			options, err := GetAudioQualityOptions(source)
+			result := audioQualityReport(source)
 			mu.Lock()
 			defer mu.Unlock()
-			optionsBySource[source] = options
-			if err != nil {
-				warnings[source] = err.Error()
+			optionsBySource[source] = result.options
+			if result.warning != "" {
+				warnings[source] = result.warning
+			} else if result.err != nil {
+				warnings[source] = result.err.Error()
 			}
 		}()
 	}

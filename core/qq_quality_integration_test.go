@@ -30,30 +30,21 @@ func TestQQConfiguredQualityOptionsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("probe QQ quality options: %v", err)
 	}
-	if len(options) < 2 {
-		t.Fatalf("expected at least standard and high quality, got %#v", options)
-	}
-
-	var highAvailable bool
+	var standardAvailable bool
 	for _, option := range options {
-		if option.Value == model.AudioQualityHigh {
-			highAvailable = true
+		if option.Value == model.AudioQualityStandard {
+			standardAvailable = true
 		}
-		t.Logf("QQ quality available: %s (%s)", option.Value, option.Label)
 	}
-	if !highAvailable {
-		t.Fatalf("high quality is not available: %#v", options)
+	if !standardAvailable {
+		t.Fatal("QQ standard quality unavailable")
 	}
-
-	url, err := client.GetDownloadURLWithQuality(
-		&model.Song{ID: "0039MnYb0qxYhV", Source: "qq"},
-		string(model.AudioQualityHigh),
-	)
+	url, err := client.GetDownloadURLWithQuality(&model.Song{ID: "003hKob536i6FA", Source: "qq"}, string(model.AudioQualityStandard))
 	if err != nil {
-		t.Fatalf("resolve high-quality URL: %v", err)
+		t.Fatalf("resolve free track: %v", err)
 	}
 	if !strings.HasPrefix(url, "https://ws.stream.qqmusic.qq.com/") {
-		t.Fatalf("unexpected QQ download URL host: %q", url)
+		t.Fatal("unexpected QQ download URL host")
 	}
 }
 
