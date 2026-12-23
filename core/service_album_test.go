@@ -42,6 +42,34 @@ func TestAlbumFactoriesAndSourceList(t *testing.T) {
 	}
 }
 
+type stubAlbumSource struct {
+	sourceClient
+	albumClient
+}
+
+func (stubAlbumSource) SearchAlbum(keyword string) ([]model.Playlist, error) {
+	if keyword == "bad" {
+		panic("unexpected provider response")
+	}
+	return []model.Playlist{{ID: keyword}}, nil
+}
+
+func TestAlbumSearchProviderPanicIsASourceError(t *testing.T) {
+	original := audioQualitySources["qq"]
+	t.Cleanup(func() { audioQualitySources["qq"] = original })
+	audioQualitySources["qq"] = sourceDefinition{
+		provider: func(string) sourceClient { return stubAlbumSource{} },
+	}
+
+	search := GetAlbumSearchFunc("qq")
+	if albums, err := search("bad"); err == nil || len(albums) != 0 {
+		t.Fatalf("provider panic returned %v, %v", albums, err)
+	}
+	if albums, err := search("good"); err != nil || len(albums) != 1 || albums[0].ID != "good" {
+		t.Fatalf("subsequent search returned %v, %v", albums, err)
+	}
+}
+
 func TestPlaylistFactoriesAndSourceList(t *testing.T) {
 	supported := []string{"netease", "qq", "kugou", "kuwo", "migu", "jamendo", "joox", "qianqian", "bilibili", "soda", "fivesing", "apple", "spotify"}
 	for _, source := range supported {
