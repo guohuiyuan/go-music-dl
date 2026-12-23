@@ -54,6 +54,15 @@ func TestLyricDownloadFilenameUsesAudioFilenameTemplate(t *testing.T) {
 	if got, want := lyricDownloadFilename(song), filepath.Join("Artist - Song.lrc"); got != want {
 		t.Fatalf("lyricDownloadFilename() = %q, want %q", got, want)
 	}
+	settings := core.GetWebSettings()
+	settings.DownloadArtistSeparator = " & "
+	if err := core.SaveWebSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	song.Artist = "甲、乙"
+	if got := lyricDownloadFilename(song); got != "甲 & 乙 - Song.lrc" {
+		t.Fatalf("unexpected lyric filename: %q", got)
+	}
 }
 
 func TestSaveWebAssetRelativeToLocalUsesFilenameTemplate(t *testing.T) {

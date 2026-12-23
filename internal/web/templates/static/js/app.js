@@ -131,6 +131,7 @@ let webSettings = {
   webdavDirectOnly: false,
   downloadDir: "data/downloads",
   downloadFilenameTemplate: "{name} - {artist}",
+  downloadArtistSeparator: "",
   downloadTipDuration: DEFAULT_DOWNLOAD_TIP_DURATION,
   defaultAudioQuality: DEFAULT_AUDIO_QUALITY,
   audioQualityDefaults: {},
@@ -195,6 +196,7 @@ function normalizeWebSettings(raw) {
     webdavDirectOnly: false,
     downloadDir: "data/downloads",
     downloadFilenameTemplate: "{name} - {artist}",
+    downloadArtistSeparator: "",
     downloadTipDuration: DEFAULT_DOWNLOAD_TIP_DURATION,
     defaultAudioQuality: DEFAULT_AUDIO_QUALITY,
     audioQualityDefaults: {},
@@ -264,6 +266,9 @@ function normalizeWebSettings(raw) {
     raw.downloadFilenameTemplate.trim() !== ""
   ) {
     next.downloadFilenameTemplate = raw.downloadFilenameTemplate.trim();
+  }
+  if (typeof raw.downloadArtistSeparator === "string") {
+    next.downloadArtistSeparator = raw.downloadArtistSeparator;
   }
   if (
     Number.isInteger(raw.downloadTipDuration) &&
@@ -1507,6 +1512,18 @@ function readAudioQualityDefaultsFromForm() {
   return defaults;
 }
 
+function updateArtistSeparatorPreview(input) {
+  const separator = input.value;
+  const invalid = /[\\/:*?"<>|\x00-\x1f\x7f-\x9f]/.test(separator) ||
+    Array.from(separator).length > 16;
+  input.setCustomValidity(invalid ? "最多 16 个字符，不能使用文件名禁用字符或控制字符。" : "");
+  const preview = document.getElementById("artist-separator-preview");
+  if (preview) {
+    preview.textContent = invalid ? input.validationMessage :
+      ["周华健", "成龙", "李宗盛"].join(separator || "、");
+  }
+}
+
 function applyWebSettings(settings) {
   const wasAutoSwitchInvalidSourcesEnabled =
     isAutoSwitchInvalidSourcesEnabled();
@@ -1650,6 +1667,18 @@ function applyWebSettings(settings) {
   );
   if (filenameTemplateInput) {
     filenameTemplateInput.value = webSettings.downloadFilenameTemplate;
+  }
+  const separatorInput = document.getElementById("setting-download-artist-separator");
+  if (separatorInput) {
+    separatorInput.value = webSettings.downloadArtistSeparator;
+    separatorInput.oninput = () => updateArtistSeparatorPreview(separatorInput);
+    for (const preset of separatorInput.parentElement.querySelectorAll("[data-separator]")) {
+      preset.onclick = () => {
+        separatorInput.value = preset.dataset.separator;
+        updateArtistSeparatorPreview(separatorInput);
+      };
+    }
+    updateArtistSeparatorPreview(separatorInput);
   }
 
   const downloadTipDurationInput = document.getElementById(
@@ -7640,6 +7669,12 @@ function syncAITokenSection() {
 }
 
 async function saveCookies() {
+  const separatorInput = document.getElementById("setting-download-artist-separator");
+  if (separatorInput && !separatorInput.checkValidity()) {
+    document.getElementById("settings-tab-download")?.click();
+    separatorInput.reportValidity();
+    return;
+  }
   const webPageSizeInput = document.getElementById("setting-web-page-size");
   const cliPageSizeInput = document.getElementById("setting-cli-page-size");
   const previousSearchFilters = {
@@ -7669,6 +7704,7 @@ async function saveCookies() {
       downloadFilenameTemplate:
         document.getElementById("setting-download-filename-template")?.value ||
         "",
+      downloadArtistSeparator: separatorInput?.value ?? webSettings.downloadArtistSeparator,
       downloadTipDuration: parsePositiveInt(
         document.getElementById("setting-download-tip-duration")?.value,
         DEFAULT_DOWNLOAD_TIP_DURATION,

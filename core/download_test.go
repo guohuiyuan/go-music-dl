@@ -74,6 +74,57 @@ func TestBuildDownloadFilenameUsesTemplate(t *testing.T) {
 	}
 }
 
+func TestDownloadArtistSeparator(t *testing.T) {
+	newDownloadDedupTestDB(t)
+	song := &model.Song{
+		Artist: "周华健、成龙、李宗盛", Name: "真心英雄",
+		Extra: map[string]string{"album_artist": "周华健 / 成龙"},
+	}
+	if got := BuildDownloadFilename(song, "flac", ""); got != "周华健、成龙、李宗盛 - 真心英雄.flac" {
+		t.Fatalf("default changed: %q", got)
+	}
+	settings := GetWebSettings()
+	settings.DownloadArtistSeparator = " & "
+	if err := SaveWebSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	want := "周华健 & 成龙 & 李宗盛 - 真心英雄.flac"
+	if got := BuildDownloadFilename(song, "flac", "{album_artist}/{artist} - {name}"); got != filepath.Join("周华健 & 成龙", want) {
+		t.Fatalf("custom artist path: %q", got)
+	}
+	if got := BuildDownloadFilename(song, "flac", "{album}"); got != want {
+		t.Fatalf("fallback: %q", got)
+	}
+	if song.Artist != "周华健、成龙、李宗盛" || song.Extra["album_artist"] != "周华健 / 成龙" {
+		t.Fatal("filename changed source metadata")
+	}
+	for credit, expected := range map[string]string{
+		"周华健/成龙，李宗盛": "周华健 + 成龙 + 李宗盛",
+		"AC/DC、R&B":  "AC/DC + R&B",
+		"A / B & C":  "A + B + C",
+		"A, B; C":    "A + B + C",
+		"王菲&陈奕迅":     "王菲 + 陈奕迅",
+		"周杰伦":        "周杰伦",
+	} {
+		if got := joinDownloadArtists(credit, " + "); got != expected {
+			t.Errorf("%q produced %q, want %q", credit, got, expected)
+		}
+	}
+	for _, sep := range []string{"/", "\\", "|", "?", "\n", strings.Repeat("字", 17)} {
+		settings.DownloadArtistSeparator = sep
+		if err := SaveWebSettings(settings); !errors.Is(err, ErrInvalidWebSettings) {
+			t.Errorf("invalid separator %q: %v", sep, err)
+		}
+	}
+	settings.DownloadArtistSeparator = ""
+	if err := SaveWebSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	if got := BuildDownloadFilename(song, "flac", ""); got != "周华健、成龙、李宗盛 - 真心英雄.flac" {
+		t.Fatalf("reset: %q", got)
+	}
+}
+
 func TestBuildDownloadFilenameAlbumArtistFallsBackToArtist(t *testing.T) {
 	song := &model.Song{
 		Name:   "没地址的信",

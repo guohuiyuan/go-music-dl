@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/guohuiyuan/go-music-dl/internal/safefetch"
 	"github.com/guohuiyuan/music-lib/migu"
@@ -355,6 +357,10 @@ func buildDownloadFilenameWithFallback(song *model.Song, ext string, filenameTem
 		if settings.NormalizeChineseVariants {
 			albumArtist = normalizeVariantText(albumArtist)
 		}
+		if sep := settings.DownloadArtistSeparator; sep != "" {
+			artist = joinDownloadArtists(artist, sep)
+			albumArtist = joinDownloadArtists(albumArtist, sep)
+		}
 		album = strings.TrimSpace(song.Album)
 		source = strings.TrimSpace(song.Source)
 		id = strings.TrimSpace(song.ID)
@@ -427,6 +433,39 @@ func buildDownloadFilenameWithFallback(song *model.Song, ext string, filenameTem
 	}
 
 	return filepath.Join(append(dirParts, filePart)...), usedFallback
+}
+
+// Keep the original credit order and punctuation in names such as AC/DC
+// and R&B. Only filename template fields use the configured separator.
+func joinDownloadArtists(credit, separator string) string {
+	var names []string
+	start := 0
+	for i, r := range credit {
+		switch r {
+		case '、', ',', '，', ';', '；', '|':
+		case '/', '／', '&', '＆':
+			left, _ := utf8.DecodeLastRuneInString(credit[:i])
+			right, _ := utf8.DecodeRuneInString(credit[i+utf8.RuneLen(r):])
+			if !unicode.IsSpace(left) && !unicode.IsSpace(right) &&
+				!unicode.In(left, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul) &&
+				!unicode.In(right, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul) {
+				continue
+			}
+		default:
+			continue
+		}
+		if name := strings.TrimSpace(credit[start:i]); name != "" {
+			names = append(names, name)
+		}
+		start = i + utf8.RuneLen(r)
+	}
+	if name := strings.TrimSpace(credit[start:]); name != "" {
+		names = append(names, name)
+	}
+	if len(names) < 2 {
+		return credit
+	}
+	return strings.Join(names, separator)
 }
 
 func downloadAlbumArtist(song *model.Song) string {

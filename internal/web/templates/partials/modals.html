@@ -369,6 +369,17 @@
                     <p class="setting-hint" style="margin-left: 0;">支持 <code>{name}</code>、<code>{artist}</code>、<code>{album_artist}</code>、<code>{album}</code>、<code>{source}</code>、<code>{id}</code>、<code>{ext}</code>。专辑艺人不可用时自动使用普通艺人；未写 <code>{ext}</code> 时会自动追加扩展名；可用 <code>/</code> 或 <code>\</code> 创建相对子目录，例如 <code>{album_artist}/{album}/{name} - {artist}.{ext}</code>。</p>
                 </div>
                 <div class="cookie-item">
+                    <label for="setting-download-artist-separator">多歌手连接符</label>
+                    <div class="artist-separator-control">
+                        <input type="text" id="setting-download-artist-separator" placeholder="留空保留原格式" autocomplete="off" aria-describedby="artist-separator-hint artist-separator-preview">
+                        <button type="button" class="ctrl-btn primary" data-separator=" &amp; " aria-label="使用带空格的 &amp;">&amp;</button>
+                        <button type="button" class="ctrl-btn primary" data-separator="、" aria-label="使用顿号">、</button>
+                        <button type="button" class="ctrl-btn primary" data-separator=", " aria-label="使用逗号加空格">,</button>
+                    </div>
+                    <p id="artist-separator-hint" class="setting-hint" style="margin-left: 0;">用于 <code>{artist}</code> 和 <code>{album_artist}</code>，保留两侧空格，不改歌曲标签。</p>
+                    <p class="setting-hint" style="margin-left: 0;">预览　<output id="artist-separator-preview" for="setting-download-artist-separator">周华健、成龙、李宗盛</output></p>
+                </div>
+                <div class="cookie-item">
                     <label for="setting-download-tip-duration">下载提示显示时长</label>
                     <select id="setting-download-tip-duration" aria-label="下载提示显示时长">
                         <option value="3">3 秒</option>

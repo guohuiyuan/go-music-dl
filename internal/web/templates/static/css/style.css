@@ -1568,6 +1568,11 @@ body.vg-open .aplayer.aplayer-fixed {
 .cookie-item label { display: block; font-size: 12px; color: #718096; margin-bottom: 4px; font-weight: 600; }
 .cookie-item input { width: 100%; padding: 10px; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 14px; box-sizing: border-box; outline: none; }
 .cookie-item input:focus { border-color: var(--primary-color); }
+.artist-separator-control { display: flex; gap: 6px; }
+.artist-separator-control input { min-width: 0; flex: 1; }
+.artist-separator-control .ctrl-btn.primary { width: 40px; padding: 0; font-size: 16px; border-radius: 8px; }
+#artist-separator-preview { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-main); }
+.cookie-item:has(#setting-download-artist-separator:invalid) #artist-separator-preview { color: #dc2626; }
 .cookie-item input:disabled {
     background: #f1f5f9;
     color: #94a3b8;

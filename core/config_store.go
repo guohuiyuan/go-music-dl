@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/glebarez/sqlite"
 	"github.com/guohuiyuan/music-lib/model"
@@ -65,6 +67,7 @@ type WebSettings struct {
 	DownloadLyricsToLocal    bool              `json:"downloadLyricsToLocal"`
 	DownloadDir              string            `json:"downloadDir"`
 	DownloadFilenameTemplate string            `json:"downloadFilenameTemplate"`
+	DownloadArtistSeparator  string            `json:"downloadArtistSeparator"`
 	DownloadTipDuration      int               `json:"downloadTipDuration"`
 	DefaultAudioQuality      string            `json:"defaultAudioQuality"`
 	AudioQualityDefaults     map[string]string `json:"audioQualityDefaults,omitempty"`
@@ -525,6 +528,10 @@ func normalizeShortcutKey(key string) string {
 }
 
 func validateWebSettings(settings WebSettings) error {
+	sep := settings.DownloadArtistSeparator
+	if utf8.RuneCountInString(sep) > 16 || strings.ContainsAny(sep, `\/:*?"<>|`) || strings.IndexFunc(sep, unicode.IsControl) >= 0 {
+		return fmt.Errorf("%w: 多歌手连接符最多 16 个字符，不能包含文件名禁用字符或控制字符", ErrInvalidWebSettings)
+	}
 	shortcuts := []struct {
 		name  string
 		value string

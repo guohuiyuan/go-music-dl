@@ -726,7 +726,11 @@ func StartWithOptions(port string, opts StartOptions) {
 	configAPI.POST("/settings", func(c *gin.Context) {
 		// Older clients omit these export preferences.
 		previous := core.GetWebSettings()
-		req := core.WebSettings{GenerateAlbumM3U8: previous.GenerateAlbumM3U8, LyricSaveFormat: previous.LyricSaveFormat}
+		req := core.WebSettings{
+			GenerateAlbumM3U8:       previous.GenerateAlbumM3U8,
+			LyricSaveFormat:         previous.LyricSaveFormat,
+			DownloadArtistSeparator: previous.DownloadArtistSeparator,
+		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid settings payload"})
 			return
