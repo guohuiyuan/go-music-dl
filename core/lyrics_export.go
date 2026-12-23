@@ -17,7 +17,7 @@ const (
 var (
 	lrcTimingTokenRe         = regexp.MustCompile(`\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]`)
 	lrcEnhancedTimingTokenRe = regexp.MustCompile(`<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>`)
-	lrcTimingLineStartRe     = regexp.MustCompile(`^(?:\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]\s*)+`)
+	lrcTimingLineStartRe     = regexp.MustCompile(`^(?:\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\][\s\p{Zs}]*)+`)
 	lrcMetadataLineRe        = regexp.MustCompile(`^\[[A-Za-z][A-Za-z0-9_-]*:[^\]]*\]$`)
 )
 

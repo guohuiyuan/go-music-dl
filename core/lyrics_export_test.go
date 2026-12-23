@@ -24,12 +24,17 @@ func TestStandardLRCForExport(t *testing.T) {
 
 func TestStandardLRCForExportSpacedTimestampsAndEnhancedTags(t *testing.T) {
 	raw := "[00:03.00] [00:10.00] Chorus line\n" +
+		"[00:04.00]\u3000[00:08.00]\u00a0[00:11.00]副歌\u3000结束\n" +
 		"[00:12.00]<00:12.00>Hello <00:12.50>world<00:13.00>"
 	want := "[00:03.00][00:10.00]Chorus line\r\n" +
+		"[00:04.00][00:08.00][00:11.00]副歌\u3000结束\r\n" +
 		"[00:12.00]Hello world\r\n"
 
 	if got := StandardLRCForExport(raw); got != want {
 		t.Fatalf("StandardLRCForExport() mismatch\ngot:  %q\nwant: %q", got, want)
+	}
+	if got, want := LRCForExport(raw, LyricSaveWord), strings.ReplaceAll(raw, "\n", "\r\n")+"\r\n"; got != want {
+		t.Fatalf("word export changed timing or spacing: %q", got)
 	}
 }
 
