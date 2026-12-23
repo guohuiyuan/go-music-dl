@@ -942,6 +942,13 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 			}
 		} else if len(sources) == 0 && sourcesExplicit {
 			errorMsg = "请至少选择一个搜索源"
+		} else if searchType == "album" {
+			var sourceErrors map[string]string
+			allPlaylists, sourceErrors = core.SearchAlbums(c.Request.Context(), keyword, sources)
+			errorMsg = formatSearchSourceErrors(sources, sourceErrors)
+			if len(allPlaylists) > 0 && len(sourceErrors) == 1 && errorMsg != "" {
+				errorMsg = "部分平台" + errorMsg
+			}
 		} else {
 			var wg sync.WaitGroup
 			var mu sync.Mutex
@@ -973,27 +980,6 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 						} else {
 							mu.Lock()
 							sourceErrors[s] = "该来源不支持歌单搜索"
-							mu.Unlock()
-						}
-					} else if searchType == "album" {
-						fn := core.GetAlbumSearchFunc(s)
-						if fn != nil {
-							res, err := fn(keyword)
-							if err == nil {
-								for i := range res {
-									res[i].Source = s
-								}
-								mu.Lock()
-								allPlaylists = append(allPlaylists, res...)
-								mu.Unlock()
-							} else {
-								mu.Lock()
-								sourceErrors[s] = err.Error()
-								mu.Unlock()
-							}
-						} else {
-							mu.Lock()
-							sourceErrors[s] = "该来源不支持专辑搜索"
 							mu.Unlock()
 						}
 					} else {

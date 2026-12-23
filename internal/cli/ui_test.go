@@ -56,8 +56,11 @@ func TestDefaultSourcesForSearchType(t *testing.T) {
 		if slices.Contains(got, "soda") || !slices.Contains(got, "qq") {
 			t.Errorf("unexpected defaults for %s: %v", kind, got)
 		}
-		if kind != "song" && !slices.Equal(got, slices.DeleteFunc(supported, func(s string) bool { return s == "soda" })) {
-			t.Errorf("%s should default to all supported sources except soda, got %v", kind, got)
+		if kind == "playlist" && !slices.Equal(got, slices.DeleteFunc(supported, func(s string) bool { return s == "soda" })) {
+			t.Errorf("playlist should default to all supported sources except soda, got %v", got)
+		}
+		if kind == "album" && !slices.Equal(got, []string{"netease", "qq", "kugou", "kuwo", "migu", "qianqian"}) {
+			t.Errorf("unexpected default album sources: %v", got)
 		}
 	}
 }

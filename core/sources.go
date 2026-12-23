@@ -2,6 +2,8 @@ package core
 
 import (
 	"errors"
+	"log"
+	"runtime/debug"
 	"slices"
 
 	"github.com/guohuiyuan/music-lib/apple"
@@ -159,7 +161,9 @@ func GetAlbumSearchFunc(source string) SearchPlaylistFunc {
 		// provider panic local to that source so other results can still be used.
 		return func(keyword string) (albums []model.Playlist, err error) {
 			defer func() {
-				if recover() != nil {
+				if r := recover(); r != nil {
+					// Provider panic values may contain request or response data.
+					log.Printf("album search panic: source=%s type=%T\n%s", source, r, debug.Stack())
 					err = errors.New("专辑搜索异常")
 				}
 			}()

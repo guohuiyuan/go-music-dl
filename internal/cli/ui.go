@@ -853,14 +853,27 @@ func searchCmd(keyword string, searchType string, sources []string) tea.Cmd {
 		var wg sync.WaitGroup
 		var mu sync.Mutex
 
-		if isCollectionSearchType(searchType) {
-			search := core.GetPlaylistSearchFunc
-			if searchType == searchTypeAlbum {
-				search = core.GetAlbumSearchFunc
+		if searchType == searchTypeAlbum {
+			albums, failures := core.SearchAlbums(context.Background(), keyword, targetSources)
+			if len(albums) > 0 {
+				return playlistResultMsg(albums)
 			}
+			var messages []string
+			for _, src := range targetSources {
+				if reason := failures[src]; reason != "" {
+					messages = append(messages, core.GetSourceDescription(src)+": "+reason)
+				}
+			}
+			if len(messages) > 0 {
+				return searchErrorMsg(fmt.Errorf("%s", strings.Join(messages, "；")))
+			}
+			return searchErrorMsg(fmt.Errorf("未找到专辑"))
+		}
+
+		if searchType == searchTypePlaylist {
 			var collections []model.Playlist
 			for _, src := range targetSources {
-				fn := search(src)
+				fn := core.GetPlaylistSearchFunc(src)
 				if fn == nil {
 					continue
 				}

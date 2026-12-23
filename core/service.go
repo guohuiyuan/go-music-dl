@@ -678,6 +678,9 @@ func DefaultSourcesForSearchType(searchType string) []string {
 		sources = GetPlaylistSourceNames()
 	case "album":
 		sources = GetAlbumSourceNames()
+		for _, source := range []string{"jamendo", "joox", "apple", "spotify"} {
+			excluded[source] = true
+		}
 	default:
 		sources = GetAllSourceNames()
 		for _, source := range []string{"bilibili", "joox", "jamendo", "fivesing", "spotify", "local"} {

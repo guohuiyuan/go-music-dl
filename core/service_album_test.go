@@ -1,9 +1,12 @@
 package core
 
 import (
+	"bytes"
 	"fmt"
+	"log"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,6 +58,11 @@ func (stubAlbumSource) SearchAlbum(keyword string) ([]model.Playlist, error) {
 }
 
 func TestAlbumSearchProviderPanicIsASourceError(t *testing.T) {
+	var logs bytes.Buffer
+	previous := log.Writer()
+	t.Cleanup(func() { log.SetOutput(previous) })
+	log.SetOutput(&logs)
+
 	original := audioQualitySources["qq"]
 	t.Cleanup(func() { audioQualitySources["qq"] = original })
 	audioQualitySources["qq"] = sourceDefinition{
@@ -62,8 +70,11 @@ func TestAlbumSearchProviderPanicIsASourceError(t *testing.T) {
 	}
 
 	search := GetAlbumSearchFunc("qq")
-	if albums, err := search("bad"); err == nil || len(albums) != 0 {
+	if albums, err := search("bad"); err == nil || err.Error() != "专辑搜索异常" || len(albums) != 0 {
 		t.Fatalf("provider panic returned %v, %v", albums, err)
+	}
+	if got := logs.String(); !strings.Contains(got, "source=qq") || !strings.Contains(got, "stubAlbumSource.SearchAlbum") || strings.Contains(got, "unexpected provider response") {
+		t.Fatalf("expected source and stack without raw panic data, got %q", got)
 	}
 	if albums, err := search("good"); err != nil || len(albums) != 1 || albums[0].ID != "good" {
 		t.Fatalf("subsequent search returned %v, %v", albums, err)
