@@ -32,6 +32,15 @@ test("iOS reads local settings after a transient listener outage", async () => {
   assert.equal(attempts, 3);
 });
 
+test("non-iOS settings reads skip providers and keep the normal cookie endpoint", async () => {
+  const calls = [];
+  const ctx = setup(async url => { calls.push(url); return { ok: true }; });
+  ctx.useIOSMediaPlayback = false;
+  await ctx.fetchConfigRead("/settings");
+  await ctx.fetchConfigRead("/cookies");
+  assert.deepEqual(calls, ["/music/settings?local=1", "/music/cookies"]);
+});
+
 test("closing the modal cancels retries and an auth response is never retried", async () => {
   let calls = 0;
   const controller = new AbortController();

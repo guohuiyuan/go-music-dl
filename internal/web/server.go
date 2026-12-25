@@ -714,8 +714,7 @@ func StartWithOptions(port string, opts StartOptions) {
 	})
 
 	api.GET("/settings", func(c *gin.Context) {
-		localOnly := runtime.GOOS == "ios" && c.Query("local") == "1"
-		c.JSON(http.StatusOK, publicWebSettingsPayload(localOnly))
+		c.JSON(http.StatusOK, publicWebSettingsPayload(c.Query("local") == "1"))
 	})
 	configAPI.POST("/settings", func(c *gin.Context) {
 		// Older clients omit these export preferences.
