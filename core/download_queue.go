@@ -305,7 +305,8 @@ func (q *DownloadQueue) claim() (*DownloadTask, error) {
 	defer q.mu.Unlock()
 	var task DownloadTask
 	err := q.db.Transaction(func(tx *gorm.DB) error {
-		lookup := tx.Where("status = ? OR sync_queued = ?", TaskWaiting, true).Order("id ASC").Limit(1).Find(&task)
+		lookup := tx.Where("removed = ? AND (status = ? OR sync_queued = ?)", false, TaskWaiting, true).
+			Order("id ASC").Limit(1).Find(&task)
 		if lookup.Error != nil {
 			return lookup.Error
 		}
@@ -315,7 +316,8 @@ func (q *DownloadQueue) claim() (*DownloadTask, error) {
 		if task.SyncQueued {
 			return nil
 		} // Single worker. Keep local success visible during a retry.
-		result := tx.Model(&DownloadTask{}).Where("id = ? AND status = ?", task.ID, TaskWaiting).Updates(map[string]interface{}{"status": TaskDownloading, "attempts": gorm.Expr("attempts + 1")})
+		result := tx.Model(&DownloadTask{}).Where("id = ? AND removed = ? AND status = ?", task.ID, false, TaskWaiting).
+			Updates(map[string]interface{}{"status": TaskDownloading, "attempts": gorm.Expr("attempts + 1")})
 		if result.Error != nil {
 			return result.Error
 		}

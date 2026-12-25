@@ -280,6 +280,32 @@ func TestDownloadQueueRetryAndCancelIgnoreRemovedTasks(t *testing.T) {
 	}
 }
 
+func TestDownloadQueueClaimSkipsRemovedDownloadsAndSyncs(t *testing.T) {
+	q := testDownloadQueue(t)
+	if _, err := q.Enqueue("removed-claim", queueInputs(3)); err != nil {
+		t.Fatal(err)
+	}
+	var tasks []DownloadTask
+	if err := q.db.Order("id ASC").Find(&tasks).Error; err != nil || len(tasks) != 3 {
+		t.Fatalf("tasks: %d %v", len(tasks), err)
+	}
+	if err := q.db.Model(&tasks[0]).Update("removed", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := q.db.Model(&tasks[1]).Updates(map[string]any{
+		"removed": true, "status": DownloadStatusSuccess, "sync_queued": true,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	got, err := q.claim()
+	if err != nil || got.ID != tasks[2].ID {
+		t.Fatalf("claim: got %v, %v, want task %d", got, err, tasks[2].ID)
+	}
+	if next, err := q.claim(); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("only removed tasks remain eligible: got %v, %v", next, err)
+	}
+}
+
 func TestDownloadQueueFinishSyncTrimsTrailingSemicolon(t *testing.T) {
 	q := testDownloadQueue(t)
 	if _, err := q.Enqueue("sync-warn", queueInputs(1)); err != nil {
