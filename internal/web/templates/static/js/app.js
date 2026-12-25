@@ -7457,7 +7457,7 @@ function changedCookieAudioQualitySources(cookies = {}) {
       .toLowerCase();
     const value = String(cookies[source] ?? "");
     const savedValue = String(input.dataset.savedCookie ?? "");
-    if (source && value.trim() && value !== savedValue) {
+    if (source && value !== savedValue) {
       changed.add(source);
     }
   });
@@ -7816,10 +7816,13 @@ async function saveCookies() {
     data[input.id.replace("cookie-", "")] = input.value;
   });
   const changedCookieSources = changedCookieAudioQualitySources(data);
+  const cookiesChanged = changedCookieSources.length > 0;
+  // Clearing a cookie changes availability but must not upgrade quality.
+  const newCookieSources = changedCookieSources.filter((source) => data[source]?.trim());
 
   // Ignore a background quality lookup that used the previous cookies.
-  systemConfigLoadSequence++;
-  setSystemConfigLoading(true, "正在探测可用音质...");
+  if (cookiesChanged) systemConfigLoadSequence++;
+  setSystemConfigLoading(true, cookiesChanged ? "正在探测可用音质..." : "正在保存设置...");
   try {
     const [cookiesResponse, settingsResponse] = await (async () => {
       const cookiesResponse = await fetch(API_ROOT + "/cookies", {
@@ -7838,25 +7841,28 @@ async function saveCookies() {
         throw new Error(cookiesPayload?.error || "保存 Cookie 失败，请稍后重试");
       }
 
-      const qualityResponse = await fetch(API_ROOT + "/settings", {
-        headers: {Accept: "application/json"},
-      });
-      const qualityPayload = await qualityResponse.json().catch(() => null);
-      if (!qualityResponse.ok) {
-        throw new Error(qualityPayload?.error || "读取可用音质失败");
-      }
-      applyAudioQualityRuntimeOptions(qualityPayload);
-      nextSettings.audioQualityDefaults =
-        applyHighestAvailableAudioQualityDefaults(
+      if (cookiesChanged) {
+        const qualityResponse = await fetch(API_ROOT + "/settings", {
+          headers: {Accept: "application/json"},
+        });
+        const qualityPayload = await qualityResponse.json().catch(() => null);
+        if (!qualityResponse.ok) {
+          throw new Error(qualityPayload?.error || "读取可用音质失败");
+        }
+        applyAudioQualityRuntimeOptions(qualityPayload);
+        nextSettings.audioQualityDefaults =
+          applyHighestAvailableAudioQualityDefaults(
+            nextSettings.audioQualityDefaults,
+            newCookieSources,
+          );
+        nextSettings.audioQualityDefaults = populateAudioQualityDefaults(
           nextSettings.audioQualityDefaults,
-          changedCookieSources,
         );
-      nextSettings.audioQualityDefaults = populateAudioQualityDefaults(
-        nextSettings.audioQualityDefaults,
-      );
-      nextSettings = normalizeWebSettings(nextSettings);
+        nextSettings = normalizeWebSettings(nextSettings);
+      }
 
-      const settingsResponse = await fetch(API_ROOT + "/settings", {
+      const path = cookiesChanged ? "/settings" : "/settings?local=1";
+      const settingsResponse = await fetch(API_ROOT + path, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -7878,6 +7884,14 @@ async function saveCookies() {
         savedSettings?.error || cookiesPayload?.error || "保存失败，请稍后重试",
       );
     }
+    // A local save returns no provider data. Keep the current options and
+    // warnings, or let an in-flight iOS lookup fill them in.
+    if (!cookiesChanged && savedSettings && !savedSettings.audioQualityOptions) {
+      if (Object.keys(audioQualityOptions).length) {
+        savedSettings.audioQualityOptions = audioQualityOptions;
+      }
+      savedSettings.audioQualityWarnings = audioQualityWarnings;
+    }
     applyWebSettings(savedSettings || nextSettings);
     const filtersChanged =
       previousSearchFilters.filterVersionKeywords !==
@@ -7891,7 +7905,7 @@ async function saveCookies() {
     }
     setAuthFloatLoggedIn(true);
     syncSavedCookieBaselines(data);
-    const upgradedSourceLabels = changedCookieSources
+    const upgradedSourceLabels = newCookieSources
       .filter(
         (source) =>
           Object.prototype.hasOwnProperty.call(audioQualityOptions, source) &&

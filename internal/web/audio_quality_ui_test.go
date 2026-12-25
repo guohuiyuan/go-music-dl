@@ -46,3 +46,14 @@ func TestCookieSaveSelectsHighestQualityAndKeepsSettingsOpen(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalSettingsSaveResponse(t *testing.T) {
+	initCollectionDBForTest(t)
+	payload := publicWebSettingsPayload(true)
+	if len(payload.AudioQualityChoices) == 0 {
+		t.Fatal("local settings must still include the quality choices")
+	}
+	if payload.AudioQualityOptions != nil || payload.AudioQualityWarnings != nil {
+		t.Fatal("local settings must not probe remote providers")
+	}
+}

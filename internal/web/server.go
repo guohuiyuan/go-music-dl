@@ -122,14 +122,8 @@ type webSettingsPayload struct {
 	LanControl               LanControlInfo                        `json:"lanControl"`
 }
 
-func publicWebSettingsPayload() webSettingsPayload {
-	payload := localWebSettingsPayload()
-	payload.AudioQualityOptions, payload.AudioQualityWarnings = core.GetAllAudioQualityOptions()
-	return payload
-}
-
-// The local form must not wait for remote music providers to verify cookies.
-func localWebSettingsPayload() webSettingsPayload {
+// Local reads and saves must not wait for remote music providers to verify cookies.
+func publicWebSettingsPayload(localOnly bool) webSettingsPayload {
 	payload := webSettingsPayload{
 		WebSettings:              publicWebSettings(),
 		IOSFiles:                 runtime.GOOS == "ios",
@@ -139,6 +133,9 @@ func localWebSettingsPayload() webSettingsPayload {
 	}
 	if dir := core.DownloadDirOrDefault(""); filepath.ToSlash(dir) != core.DefaultWebDownloadDir {
 		payload.AppDownloadDir = filepath.ToSlash(dir)
+	}
+	if !localOnly {
+		payload.AudioQualityOptions, payload.AudioQualityWarnings = core.GetAllAudioQualityOptions()
 	}
 	return payload
 }
@@ -717,11 +714,8 @@ func StartWithOptions(port string, opts StartOptions) {
 	})
 
 	api.GET("/settings", func(c *gin.Context) {
-		if runtime.GOOS == "ios" && c.Query("local") == "1" {
-			c.JSON(http.StatusOK, localWebSettingsPayload())
-			return
-		}
-		c.JSON(200, publicWebSettingsPayload())
+		localOnly := runtime.GOOS == "ios" && c.Query("local") == "1"
+		c.JSON(http.StatusOK, publicWebSettingsPayload(localOnly))
 	})
 	configAPI.POST("/settings", func(c *gin.Context) {
 		// Older clients omit these export preferences.
@@ -751,7 +745,7 @@ func StartWithOptions(port string, opts StartOptions) {
 		}
 		saved := core.GetWebSettings()
 		notifyDesktopSettingsObserver(saved)
-		payload := publicWebSettingsPayload()
+		payload := publicWebSettingsPayload(c.Query("local") == "1")
 		if opts.DesktopMode && saved.LanControlEnabled != previousLAN {
 			payload.LanControl.Listening = saved.LanControlEnabled
 			nextLAN := saved.LanControlEnabled
