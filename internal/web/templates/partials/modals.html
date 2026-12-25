@@ -371,13 +371,13 @@
                 <div class="cookie-item">
                     <label for="setting-download-artist-separator">多歌手连接符</label>
                     <div class="artist-separator-control">
-                        <input type="text" id="setting-download-artist-separator" placeholder="留空保留原格式" autocomplete="off" aria-describedby="artist-separator-hint artist-separator-preview">
+                        <input type="text" id="setting-download-artist-separator" placeholder="留空沿用音源写法" autocomplete="off" aria-describedby="artist-separator-hint artist-separator-preview">
                         <button type="button" class="ctrl-btn primary" data-separator=" &amp; " aria-label="使用带空格的 &amp;">&amp;</button>
                         <button type="button" class="ctrl-btn primary" data-separator="、" aria-label="使用顿号">、</button>
                         <button type="button" class="ctrl-btn primary" data-separator=", " aria-label="使用逗号加空格">,</button>
                     </div>
-                    <p id="artist-separator-hint" class="setting-hint" style="margin-left: 0;">用于 <code>{artist}</code> 和 <code>{album_artist}</code>，保留两侧空格，不改歌曲标签。</p>
-                    <p class="setting-hint" style="margin-left: 0;">预览　<output id="artist-separator-preview" for="setting-download-artist-separator">周华健、成龙、李宗盛</output></p>
+                    <p id="artist-separator-hint" class="setting-hint" style="margin-left: 0;">仅用于文件名中的 <code>{artist}</code> 和 <code>{album_artist}</code>，不改歌曲标签。预设中，&amp; 两侧各有一个空格，英文逗号后有一个空格，顿号不加空格。自定义时保留输入的空格。</p>
+                    <p class="setting-hint" style="margin-left: 0;">预览　<output id="artist-separator-preview" for="setting-download-artist-separator">随音源而定，可能是「、」「&amp;」或「_」</output></p>
                 </div>
                 <div class="cookie-item">
                     <label for="setting-download-tip-duration">下载提示显示时长</label>

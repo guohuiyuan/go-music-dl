@@ -1519,8 +1519,8 @@ function updateArtistSeparatorPreview(input) {
   input.setCustomValidity(invalid ? "最多 16 个字符，不能使用文件名禁用字符或控制字符。" : "");
   const preview = document.getElementById("artist-separator-preview");
   if (preview) {
-    preview.textContent = invalid ? input.validationMessage :
-      ["周华健", "成龙", "李宗盛"].join(separator || "、");
+    preview.value = invalid ? input.validationMessage :
+      separator ? ["周华健", "成龙", "李宗盛"].join(separator) : preview.defaultValue;
   }
 }
 
