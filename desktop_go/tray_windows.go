@@ -45,21 +45,23 @@ const (
 	lrDefaultColor uintptr = 0x00000000
 	idiApplication uintptr = 32512
 
-	mfString      uintptr = 0x00000000
-	mfChecked     uintptr = 0x00000008
-	mfSeparator   uintptr = 0x00000800
-	tpmRightAlign uintptr = 0x0008
+	mfString       uintptr = 0x00000000
+	mfChecked      uintptr = 0x00000008
+	mfSeparator    uintptr = 0x00000800
+	tpmRightAlign  uintptr = 0x0008
 	tpmBottomAlign uintptr = 0x0020
-	tpmReturnCmd  uintptr = 0x0100
-	tpmRightBtn   uintptr = 0x0002
+	tpmReturnCmd   uintptr = 0x0100
+	tpmRightBtn    uintptr = 0x0002
 
-	trayMenuShowHide  uintptr = 40001
-	trayMenuPlayPause uintptr = 40002
-	trayMenuPrevious  uintptr = 40003
-	trayMenuNext      uintptr = 40004
-	trayMenuLAN       uintptr = 40005
-	trayMenuAutoStart uintptr = 40006
-	trayMenuExit      uintptr = 40007
+	trayMenuShowHide   uintptr = 40001
+	trayMenuPlayPause  uintptr = 40002
+	trayMenuPrevious   uintptr = 40003
+	trayMenuNext       uintptr = 40004
+	trayMenuLAN        uintptr = 40005
+	trayMenuAutoStart  uintptr = 40006
+	trayMenuExit       uintptr = 40007
+	trayMenuLyrics     uintptr = 40008
+	trayMenuLyricsLock uintptr = 40009
 )
 
 var (
@@ -113,6 +115,7 @@ type notifyIconDataW struct {
 
 type systemTrayController struct {
 	webview webview2.WebView
+	lyrics  *desktopLyrics
 	hwnd    uintptr
 	icon    uintptr
 	ownIcon bool
@@ -127,7 +130,7 @@ type systemTrayController struct {
 	closeOnce             sync.Once
 }
 
-func installSystemTray(w webview2.WebView, settings core.WebSettings) (*systemTrayController, error) {
+func installSystemTray(w webview2.WebView, settings core.WebSettings, lyrics *desktopLyrics) (*systemTrayController, error) {
 	if w == nil {
 		return nil, errors.New("webview is nil")
 	}
@@ -139,6 +142,7 @@ func installSystemTray(w webview2.WebView, settings core.WebSettings) (*systemTr
 	icon, ownIcon := loadTrayIcon()
 	ctrl := &systemTrayController{
 		webview:               w,
+		lyrics:                lyrics,
 		hwnd:                  hwnd,
 		icon:                  icon,
 		ownIcon:               ownIcon,
@@ -303,6 +307,21 @@ func (t *systemTrayController) showContextMenu() {
 	appendTrayMenuItem(menu, mfString, trayMenuPlayPause, "播放 / 暂停")
 	appendTrayMenuItem(menu, mfString, trayMenuPrevious, "上一首")
 	appendTrayMenuItem(menu, mfString, trayMenuNext, "下一首")
+	if t.lyrics != nil {
+		appendTrayMenuItem(menu, mfSeparator, 0, "")
+		title := "开启桌面歌词"
+		if t.lyrics.enabled {
+			title = "关闭桌面歌词"
+		}
+		appendTrayMenuItem(menu, mfString, trayMenuLyrics, title)
+		if t.lyrics.enabled {
+			lockTitle := "锁定桌面歌词（鼠标穿透）"
+			if t.lyrics.locked {
+				lockTitle = "解锁桌面歌词"
+			}
+			appendTrayMenuItem(menu, mfString, trayMenuLyricsLock, lockTitle)
+		}
+	}
 	appendTrayMenuItem(menu, mfSeparator, 0, "")
 
 	lanInfo := web.CurrentLanControlInfo()
@@ -354,6 +373,10 @@ func (t *systemTrayController) showContextMenu() {
 		t.dispatchPlayerControl(taskbarActionPrevious)
 	case trayMenuNext:
 		t.dispatchPlayerControl(taskbarActionNext)
+	case trayMenuLyrics:
+		t.webview.Eval("window.musicDlDesktopLyrics?.setEnabled(!window.musicDlDesktopLyrics.enabled)")
+	case trayMenuLyricsLock:
+		t.webview.Eval("window.musicDlDesktopLyrics?.toggleLock()")
 	case trayMenuLAN:
 		go t.handleLanMenuAction()
 	case trayMenuAutoStart:

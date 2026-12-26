@@ -241,7 +241,37 @@
                                 <span class="setting-switch" aria-hidden="true"></span>
                                 <span class="setting-toggle-text">最小化或收进托盘时显示桌面歌词</span>
                             </label>
-                            <p class="setting-hint">拖动歌词可调整位置。右键托盘图标锁定歌词，鼠标即可穿透。恢复主窗口后自动隐藏。</p>
+                            <p class="setting-hint">单击歌词显示或收起播放控制，拖动调整位置。锁定后鼠标可穿透，右键托盘图标即可解锁。</p>
+                            <details id="desktop-lyrics-appearance">
+                                <summary>桌面歌词外观</summary>
+                                <div class="lyric-appearance-controls">
+                                    <label>未唱颜色
+                                        <span class="color-setting-row">
+                                            <input type="color" data-lyrics-style="base" value="#ffffff">
+                                            <output class="color-setting-value"></output>
+                                        </span>
+                                    </label>
+                                    <label>描边颜色
+                                        <span class="color-setting-row">
+                                            <input type="color" data-lyrics-style="stroke" value="#000000">
+                                            <output class="color-setting-value"></output>
+                                        </span>
+                                    </label>
+                                    <label>描边宽度 <output></output>
+                                        <input type="range" data-lyrics-style="outline" min="0" max="3" step="0.5" value="0">
+                                    </label>
+                                    <label>歌词不透明度 <output></output>
+                                        <input type="range" data-lyrics-style="opacity" min="10" max="100" value="100">
+                                    </label>
+                                    <label>背景不透明度 <output></output>
+                                        <input type="range" data-lyrics-style="backdrop" min="0" max="100" value="0">
+                                    </label>
+                                </div>
+                                <div class="desktop-lyrics-preview" aria-hidden="true">
+                                    <span><span><b>桌面歌词</b> 预览</span></span>
+                                </div>
+                                <p class="setting-hint">字体、字号和高亮色沿用上方歌词设置。桌面歌词外观仅保存在本机。</p>
+                            </details>
                         </div>
                         <label class="setting-toggle" for="setting-auto-start">
                             <input type="checkbox" id="setting-auto-start">

@@ -1893,6 +1893,31 @@ function renderLanControlBanner() {
   document.body.prepend(banner);
 }
 
+function syncDesktopLyricsPreview() {
+  const section = document.getElementById("desktop-lyrics-appearance");
+  if (!section) return;
+  const preview = section.querySelector(".desktop-lyrics-preview");
+  const update = () => {
+    for (const input of section.querySelectorAll("[data-lyrics-style]")) {
+      const name = input.dataset.lyricsStyle;
+      const unit = input.type === "color" ? "" : name === "outline" ? "px" : "%";
+      input.closest("label").querySelector("output").textContent = input.value + unit;
+      const value = name === "outline" ? input.valueAsNumber * 2 : input.value;
+      preview.style.setProperty("--" + name, value + unit);
+    }
+    const family = document.getElementById("setting-lyric-font-family").value;
+    const size = document.getElementById("setting-lyric-font-size").value;
+    preview.style.fontFamily = lyricFontCSSValue(family);
+    preview.style.fontSize = normalizeLyricFontSize(size) + "px";
+  };
+  update();
+  if (section.dataset.bound) return;
+  section.dataset.bound = "1";
+  section.addEventListener("input", update);
+  document.getElementById("setting-lyric-font-family").addEventListener("change", update);
+  document.getElementById("setting-lyric-font-size").addEventListener("input", update);
+}
+
 function syncDesktopAndLanSettingsUI() {
   const section = document.getElementById("desktop-lan-settings-section");
   const winGroup = document.getElementById("windows-desktop-settings-group");
@@ -1912,6 +1937,7 @@ function syncDesktopAndLanSettingsUI() {
       size: normalizeLyricFontSize(webSettings.lyricFontSize),
       color: webSettings.lyricHighlightColor,
     });
+    syncDesktopLyricsPreview();
   }
   if (closeToTrayToggle) closeToTrayToggle.checked = !!webSettings.closeToTray;
   if (autoStartToggle) autoStartToggle.checked = !!webSettings.autoStart;
@@ -7941,6 +7967,7 @@ async function saveCookies() {
     }
     const desktopLyricsToggle = document.getElementById("setting-desktop-lyrics");
     if (desktopLyricsToggle) {
+      window.musicDlDesktopLyrics?.saveStyle();
       window.musicDlDesktopLyrics?.setEnabled(desktopLyricsToggle.checked);
     }
     // Local saves must not reset a pending, completed or failed lookup.

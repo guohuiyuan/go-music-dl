@@ -17,7 +17,8 @@ import (
 )
 
 func main() {
-	if _, err := prepareDesktopDataDir(); err != nil {
+	dataDir, err := prepareDesktopDataDir()
+	if err != nil {
 		log.Fatalf("desktop data directory setup failed: %v", err)
 	}
 
@@ -71,7 +72,13 @@ func main() {
 	} else {
 		defer taskbarToolbar.Close()
 	}
-	trayController, err := installSystemTray(w, settings)
+	lyrics, err := installDesktopLyrics(w, dataDir)
+	if err != nil {
+		log.Printf("desktop lyrics are unavailable: %v", err)
+	} else {
+		defer lyrics.close()
+	}
+	trayController, err := installSystemTray(w, settings, lyrics)
 	if err != nil {
 		log.Printf("system tray is unavailable: %v", err)
 	} else {

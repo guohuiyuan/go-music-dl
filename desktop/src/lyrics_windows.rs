@@ -6,21 +6,21 @@ use tao::event_loop::EventLoopWindowTarget;
 use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
 use tao::window::{Window, WindowBuilder};
 use windows::core::HSTRING;
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowLongW, SetWindowLongW, ShowWindow, GWL_EXSTYLE, GWL_STYLE, SW_HIDE, SW_SHOWNOACTIVATE,
-    WS_CLIPSIBLINGS, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TRANSPARENT, WS_EX_WINDOWEDGE, WS_POPUP,
+    GetCursorPos, GetWindowLongW, SetWindowLongW, ShowWindow, GWL_EXSTYLE, GWL_STYLE, SW_HIDE,
+    SW_SHOWNOACTIVATE, WS_CLIPSIBLINGS, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_EX_WINDOWEDGE, WS_POPUP,
 };
 use wry::{WebContext, WebView, WebViewBuilder, WebViewExtWindows};
 
-use crate::{tray_windows, DesktopEvent};
+use crate::{taskbar_windows::TaskbarAction, tray_windows, tray_windows::TrayAction, DesktopEvent};
 
 #[derive(Debug)]
 pub enum Event {
     Player(String),
     Ready,
-    Drag,
+    Drag(PhysicalPosition<i32>),
     Visible(bool),
 }
 
@@ -71,14 +71,9 @@ impl Overlay {
                 url == "about:blank" || url.starts_with("data:text/html")
             })
             .with_ipc_handler(move |request| {
-                let event = match request.body().as_str() {
-                    "ready" => Event::Ready,
-                    "show" => Event::Visible(true),
-                    "hide" => Event::Visible(false),
-                    "drag" => Event::Drag,
-                    _ => return,
-                };
-                let _ = proxy.send_event(DesktopEvent::Lyrics(event));
+                if let Some(event) = overlay_event(request.body()) {
+                    let _ = proxy.send_event(event);
+                }
             })
             .build()?;
         Ok(Self {
@@ -99,6 +94,21 @@ impl Overlay {
                 styles |= (WS_EX_TRANSPARENT | WS_EX_LAYERED).0;
             }
             SetWindowLongW(hwnd, GWL_EXSTYLE, styles as i32);
+        }
+        if self.ready && locked {
+            self.post(r#"{"locked":true}"#);
+        }
+    }
+
+    fn drag(&self, offset: PhysicalPosition<i32>) {
+        // Native caption dragging enters a modal move loop on the WebView thread.
+        // Sample the physical cursor instead so queued moves never accumulate lag.
+        let mut cursor = POINT::default();
+        if unsafe { GetCursorPos(&mut cursor) }.is_ok() {
+            self.window.set_outer_position(PhysicalPosition::new(
+                cursor.x.saturating_sub(offset.x),
+                cursor.y.saturating_sub(offset.y),
+            ));
         }
     }
 
@@ -130,6 +140,28 @@ impl Overlay {
             );
         }
     }
+}
+
+// Only the local overlay can dispatch these commands. Reuse the native player
+// and tray paths so all three surfaces control the same playback session.
+fn overlay_event(message: &str) -> Option<DesktopEvent> {
+    Some(match message {
+        "previous" => DesktopEvent::Taskbar(TaskbarAction::Previous),
+        "toggle" => DesktopEvent::Taskbar(TaskbarAction::Toggle),
+        "next" => DesktopEvent::Taskbar(TaskbarAction::Next),
+        "lock" => DesktopEvent::Tray(TrayAction::ToggleLyricsLock),
+        "close" => DesktopEvent::Tray(TrayAction::ToggleLyrics),
+        "ready" => DesktopEvent::Lyrics(Event::Ready),
+        "show" => DesktopEvent::Lyrics(Event::Visible(true)),
+        "hide" => DesktopEvent::Lyrics(Event::Visible(false)),
+        _ => DesktopEvent::Lyrics(Event::Drag(drag_offset(message)?)),
+    })
+}
+
+fn drag_offset(message: &str) -> Option<PhysicalPosition<i32>> {
+    let (x, y) = message.strip_prefix("drag|")?.split_once('|')?;
+    let offset = PhysicalPosition::new(x.parse().ok()?, y.parse().ok()?);
+    (offset.x >= 0 && offset.y >= 0).then_some(offset)
 }
 
 fn contains(
@@ -228,12 +260,12 @@ impl Lyrics {
                     overlay.visible(show && self.active);
                 }
             }
-            Event::Drag if self.active && !self.locked => {
-                if let Some(overlay) = &self.overlay {
-                    let _ = overlay.window.drag_window();
+            Event::Drag(offset) if self.active && !self.locked => {
+                if let Some(overlay) = self.overlay.as_ref().filter(|o| o.window.is_visible()) {
+                    overlay.drag(offset);
                 }
             }
-            Event::Drag => {}
+            Event::Drag(_) => {}
         }
     }
 
@@ -290,6 +322,40 @@ impl Lyrics {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overlay_controls_only_dispatch_known_commands() {
+        for (message, action) in [
+            ("previous", TaskbarAction::Previous),
+            ("toggle", TaskbarAction::Toggle),
+            ("next", TaskbarAction::Next),
+        ] {
+            assert!(
+                matches!(overlay_event(message), Some(DesktopEvent::Taskbar(a)) if a == action)
+            );
+        }
+        assert!(matches!(
+            overlay_event("lock"),
+            Some(DesktopEvent::Tray(TrayAction::ToggleLyricsLock))
+        ));
+        assert!(matches!(
+            overlay_event("close"),
+            Some(DesktopEvent::Tray(TrayAction::ToggleLyrics))
+        ));
+        assert!(overlay_event("exit").is_none());
+        assert!(overlay_event("toggle|next").is_none());
+    }
+
+    #[test]
+    fn only_drag_with_physical_offsets_moves_the_overlay() {
+        assert_eq!(
+            drag_offset("drag|630|75"),
+            Some(PhysicalPosition::new(630, 75))
+        );
+        for msg in ["drag", "drag|", "drag|-1|1", "drag|1|2|3", "show|1|2"] {
+            assert_eq!(drag_offset(msg), None);
+        }
+    }
 
     #[test]
     fn restore_on_secondary_monitor_and_reject_offscreen_points() {

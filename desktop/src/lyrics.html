@@ -4,31 +4,106 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>music-dl 桌面歌词</title>
 <style>
-  html, body { margin: 0; background: transparent; overflow: hidden; user-select: none; }
-  body { display: flex; align-items: center; justify-content: center; height: 100vh; cursor: move; }
-  #line {
+  html, body { margin: 0; background: transparent; overflow: hidden; user-select: none; touch-action: none; }
+  body {
     --accent: #70f2d1;
-    color: var(--accent);
-    font: 700 28px/1.4 "Microsoft YaHei", sans-serif;
+    display: flex; align-items: center; justify-content: center;
+    height: 100vh; box-sizing: border-box; cursor: move;
+  }
+  body:has(#controls:not([hidden])) { padding-top: 40px; }
+  #panel {
     flex: none;
+    padding: 3px 16px;
+    border-radius: 12px;
+    background: rgb(8 14 24 / var(--backdrop, 0%));
+  }
+  #line {
+    color: var(--accent);
+    font: 700 28px/1.2 "Microsoft YaHei", sans-serif;
     white-space: pre;
     filter: drop-shadow(0 1px 1px #000) drop-shadow(0 0 2px #000);
   }
   #line span {
-    background: linear-gradient(to right, var(--accent) var(--progress, 0%), white 0%);
+    position: relative;
+    background: linear-gradient(to right, var(--accent) var(--progress, 0%), var(--base, white) 0%);
     background-clip: text;
     color: transparent;
   }
+  /* Stroke behind the gradient so thick outlines never eat into the fill. */
+  #line span::before {
+    content: attr(data-text);
+    position: absolute;
+    left: 0;
+    z-index: -1;
+    -webkit-text-stroke: var(--stroke-width, 0px) var(--stroke, black);
+  }
+  #controls:not([hidden]) {
+    position: absolute; top: 2px; z-index: 1;
+    display: flex; align-items: center; gap: 3px;
+    padding: 3px 6px; border-radius: 20px;
+    background: rgb(16 23 34 / 94%);
+    box-shadow: inset 0 0 0 1px #ffffff26, 0 2px 6px #0003;
+    cursor: default;
+  }
+  button {
+    width: 31px; height: 31px; padding: 0; border: 0; border-radius: 50%;
+    display: grid; place-items: center; background: transparent; color: #f1f5f9;
+    cursor: pointer;
+  }
+  button:hover, button:focus-visible { background: #ffffff26; }
+  button:active { transform: scale(.93); }
+  button svg { width: 17px; height: 17px; fill: currentColor; pointer-events: none; }
+  #toggle { background: var(--accent); color: #fff; }
+  #toggle svg { filter: drop-shadow(0 1px 1px #0008); }
+  #toggle:hover { filter: brightness(1.16); }
+  #toggle[data-playing="true"] .play, #toggle:not([data-playing="true"]) .pause { display: none; }
+  button[data-action="close"]:hover { background: #c53345; }
+  #controls i { width: 1px; height: 14px; margin: 0 3px; background: #ffffff38; }
 </style>
-<div id="line"></div>
+<div id="controls" role="group" aria-label="桌面歌词控制" hidden>
+  <button data-action="lock" title="锁定歌词，右键托盘图标可解锁" aria-label="锁定桌面歌词">
+    <svg viewBox="0 0 24 24" aria-hidden="true" style="fill:none;stroke:currentColor;stroke-width:2"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>
+  </button>
+  <i aria-hidden="true"></i>
+  <button data-action="previous" title="上一首" aria-label="上一首">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h3v14H4zm15 0L8 12l11 7z"/></svg>
+  </button>
+  <button data-action="toggle" id="toggle" title="播放" aria-label="播放">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path class="play" d="M6 3v18l15-9z"/><path class="pause" d="M5 4h5v16H5zm9 0h5v16h-5z"/></svg>
+  </button>
+  <button data-action="next" title="下一首" aria-label="下一首">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5h3v14h-3zM5 5l11 7-11 7z"/></svg>
+  </button>
+  <i aria-hidden="true"></i>
+  <button data-action="close" title="关闭桌面歌词，继续播放" aria-label="关闭桌面歌词">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+  </button>
+</div>
+<div id="panel"><div id="line"></div></div>
 <script>
   const line = document.getElementById("line");
+  const panel = document.getElementById("panel");
+  const controls = document.getElementById("controls");
+  const toggle = document.getElementById("toggle");
   let groups = [], index = -1, clock, frame, words = [];
 
   function fit() {
-    const scale = Math.min(1, (innerWidth - 24) / (line.offsetWidth || 1));
-    line.style.transform = "scale(" + scale + ")";
+    const height = innerHeight - (controls.hidden ? 4 : 44);
+    const scale = Math.min(1, (innerWidth - 12) / panel.offsetWidth, height / panel.offsetHeight);
+    panel.style.transform = "scale(" + scale + ")";
   }
+
+  function showControls(show) {
+    controls.hidden = !show;
+    fit();
+  }
+
+  controls.addEventListener("click", event => {
+    const action = event.target.closest("button")?.dataset.action;
+    if (!action) return;
+    if (action === "lock" || action === "close") showControls(false);
+    window.ipc.postMessage(action);
+  });
 
   function render(ms) {
     // Most frames stay on the same line. Seeking can jump in either direction.
@@ -40,10 +115,11 @@
       line.replaceChildren();
       words = [];
       const lyric = groups[index]?.lines[0];
-      if (lyric?.verbatim) {
+      // The player normalizes a plain timestamped line to one timed segment.
+      if (lyric?.words?.length) {
         for (const word of lyric.words) {
           const span = document.createElement("span");
-          span.textContent = word.text;
+          span.textContent = span.dataset.text = word.text;
           line.appendChild(span);
           words.push({ span, word });
         }
@@ -66,12 +142,22 @@
     if (clock.rate && index >= 0) frame = requestAnimationFrame(tick);
   }
 
-  window.chrome.webview.addEventListener("message", ({ data }) => {
+  function receiveLyrics(data) {
     if (data.appearance) {
       line.style.fontFamily = data.appearance.family;
       line.style.fontSize = data.appearance.size + "px";
-      line.style.setProperty("--accent", data.appearance.color);
+      const { color, base, stroke, outline, opacity, backdrop } = data.appearance;
+      document.body.style.setProperty("--accent", color);
+      line.style.setProperty("--base", base);
+      line.style.setProperty("--stroke", stroke);
+      line.style.setProperty("--stroke-width", (outline * 2) + "px");
+      line.style.opacity = opacity / 100;
+      panel.style.setProperty("--backdrop", backdrop + "%");
       fit();
+    }
+    if (data.locked || data.stop) {
+      press = null;
+      showControls(false);
     }
     if (data.groups || data.stop) {
       cancelAnimationFrame(frame);
@@ -83,15 +169,50 @@
       if (!groups.length) return;
     }
     if (typeof data.time === "number") {
+      if (toggle.dataset.playing !== String(data.playing)) {
+        toggle.dataset.playing = String(data.playing);
+        toggle.title = data.playing ? "暂停" : "播放";
+        toggle.setAttribute("aria-label", toggle.title);
+      }
       cancelAnimationFrame(frame);
       clock = data;
       tick();
     }
+  }
+  window.chrome.webview.addEventListener("message", ({ data }) => {
+    // go-webview2 echoes outgoing string commands to the document.
+    if (data && typeof data === "object") receiveLyrics(data);
   });
   window.addEventListener("resize", fit);
-  window.addEventListener("mousedown", event => {
-    if (event.button === 0) window.ipc.postMessage("drag");
+  // Capture on a stable element: the lyric spans are replaced during playback.
+  let press = null;
+  window.addEventListener("pointerdown", event => {
+    if (!event.isPrimary || event.button !== 0 || controls.contains(event.target)) return;
+    document.documentElement.setPointerCapture(event.pointerId);
+    const {pointerId, screenX, screenY, clientX, clientY} = event;
+    press = {pointerId, screenX, screenY, clientX, clientY, moving: false};
   });
+  window.addEventListener("pointermove", event => {
+    if (event.pointerId !== press?.pointerId) return;
+    if (!(event.buttons & 1)) {
+      press = null;
+      return;
+    }
+    if (!press.moving) {
+      if (Math.hypot(event.screenX - press.screenX, event.screenY - press.screenY) < 4) return;
+      press.moving = true;
+    }
+    const x = Math.round(press.clientX * devicePixelRatio);
+    const y = Math.round(press.clientY * devicePixelRatio);
+    window.ipc.postMessage("drag|" + x + "|" + y);
+  });
+  for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    window.addEventListener(name, event => {
+      if (event.pointerId !== press?.pointerId) return;
+      if (name === "pointerup" && !press.moving) showControls(controls.hidden);
+      press = null;
+    });
+  }
   window.addEventListener("contextmenu", event => event.preventDefault());
   window.ipc.postMessage("ready");
 </script>

@@ -1,4 +1,4 @@
-// Injected only into the Windows Rust player's top-level document.
+// Shared by the Go and Rust Windows players.
 (() => {
   if (window !== window.top || location.protocol !== "http:") return;
   const key = "musicdl:desktopLyrics";
@@ -10,7 +10,8 @@
   let active = false;
 
   function send(message) {
-    window.ipc.postMessage("lyrics|" + message);
+    if (window.musicDlLyricsMessage) window.musicDlLyricsMessage(message);
+    else window.ipc.postMessage("lyrics|" + message);
   }
 
   function syncSettings() {
@@ -23,6 +24,7 @@
     if (!active || !audio || !groups) return;
     send("data|" + JSON.stringify({
       time: audio.currentTime * 1000,
+      playing: !audio.paused && !audio.ended,
       rate: audio.paused || audio.ended || audio.seeking || waiting ? 0 : audio.playbackRate,
       at: Date.now(),
     }));
@@ -46,7 +48,7 @@
     attach(player, sync) {
       audio = player;
       refresh = sync;
-      for (const name of ["timeupdate", "playing", "pause", "seeking", "seeked",
+      for (const name of ["timeupdate", "play", "playing", "pause", "seeking", "seeked",
                           "ratechange", "waiting", "ended", "loadedmetadata"]) {
         audio.addEventListener(name, () => {
           if (name === "waiting") waiting = true;
@@ -57,8 +59,19 @@
       syncSettings();
     },
     style(value) {
-      appearance = value;
+      appearance = { ...value };
+      // HTML range and color controls normalize stored values before use.
+      for (const input of document.querySelectorAll("[data-lyrics-style]")) {
+        const name = input.dataset.lyricsStyle;
+        input.value = localStorage.getItem(key + ":" + name) ?? input.defaultValue;
+        appearance[name] = input.type === "range" ? input.valueAsNumber : input.value;
+      }
       if (active) send("data|" + JSON.stringify({ appearance }));
+    },
+    saveStyle() {
+      for (const input of document.querySelectorAll("[data-lyrics-style]")) {
+        localStorage.setItem(key + ":" + input.dataset.lyricsStyle, input.value);
+      }
     },
     track(next) {
       if (!enabled || groups === next) return;
