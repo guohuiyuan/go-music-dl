@@ -146,6 +146,43 @@ func TestSearchPlaylistsSingleSourceLimitsAndCancellation(t *testing.T) {
 	}
 }
 
+func TestSearchSkipsProviderAfterSlowLookup(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		cancel bool
+		want   string
+	}{
+		{"timeout", false, "歌单搜索超时"},
+		{"cancel", true, "歌单搜索已取消"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				if tc.cancel {
+					time.AfterFunc(time.Second, cancel)
+				}
+				slots := newSearchSlots([]string{"slow"})
+				lookup := func(string) SearchPlaylistFunc {
+					time.Sleep(singleSourceTimeout + time.Second)
+					return func(string) ([]model.Playlist, error) {
+						t.Error("started a playlist search after the request ended")
+						return nil, nil
+					}
+				}
+				_, failed := searchSources(ctx, "test", []string{"slow"}, "歌单", slots, lookup, setCollectionSource)
+				if failed["slow"] != tc.want || len(slots["slow"]) != 1 {
+					t.Fatalf("failures: %v, occupied slots: %d", failed, len(slots["slow"]))
+				}
+				time.Sleep(singleSourceTimeout + 2*time.Second)
+				if len(slots["slow"]) != 0 {
+					t.Fatal("late lookup did not release its slot")
+				}
+			})
+		})
+	}
+}
+
 func TestSearchPlaylistsIsolatesPanics(t *testing.T) {
 	useAlbumSource(t, "qq", 0, nil)
 	useAlbumSource(t, "apple", 0, errors.New("offline"))
