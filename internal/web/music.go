@@ -942,88 +942,32 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 			}
 		} else if len(sources) == 0 && sourcesExplicit {
 			errorMsg = "请至少选择一个搜索源"
-		} else if searchType == "album" {
-			var sourceErrors map[string]string
-			allPlaylists, sourceErrors = core.SearchAlbums(c.Request.Context(), keyword, sources)
-			errorMsg = formatSearchSourceErrors(sources, sourceErrors)
-			if len(allPlaylists) > 0 && len(sourceErrors) == 1 && errorMsg != "" {
-				errorMsg = "部分平台" + errorMsg
-			}
 		} else {
-			var wg sync.WaitGroup
-			var mu sync.Mutex
-			sourceErrors := make(map[string]string)
-
+			var sourceErrors map[string]string
+			online := make([]string, 0, len(sources))
 			for _, src := range sources {
-				if isLocalMusicSource(src) {
-					continue
+				if !isLocalMusicSource(src) {
+					online = append(online, src)
 				}
-				wg.Add(1)
-				go func(s string) {
-					defer wg.Done()
-					if searchType == "playlist" {
-						fn := core.GetPlaylistSearchFunc(s)
-						if fn != nil {
-							res, err := fn(keyword)
-							if err == nil {
-								for i := range res {
-									res[i].Source = s
-								}
-								mu.Lock()
-								allPlaylists = append(allPlaylists, res...)
-								mu.Unlock()
-							} else {
-								mu.Lock()
-								sourceErrors[s] = err.Error()
-								mu.Unlock()
-							}
-						} else {
-							mu.Lock()
-							sourceErrors[s] = "该来源不支持歌单搜索"
-							mu.Unlock()
-						}
-					} else {
-						fn := core.GetSearchFunc(s)
-						if fn != nil {
-							res, err := fn(keyword)
-							if err == nil {
-								for i := range res {
-									res[i].Source = s
-								}
-								mu.Lock()
-								allSongs = append(allSongs, res...)
-								mu.Unlock()
-							} else {
-								mu.Lock()
-								sourceErrors[s] = err.Error()
-								mu.Unlock()
-							}
-						} else {
-							mu.Lock()
-							sourceErrors[s] = "该来源不支持歌曲搜索"
-							mu.Unlock()
-						}
-					}
-				}(src)
 			}
-			wg.Wait()
+			ctx := c.Request.Context()
+			switch searchType {
+			case "album":
+				allPlaylists, sourceErrors = core.SearchAlbums(ctx, keyword, online)
+			case "playlist":
+				allPlaylists, sourceErrors = core.SearchPlaylists(ctx, keyword, online)
+				if containsLocalSource(sources) {
+					allPlaylists = append(allPlaylists, localCollectionSearchPlaylists(keyword)...)
+				}
+			default:
+				allSongs, sourceErrors = core.SearchSongs(ctx, keyword, online)
+				if searchType == "song" && containsLocalSource(sources) {
+					allSongs = append(allSongs, localMusicSearchSongs(keyword, 200)...)
+				}
+			}
 			errorMsg = formatSearchSourceErrors(sources, sourceErrors)
-
-			if searchType == "song" && containsLocalSource(sources) {
-				localSongs := localMusicSearchSongs(keyword, 200)
-				if len(localSongs) > 0 {
-					mu.Lock()
-					allSongs = append(allSongs, localSongs...)
-					mu.Unlock()
-				}
-			}
-			if searchType == "playlist" && containsLocalSource(sources) {
-				localPlaylists := localCollectionSearchPlaylists(keyword)
-				if len(localPlaylists) > 0 {
-					mu.Lock()
-					allPlaylists = append(allPlaylists, localPlaylists...)
-					mu.Unlock()
-				}
+			if (len(allPlaylists) > 0 || len(allSongs) > 0) && len(sourceErrors) == 1 && errorMsg != "" {
+				errorMsg = "部分平台" + errorMsg
 			}
 		}
 

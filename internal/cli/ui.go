@@ -850,78 +850,35 @@ func searchCmd(keyword string, searchType string, sources []string) tea.Cmd {
 			targetSources = defaultSourcesForSearchType(searchType)
 		}
 
-		var wg sync.WaitGroup
-		var mu sync.Mutex
-
-		if searchType == searchTypeAlbum {
-			albums, failures := core.SearchAlbums(context.Background(), keyword, targetSources)
-			if len(albums) > 0 {
-				return playlistResultMsg(albums)
+		ctx := context.Background()
+		var failures map[string]string
+		if isCollectionSearchType(searchType) {
+			search := core.SearchPlaylists
+			if searchType == searchTypeAlbum {
+				search = core.SearchAlbums
 			}
-			var messages []string
-			for _, src := range targetSources {
-				if reason := failures[src]; reason != "" {
-					messages = append(messages, core.GetSourceDescription(src)+": "+reason)
-				}
-			}
-			if len(messages) > 0 {
-				return searchErrorMsg(fmt.Errorf("%s", strings.Join(messages, "；")))
-			}
-			return searchErrorMsg(fmt.Errorf("未找到专辑"))
-		}
-
-		if searchType == searchTypePlaylist {
 			var collections []model.Playlist
-			for _, src := range targetSources {
-				fn := core.GetPlaylistSearchFunc(src)
-				if fn == nil {
-					continue
-				}
-				wg.Go(func() {
-					if res, err := fn(keyword); err == nil {
-						for i := range res {
-							res[i].Source = src
-						}
-						mu.Lock()
-						collections = append(collections, res...)
-						mu.Unlock()
-					}
-				})
+			collections, failures = search(ctx, keyword, targetSources)
+			if len(collections) > 0 {
+				return playlistResultMsg(collections)
 			}
-			wg.Wait()
-			if len(collections) == 0 {
-				return searchErrorMsg(fmt.Errorf("未找到%s", collectionLabel(searchType)))
+		} else {
+			var songs []model.Song
+			songs, failures = core.SearchSongs(ctx, keyword, targetSources)
+			if len(songs) > 0 {
+				return searchResultMsg(songs)
 			}
-			return playlistResultMsg(collections)
 		}
-
-		var allSongs []model.Song
+		var messages []string
 		for _, src := range targetSources {
-			fn := core.GetSearchFunc(src)
-			if fn == nil {
-				continue
+			if reason := failures[src]; reason != "" {
+				messages = append(messages, core.GetSourceDescription(src)+": "+reason)
 			}
-
-			wg.Add(1)
-			go func(s string, f func(string) ([]model.Song, error)) {
-				defer wg.Done()
-				res, err := f(keyword)
-				if err == nil && len(res) > 0 {
-					for i := range res {
-						res[i].Source = s
-					}
-					mu.Lock()
-					allSongs = append(allSongs, res...)
-					mu.Unlock()
-				}
-			}(src, fn)
 		}
-		wg.Wait()
-
-		if len(allSongs) == 0 {
-			return searchErrorMsg(fmt.Errorf("未找到结果"))
+		if len(messages) > 0 {
+			return searchErrorMsg(fmt.Errorf("%s", strings.Join(messages, "；")))
 		}
-		return searchResultMsg(allSongs)
+		return searchErrorMsg(fmt.Errorf("未找到%s", searchTypeLabel(searchType)))
 	}
 }
 

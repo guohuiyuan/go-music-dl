@@ -25,6 +25,15 @@ func (s timedAlbumSource) SearchAlbum(keyword string) ([]model.Playlist, error) 
 	return s.stubAlbumSource.SearchAlbum(keyword)
 }
 
+func (s timedAlbumSource) SearchPlaylist(keyword string) ([]model.Playlist, error) {
+	return s.SearchAlbum(keyword)
+}
+
+func (s timedAlbumSource) Search(keyword string) ([]model.Song, error) {
+	time.Sleep(s.delay)
+	return []model.Song{{ID: keyword}}, s.err
+}
+
 func useAlbumSource(t *testing.T, src string, delay time.Duration, err error) {
 	t.Helper()
 	original := audioQualitySources[src]
@@ -41,7 +50,7 @@ func TestSearchAlbumsPartialResults(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		got, failures := SearchAlbums(t.Context(), "test", []string{"qq", "apple", "jamendo", "qq"})
-		if time.Since(start) != multiAlbumTimeout || len(got) != 1 || got[0].Source != "qq" || got[0].ID != "test" {
+		if time.Since(start) != multiSourceTimeout || len(got) != 1 || got[0].Source != "qq" || got[0].ID != "test" {
 			t.Fatalf("after %s: albums %v, failures %v", time.Since(start), got, failures)
 		}
 		if len(failures) != 2 || failures["apple"] != "专辑搜索超时" || !strings.Contains(failures["jamendo"], "HTTP 500") {
@@ -77,7 +86,7 @@ func TestSearchAlbumsDeadlineAndCancellation(t *testing.T) {
 		}
 		start = time.Now()
 		got, failures = SearchAlbums(t.Context(), "test", []string{"qq"})
-		if len(got) != 0 || failures["qq"] != "专辑搜索超时" || time.Since(start) != singleAlbumTimeout {
+		if len(got) != 0 || failures["qq"] != "专辑搜索超时" || time.Since(start) != singleSourceTimeout {
 			t.Fatalf("timeout: %v %v", got, failures)
 		}
 		time.Sleep(time.Minute)
@@ -85,4 +94,68 @@ func TestSearchAlbumsDeadlineAndCancellation(t *testing.T) {
 			t.Fatal("cancelled and timed-out calls did not finish")
 		}
 	})
+}
+
+func TestSearchPlaylistsAndSongsKeepFastResults(t *testing.T) {
+	useAlbumSource(t, "qq", time.Millisecond, nil)
+	useAlbumSource(t, "apple", 6*time.Second, nil)
+	sources := []string{"qq", "apple", "qq", "unknown"}
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		lists, failed := SearchPlaylists(t.Context(), "fast", sources)
+		if time.Since(start) != 3*time.Second || len(lists) != 1 || lists[0].Source != "qq" ||
+			failed["apple"] != "歌单搜索超时" || failed["unknown"] == "" {
+			t.Fatalf("playlists: %v, failures: %v", lists, failed)
+		}
+		if len(playlistSearchSlots["apple"]) != 1 {
+			t.Fatal("provider slot released before the call completed")
+		}
+		songs, failed := SearchSongs(t.Context(), "fast", sources)
+		if time.Since(start) != 6*time.Second || len(songs) != 1 || songs[0].Source != "qq" ||
+			failed["apple"] != "歌曲搜索超时" {
+			t.Fatalf("songs: %v, failures: %v", songs, failed)
+		}
+		time.Sleep(4 * time.Second)
+		if len(playlistSearchSlots["apple"]) != 0 || len(songSearchSlots["apple"]) != 0 {
+			t.Fatal("timed-out calls did not release slots")
+		}
+	})
+}
+
+func TestSearchPlaylistsSingleSourceLimitsAndCancellation(t *testing.T) {
+	useAlbumSource(t, "qq", 5*time.Second, nil)
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(time.Second, cancel)
+		_, failed := SearchPlaylists(ctx, "cancel", []string{"qq"})
+		if failed["qq"] != "歌单搜索已取消" {
+			t.Fatalf("cancel: %v", failed)
+		}
+		lists, failed := SearchPlaylists(t.Context(), "ok", []string{"qq", "qq"})
+		if len(lists) != 1 || lists[0].ID != "ok" || len(failed) != 0 {
+			t.Fatalf("single: %v, %v", lists, failed)
+		}
+	})
+	slots := playlistSearchSlots["qq"]
+	for range cap(slots) {
+		slots <- struct{}{}
+		defer func() { <-slots }()
+	}
+	if _, failed := SearchPlaylists(t.Context(), "busy", []string{"qq"}); !strings.Contains(failed["qq"], "繁忙") {
+		t.Fatalf("busy: %v", failed)
+	}
+}
+
+func TestSearchPlaylistsIsolatesPanics(t *testing.T) {
+	useAlbumSource(t, "qq", 0, nil)
+	useAlbumSource(t, "apple", 0, errors.New("offline"))
+	_, failed := SearchPlaylists(t.Context(), "bad", []string{"qq", "apple"})
+	if failed["qq"] != "歌单搜索异常" || failed["apple"] != "offline" {
+		t.Fatalf("search panic: %v", failed)
+	}
+	audioQualitySources["apple"] = sourceDefinition{provider: func(string) sourceClient { panic("private") }}
+	lists, failed := SearchPlaylists(t.Context(), "good", []string{"qq", "apple"})
+	if failed["apple"] != "歌单搜索异常" || len(lists) != 1 || lists[0].Source != "qq" {
+		t.Fatalf("constructor panic: %v, %v", lists, failed)
+	}
 }
