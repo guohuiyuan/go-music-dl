@@ -394,6 +394,21 @@ func loadSavedSongs(collectionID uint) ([]model.Song, error) {
 }
 
 func loadImportedCollectionSongs(collection *Collection) ([]model.Song, error) {
+	songs, err := fetchImportedCollectionSongs(collection)
+	// Providers return the full detail here, before display filters and pagination.
+	// An empty response can be a temporary upstream failure.
+	if err == nil && len(songs) > 0 && collection.ID != 0 && collection.TrackCount != len(songs) {
+		result := db.Model(&Collection{}).
+			Where("id = ? AND kind = ? AND track_count = ?", collection.ID, collectionKindImported, collection.TrackCount).
+			UpdateColumn("track_count", len(songs))
+		if result.Error == nil && result.RowsAffected > 0 {
+			collection.TrackCount = len(songs)
+		}
+	}
+	return songs, err
+}
+
+func fetchImportedCollectionSongs(collection *Collection) ([]model.Song, error) {
 	if collection == nil || !collection.isImported() {
 		return nil, fmt.Errorf("collection is not imported")
 	}
@@ -631,7 +646,7 @@ func RegisterCollectionRoutes(api *gin.RouterGroup) {
 	api.GET("/my_collections", func(c *gin.Context) {
 		var collections []Collection
 		if err := db.Order("id DESC").Find(&collections).Error; err != nil {
-			renderIndex(c, nil, nil, "我的本地歌单", nil, "获取本地歌单失败", "playlist", "", "", "", true, "", nil)
+			renderIndex(c, nil, nil, "本地歌单", nil, "获取本地歌单失败", "playlist", "", "", "", true, "", nil)
 			return
 		}
 
@@ -640,7 +655,7 @@ func RegisterCollectionRoutes(api *gin.RouterGroup) {
 			playlists = append(playlists, collection.playlistCard())
 		}
 
-		renderIndex(c, nil, playlists, "我的本地歌单", nil, "", "playlist", "", "", "", true, "", nil)
+		renderIndex(c, nil, playlists, "本地歌单", nil, "", "playlist", "", "", "", true, "", nil)
 	})
 
 	api.GET("/collection", func(c *gin.Context) {

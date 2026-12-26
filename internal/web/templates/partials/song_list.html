@@ -49,6 +49,7 @@
                     data-cover="{{.ImportCollection.Cover}}"
                     data-creator="{{.ImportCollection.Creator}}"
                     data-track-count="{{.ImportCollection.TrackCount}}"
+                    {{ if and (not .Error) .Result }}data-loaded-count{{ end }}
                     data-source="{{.ImportCollection.Source}}"
                     data-external-id="{{.ImportCollection.ExternalID}}"
                     data-link="{{.ImportCollection.Link}}"
@@ -246,7 +247,7 @@
                     {{ end }}
                 </div>
                 <div class="tags">
-                    <span class="tag {{ if $isLocalSong }}tag-local{{ else }}tag-src{{ end }}">{{ if $isLocalSong }}本地{{ else }}{{ .Source }}{{ end }}</span>
+                    <span class="tag {{ if $isLocalSong }}tag-local{{ else }}tag-src{{ end }}">{{ if $isLocalSong }}本地{{ else }}{{ sourceLabel .Source }}{{ end }}</span>
                     <span class="tag tag-duration">{{ if .FormatDuration }}{{ .FormatDuration }}{{ else }}-{{ end }}</span>
                     <span class="tag tag-loading" id="size-{{.ID}}">-</span>
                     <span class="tag tag-loading" id="bitrate-{{.ID}}">-</span>

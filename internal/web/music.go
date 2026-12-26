@@ -233,7 +233,7 @@ func loadPlaylistCategoryPageSources(sources []string) ([]playlistCategoryPageSo
 			continue
 		}
 		if result.err != nil || len(result.categories) == 0 {
-			failed = append(failed, core.GetSourceDescription(source))
+			failed = append(failed, sourceLabel(source))
 			continue
 		}
 		views = append(views, buildPlaylistCategoryPageSource(source, result.categories))
@@ -284,7 +284,7 @@ func buildPlaylistCategoryPageSource(source string, categories []model.PlaylistC
 	}
 	return playlistCategoryPageSource{
 		Source: source,
-		Name:   core.GetSourceDescription(source),
+		Name:   sourceLabel(source),
 		Count:  count,
 		Groups: groups,
 	}
@@ -362,7 +362,7 @@ func loadPlaylistSourceTabs(sources []string, fetcher func(string) ([]model.Play
 		}
 		tab := playlistSourceTab{
 			Source:    src,
-			Name:      core.GetSourceDescription(src),
+			Name:      sourceLabel(src),
 			Count:     len(res.playlists),
 			Playlists: res.playlists,
 		}
@@ -483,7 +483,7 @@ func loadTopListPageSources(sources []string) ([]topListPageSource, string) {
 			continue
 		}
 		if result.err != nil || len(result.topLists) == 0 {
-			failed = append(failed, core.GetSourceDescription(source))
+			failed = append(failed, sourceLabel(source))
 			continue
 		}
 		views = append(views, buildTopListPageSource(source, result.topLists))
@@ -521,7 +521,7 @@ func buildTopListPageSource(source string, topLists []model.TopList) topListPage
 
 	return topListPageSource{
 		Source:   source,
-		Name:     core.GetSourceDescription(source),
+		Name:     sourceLabel(source),
 		Count:    len(items),
 		TopLists: items,
 	}
@@ -738,12 +738,12 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 		c.Set("PlaylistSourceTabs", playlistSourceTabsData{
 			ID:       "user-playlists",
 			Icon:     "fa-heart",
-			Title:    "我收藏的歌单",
+			Title:    "平台歌单",
 			Subtitle: "查看已登录平台中你创建和收藏的歌单，未登录的渠道请先在设置中扫码登录。",
 			Empty:    "该渠道暂无个人歌单，或未登录。",
 			Tabs:     tabs,
 		})
-		renderIndex(c, nil, nil, "我的歌单", sources, errMsg, "playlist", "", "", "", false, "", nil)
+		renderIndex(c, nil, nil, "平台歌单", sources, errMsg, "playlist", "", "", "", false, "", nil)
 	})
 
 	api.GET("/playlist_categories", func(c *gin.Context) {
@@ -786,7 +786,7 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 			errMsg = fmt.Sprintf("获取分类歌单失败: %v", err)
 		}
 
-		sourceName := core.GetSourceDescription(source)
+		sourceName := sourceLabel(source)
 		c.Set("PlaylistCategoryCurrent", playlistCategoryCurrent{
 			Source:       source,
 			SourceName:   sourceName,
@@ -835,7 +835,7 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 
 		c.Set("TopListCurrent", topListCurrent{
 			Source:          source,
-			SourceName:      core.GetSourceDescription(source),
+			SourceName:      sourceLabel(source),
 			TopListID:       topListID,
 			TopListName:     topListName,
 			UpdateFrequency: strings.TrimSpace(c.Query("update_frequency")),
@@ -2216,7 +2216,7 @@ func formatSearchSourceErrors(
 		if len(messageRunes) > 220 {
 			message = string(messageRunes[:220]) + "…"
 		}
-		label := core.GetSourceDescription(source)
+		label := sourceLabel(source)
 		parts = append(parts, fmt.Sprintf("%s: %s", label, message))
 	}
 	switch len(parts) {

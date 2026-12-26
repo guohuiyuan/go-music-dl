@@ -70,21 +70,15 @@ const AUDIO_QUALITY_SOURCES = Object.freeze([
   "fivesing",
   "jamendo",
 ]);
-const AUDIO_QUALITY_SOURCE_LABELS = Object.freeze({
-  qq: "QQ 音乐",
-  netease: "网易云音乐",
-  kugou: "酷狗音乐",
-  kuwo: "酷我音乐",
-  migu: "咪咕音乐",
-  soda: "汽水音乐",
-  qianqian: "千千音乐",
-  apple: "Apple Music",
-  spotify: "Spotify",
-  fivesing: "5sing",
-  jamendo: "Jamendo",
-  joox: "JOOX",
-  bilibili: "Bilibili",
-});
+const SOURCE_LABELS = Object.freeze(window.MUSIC_SOURCE_LABELS || {});
+
+function sourceDisplayName(source) {
+  const id = String(source || "").trim();
+  return Object.prototype.hasOwnProperty.call(SOURCE_LABELS, id)
+    ? SOURCE_LABELS[id]
+    : id;
+}
+
 const OPEN_CONFIG_QUERY = "open_config";
 const SCHEDULED_PLAYBACK_STORAGE_KEY = "musicdl:scheduledStop";
 const SCHEDULED_PLAYBACK_LEGACY_STORAGE_KEY = "musicdl:scheduledPlayback";
@@ -684,7 +678,7 @@ function populateAudioQualityDefaults(preferred, loading = false) {
     row.className = "audio-quality-source-row";
     const label = document.createElement("strong");
     label.className = "audio-quality-source-label";
-    label.textContent = AUDIO_QUALITY_SOURCE_LABELS[source] || source;
+    label.textContent = sourceDisplayName(source);
     row.appendChild(label);
 
     const group = document.createElement("div");
@@ -693,7 +687,7 @@ function populateAudioQualityDefaults(preferred, loading = false) {
     group.setAttribute("role", "radiogroup");
     group.setAttribute(
       "aria-label",
-      `${AUDIO_QUALITY_SOURCE_LABELS[source] || source}默认音质`,
+      `${sourceDisplayName(source)}默认音质`,
     );
     group.setAttribute(
       "aria-describedby",
@@ -756,7 +750,7 @@ function populateAudioQualityDefaults(preferred, loading = false) {
       ([source]) => source !== "qq",
     ).map(
       ([source, warning]) =>
-        `${AUDIO_QUALITY_SOURCE_LABELS[source] || source}：${warning}`,
+        `${sourceDisplayName(source)}：${warning}`,
     );
     hint.textContent = warnings.length
       ? `部分平台暂时无法刷新：${warnings.join("；")}`
@@ -2071,8 +2065,10 @@ function setAuthFloatLoggedIn(loggedIn) {
   const form = document.getElementById("auth-float-form");
   const icon = document.getElementById("auth-float-icon");
   if (!form || !icon) return;
+  if (window.MUSIC_AUTH_DISABLED) loggedIn = false;
   form.dataset.loggedIn = loggedIn ? "1" : "0";
-  form.title = loggedIn ? "退出登录" : "登录";
+  form.title = window.MUSIC_AUTH_DISABLED ? "平台登录" : loggedIn ? "退出登录" : "登录";
+  form.querySelector("button")?.setAttribute("aria-label", form.title);
   form.classList.toggle("auth-login", !loggedIn);
   form.classList.toggle("auth-logout", loggedIn);
   icon.className = loggedIn
@@ -2082,8 +2078,7 @@ function setAuthFloatLoggedIn(loggedIn) {
 
 async function refreshAuthFloat() {
   try {
-    // 桌面模式（127.0.0.1:37777）无认证概念，直接显示未登录
-    if (window.location.port === "37777" && window.location.hostname === "127.0.0.1") {
+    if (window.MUSIC_AUTH_DISABLED) {
       setAuthFloatLoggedIn(false);
       return;
     }
@@ -2104,7 +2099,12 @@ function bindAuthFloat() {
   form.addEventListener("submit", function (event) {
     if (form.dataset.loggedIn === "1") return;
     event.preventDefault();
-    openSystemConfig("cookies");
+    if (window.MUSIC_AUTH_DISABLED) {
+      openSystemConfig("cookies");
+      return;
+    }
+    const { pathname, search, hash } = window.location;
+    window.location.href = API_ROOT + "/login?next=" + encodeURIComponent(pathname + search + hash);
   });
 }
 
@@ -3028,7 +3028,32 @@ function formatSizeBytes(bytes) {
   return (bytes / 1048576).toFixed(1) + "MB";
 }
 
+// Recommendation cards can still carry the provider's old count on back navigation.
+// Keep only counts from successful details in this page session.
+const loadedTrackCounts = new Map();
+
+function syncPlaylistCardCounts(root) {
+  for (const button of root.querySelectorAll("[data-external-id][data-track-count]")) {
+    const { source, contentType, externalId, trackCount } = button.dataset;
+    if (!source || !externalId) continue;
+    const key = JSON.stringify([source, contentType, externalId]);
+    const card = button.closest(".playlist-card");
+    if (!card) {
+      if (button.hasAttribute("data-loaded-count") && Number(trackCount) > 0) {
+        loadedTrackCounts.set(key, trackCount);
+      }
+      continue;
+    }
+    const count = loadedTrackCounts.get(key);
+    if (!count) continue;
+    button.dataset.trackCount = count;
+    const label = card.querySelector(".playlist-count");
+    if (label) label.textContent = "共 " + count + " 首";
+  }
+}
+
 function initializePageContent(root = document) {
+  syncPlaylistCardCounts(root);
   resetAutoSwitchInvalidState();
   bindSourceSelectorButtons(root);
   initSourceSelectorCollapse(root);
@@ -5720,14 +5745,7 @@ function queueInspectSong(card, delay = 0) {
   inspectPendingTimers.add(timer);
 }
 
-const QR_LOGIN_SOURCE_LABELS = {
-  netease: "网易云音乐",
-  qq: "QQ音乐",
-  qq_wx: "QQ音乐微信",
-  kugou: "酷狗音乐",
-  bilibili: "Bilibili",
-  soda: "汽水音乐",
-};
+const QR_LOGIN_SOURCES = new Set(["netease", "qq", "qq_wx", "kugou", "bilibili", "soda"]);
 const QR_LOGIN_COOKIE_SOURCES = {
   qq_wx: "qq",
 };
@@ -5753,7 +5771,7 @@ let qrLoginState = {
 };
 
 function qrLoginSourceLabel(source) {
-  return QR_LOGIN_SOURCE_LABELS[source] || source;
+  return source === "qq_wx" ? sourceDisplayName("qq") + "微信" : sourceDisplayName(source);
 }
 
 function qrLoginCookieSource(source) {
@@ -5850,10 +5868,10 @@ function restartQRLogin() {
 
 function startQRLogin(source) {
   source = String(source || "").trim();
-  if (!QR_LOGIN_SOURCE_LABELS[source]) {
+  if (!QR_LOGIN_SOURCES.has(source)) {
     showToast(
       "扫码登录不可用",
-      `${source || "当前平台"}暂不支持扫码登录`,
+      `${sourceDisplayName(source) || "当前平台"}暂不支持扫码登录`,
       "warning",
     );
     return;
@@ -6784,7 +6802,7 @@ async function loadDownloadQueue(page = downloadQueuePage) {
           : task.Status === "waiting" ? `<button type="button" class="btn-pill queue-secondary-action" onclick="downloadQueueAction(${task.ID},'cancel')">取消</button>` : ["failed","canceled"].includes(task.Status) ? `<button type="button" class="btn-pill queue-secondary-action" onclick="downloadQueueAction(${task.ID},'retry')">重试</button>` : "";
         // reveal 按钮只在任务保存了真实本地路径时可用；直传任务 Path 为空、只有 RemotePath。
         const hasLocalPath = ["success","skipped"].includes(task.Status) && !!String(task.Path || "").trim() && !String(task.Path).startsWith("WebDAV:");
-        const reveal = hasLocalPath ? `<button type="button" class="btn-pill queue-reveal-button" data-reveal-download-queue="${task.ID}" onclick="revealDownloadFile('queue',${task.ID})" title="打开文件目录" aria-label="打开文件目录：${escapeHtml(task.Name || "未知歌曲")}"><i class="fa-solid fa-folder-open" aria-hidden="true"></i><span class="download-action-label">打开文件目录</span></button>` : "";
+        const reveal = hasLocalPath ? `<button type="button" class="btn-pill queue-reveal-button" data-reveal-download-queue="${task.ID}" onclick="revealDownloadFile('queue',${task.ID})" title="打开文件目录" aria-label="打开文件目录：${escapeHtml(task.Name || "未知歌曲")}"><i class="fa-solid fa-folder-open" aria-hidden="true"></i></button>` : "";
         // 路径展示：本地与云端并存时两行分别展示（RemotePath 为云端，Path 为本地）
         const pathParts = [];
         if (String(task.RemotePath || "").trim() !== "") pathParts.push(task.RemotePath);
@@ -6795,7 +6813,7 @@ async function loadDownloadQueue(page = downloadQueuePage) {
             : (task.Directory || "") + "/…")
           : task.Directory || ""));
         const detailHTML = String(detail).split(" | ").map((s) => escapeHtml(s)).join("<br>");
-        return `<article class="queue-task"><div class="queue-task-main"><strong>${escapeHtml(task.Name || "未知歌曲")}</strong><span>${escapeHtml(task.Artist || "未知歌手")} · ${escapeHtml(task.Source + (task.ActualSource ? " → " + task.ActualSource : ""))}</span><small>${detailHTML}</small></div><div class="queue-task-action"><span class="queue-status queue-status-${escapeHtml(statusClass)}">${statusLabel}</span><div class="queue-task-buttons">${reveal}${action}<button type="button" class="queue-delete-button" onclick="removeDownloadQueueTask(${task.ID})" title="删除任务" aria-label="删除任务：${escapeHtml(task.Name || "未知歌曲")}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button></div></div></article>`;
+        return `<article class="queue-task"><div class="queue-task-main"><strong>${escapeHtml(task.Name || "未知歌曲")}</strong><span>${escapeHtml(task.Artist || "未知歌手")} · ${escapeHtml(sourceDisplayName(task.Source) + (task.ActualSource && task.ActualSource !== task.Source ? " → " + sourceDisplayName(task.ActualSource) : ""))}</span><small>${detailHTML}</small></div><div class="queue-task-action"><span class="queue-status queue-status-${escapeHtml(statusClass)}">${statusLabel}</span><div class="queue-task-buttons">${reveal}${action}<button type="button" class="queue-delete-button" onclick="removeDownloadQueueTask(${task.ID})" title="删除任务" aria-label="删除任务：${escapeHtml(task.Name || "未知歌曲")}"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button></div></div></article>`;
       }).join("") || '<div class="download-records-empty">暂无任务。选择歌曲后点击“批量下载”即可加入队列。</div>';
     }
     const pagination = document.getElementById("download-queue-pagination");
@@ -7034,17 +7052,26 @@ async function loadDownloadRecordsPage(page = 1) {
           ? { className: "is-skipped", icon: "fa-forward", label: "跳过" }
           : { className: "is-failed", icon: "fa-xmark", label: "失败" };
       const errHint = r.Error ? ` title="${escapeHtml(r.Error)}"` : "";
-      const time = r.CreatedAt ? new Date(r.CreatedAt).toLocaleString() : "";
+      const created = r.CreatedAt ? new Date(r.CreatedAt) : null;
+      const time = created && Number.isFinite(created.getTime()) ? created : null;
+      const dateText = time ? time.toLocaleDateString("zh-CN") : "—";
+      const clockText = time ? time.toLocaleTimeString("zh-CN", { hour12: false }) : "";
+      const source = escapeHtml(sourceDisplayName(r.Source));
+      const artist = escapeHtml(r.Artist || "");
+      const mobileMeta = [artist, source].filter(Boolean).join(" · ");
       // 直传 WebDAV 的记录没有本地文件路径，不显示「打开文件目录」
       const reveal = ["success","skipped"].includes(r.Status) && r.LocalRevealable !== false && (String(r.RelPath || "").trim() !== "" || r.LocalRevealable === true)
-        ? `<button type="button" class="download-record-reveal" data-reveal-download-record="${r.ID}" onclick="revealDownloadFile('record',${r.ID})" title="打开文件目录" aria-label="打开文件目录：${escapeHtml(r.Name || "")}"><i class="fa-solid fa-folder-open" aria-hidden="true"></i><span class="download-action-label">打开文件目录</span></button>`
+        ? `<button type="button" class="download-record-reveal" data-reveal-download-record="${r.ID}" onclick="revealDownloadFile('record',${r.ID})" title="打开文件目录" aria-label="打开文件目录：${escapeHtml(r.Name || "")}"><i class="fa-solid fa-folder-open" aria-hidden="true"></i></button>`
         : '<span class="download-record-unavailable" title="没有可定位的下载文件">-</span>';
       html += `<tr${errHint}>
-        <td><div class="download-record-name" title="${escapeHtml(r.Name || "")}">${escapeHtml(r.Name || "")}</div></td>
-        <td><div class="download-record-artist" title="${escapeHtml(r.Artist || "")}">${escapeHtml(r.Artist || "")}</div></td>
-        <td><span class="download-record-source" title="${escapeHtml(r.Source || "")}">${escapeHtml(r.Source || "")}</span></td>
+        <td>
+          <div class="download-record-name" title="${escapeHtml(r.Name || "")}">${escapeHtml(r.Name || "")}</div>
+          <div class="download-record-mobile-meta" title="${mobileMeta}">${mobileMeta}</div>
+        </td>
+        <td><div class="download-record-artist" title="${artist}">${artist}</div></td>
+        <td><span class="download-record-source" title="${source}">${source}</span></td>
         <td><span class="download-record-status ${status.className}"><i class="fa-solid ${status.icon}"></i>${status.label}</span></td>
-        <td class="download-record-time" title="${escapeHtml(time)}">${escapeHtml(time)}</td>
+        <td class="download-record-time" title="${time ? time.toLocaleString() : ""}">${dateText}<br>${clockText}</td>
         <td class="download-record-actions-col">${reveal}</td>
       </tr>`;
     }
@@ -7938,7 +7965,7 @@ async function saveCookies() {
           Object.prototype.hasOwnProperty.call(audioQualityOptions, source) &&
           audioQualityOptions[source]?.length,
       )
-      .map((source) => AUDIO_QUALITY_SOURCE_LABELS[source] || source);
+      .map((source) => sourceDisplayName(source));
     showToast(
       "设置已保存",
       upgradedSourceLabels.length
@@ -10909,7 +10936,7 @@ function updateCardWithSong(card, song, options = {}) {
   const sourceTag = card.querySelector(".tag-src, .tag-local");
   if (sourceTag) {
     const isLocal = isLocalMusicSourceValue(song.source);
-    sourceTag.textContent = isLocal ? "本地" : song.source;
+    sourceTag.textContent = isLocal ? "本地" : sourceDisplayName(song.source);
     sourceTag.classList.toggle("tag-local", isLocal);
     sourceTag.classList.toggle("tag-src", !isLocal);
   }
@@ -12481,7 +12508,7 @@ function importCollectionFromButton(btn) {
       setImportCollectionButtonState(btn, true);
       alert(
         res.duplicate
-          ? "该歌单/专辑已在本地列表中"
+          ? "该歌单/专辑已在本地歌单中"
           : "导入成功，已加入本地歌单列表",
       );
     })

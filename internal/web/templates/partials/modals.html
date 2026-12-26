@@ -500,7 +500,7 @@
                     {{ range $source := .AllSources }}
                     {{ if ne $source "local" }}
                     <div class="cookie-item">
-                        <label>{{ $source }}</label>
+                        <label for="cookie-{{$source}}">{{ index $.SourceDescriptions $source }}</label>
                         <div class="cookie-input-row">
                             <input type="text" id="cookie-{{$source}}" placeholder="在此粘贴 Cookie..." aria-describedby="cookie-hint-{{$source}}">
                             {{ if eq $source "qq" }}
@@ -698,7 +698,7 @@
 <div id="addToCollectionModal" class="modal-overlay" style="z-index: 10010;">
     <div class="modal" style="max-width: 400px;">
         <div class="modal-header">
-            <h3>收藏到我的歌单</h3>
+            <h3>收藏到本地歌单</h3>
             <div class="modal-close" onclick="document.getElementById('addToCollectionModal').style.display='none'"><i class="fa-solid fa-xmark"></i></div>
         </div>
         <div class="modal-body">

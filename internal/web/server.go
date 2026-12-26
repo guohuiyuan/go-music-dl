@@ -408,6 +408,21 @@ func isSearchPageRequest(c *gin.Context) bool {
 	return path == prefix+"/search"
 }
 
+func sourceLabel(source string) string {
+	switch source {
+	case "bilibili":
+		return "哔哩哔哩"
+	case "jamendo":
+		return "Jamendo"
+	case "local-file":
+		return "本地音乐"
+	}
+	if label := core.GetSourceDescription(source); label != "未知音乐源" {
+		return label
+	}
+	return source
+}
+
 func renderIndex(c *gin.Context, songs []model.Song, playlists []model.Playlist, q string, selected []string, errMsg string, searchType string, playlistLink string, colID string, colName string, isLocalColPage bool, collectionKind string, importCollection *importCollectionMeta) {
 	explicitSourceSelection, _ := c.Get("SelectedSourcesExplicit")
 	selectedSourcesExplicit := explicitSourceSelection == true
@@ -420,9 +435,9 @@ func renderIndex(c *gin.Context, songs []model.Song, playlists []model.Playlist,
 		useSelectedSources = true
 	}
 	allSrc := core.GetAllSourceNames()
-	desc := make(map[string]string)
+	desc := map[string]string{"local-file": sourceLabel("local-file")}
 	for _, s := range allSrc {
-		desc[s] = core.GetSourceDescription(s)
+		desc[s] = sourceLabel(s)
 	}
 
 	playlistSupported := make(map[string]bool)
@@ -459,6 +474,10 @@ func renderIndex(c *gin.Context, songs []model.Song, playlists []model.Playlist,
 	topListSources, _ := c.Get("TopListSources")
 	topListCurrent, _ := c.Get("TopListCurrent")
 
+	// Detail results take precedence over the count passed by a cached playlist card.
+	if importCollection != nil && errMsg == "" && len(songs) > 0 {
+		importCollection.TrackCount = len(songs)
+	}
 	settings := core.GetWebSettings()
 	if settings.FilterShortTracks {
 		songs = markPreviewSongs(songs)
@@ -537,6 +556,7 @@ func renderIndex(c *gin.Context, songs []model.Song, playlists []model.Playlist,
 		"PlaylistDefaultSources":  defaultSourcesForSearchType("playlist"),
 		"AlbumDefaultSources":     defaultSourcesForSearchType("album"),
 		"SourceDescriptions":      desc,
+		"AuthDisabled":            c.GetBool("AuthDisabled"),
 		"CookieCaptureHints":      cookieCaptureHints(),
 		"Selected":                selected,
 		"SelectedSourcesExplicit": selectedSourcesExplicit,
@@ -635,6 +655,7 @@ func StartWithOptions(port string, opts StartOptions) {
 		"albumID":            songAlbumID,
 		"playlistDetailURL":  playlistDetailURL,
 		"playlistExtraValue": playlistExtraValue,
+		"sourceLabel":        sourceLabel,
 		"tojson": func(v interface{}) string {
 			if v == nil {
 				return ""
@@ -820,6 +841,7 @@ func embeddedVendorFS() (fs.FS, error) {
 func bindAuthMiddleware(api *gin.RouterGroup, opts StartOptions) *gin.RouterGroup {
 	bindAuthRoutes(api)
 	if opts.DisableAuth {
+		api.Use(func(c *gin.Context) { c.Set("AuthDisabled", true) })
 		return api
 	}
 	configAPI := api.Group("")

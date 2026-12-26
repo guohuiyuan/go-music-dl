@@ -41,7 +41,7 @@
                 <i class="fa-solid fa-ranking-star"></i> 排行榜
             </button>
             <button type="button" class="btn-pill btn-pill-mine" onclick="goToUserPlaylists()">
-                <i class="fa-solid fa-heart"></i> 我的歌单
+                <i class="fa-solid fa-heart"></i> 平台歌单
             </button>
             <button type="button" class="btn-pill btn-pill-fav" onclick="openCollectionManager()">
                 <i class="fa-solid fa-folder-open"></i> 本地歌单
@@ -89,8 +89,7 @@
                             {{ range $.DefaultSources }}{{ if eq . $source }}checked{{ end }}{{ end }}
                         {{ end }}>
                     <div class="source-card">
-                        <div class="source-name">{{ $source }}</div>
-                        <div class="source-desc">{{ index $.SourceDescriptions $source }}</div>
+                        <div class="source-name">{{ index $.SourceDescriptions $source }}</div>
                     </div>
                 </label>
                 {{ end }}

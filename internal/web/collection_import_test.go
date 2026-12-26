@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -298,5 +299,48 @@ func TestLoadImportedCollectionSongsFallsBackToParse(t *testing.T) {
 	}
 	if songs[0].Source != "qq" {
 		t.Fatalf("parsed song source = %q, want qq", songs[0].Source)
+	}
+}
+
+func TestCollectionCountRefreshBeforePagination(t *testing.T) {
+	initCollectionDBForTest(t)
+	collection := Collection{Name: "Sample", Kind: collectionKindImported, ContentType: collectionContentPlaylist, Source: "qq", ExternalID: "live", TrackCount: 60}
+	if err := db.Create(&collection).Error; err != nil {
+		t.Fatal(err)
+	}
+	oldDetail, oldParse := playlistDetailFuncProvider, parsePlaylistFuncProvider
+	t.Cleanup(func() { playlistDetailFuncProvider, parsePlaylistFuncProvider = oldDetail, oldParse })
+	parsePlaylistFuncProvider = func(string) func(string) (*model.Playlist, []model.Song, error) { return nil }
+	router := newCollectionTestRouter()
+	router.SetHTMLTemplate(newTestTemplate(t))
+	for _, tc := range []struct {
+		n    int
+		fail bool
+		want int
+	}{
+		{3, false, 3}, {1, true, 3}, {0, false, 3}, {5, false, 5},
+	} {
+		playlistDetailFuncProvider = func(string) func(string) ([]model.Song, error) {
+			return func(string) ([]model.Song, error) {
+				songs := make([]model.Song, tc.n)
+				for i := range songs {
+					songs[i] = model.Song{ID: fmt.Sprint(i), Name: fmt.Sprintf("Track %d", i), Source: "qq", Duration: 240}
+				}
+				if tc.fail {
+					return songs, fmt.Errorf("incomplete")
+				}
+				return songs, nil
+			}
+		}
+		detail := httptest.NewRecorder()
+		router.ServeHTTP(detail, httptest.NewRequest(http.MethodGet, fmt.Sprintf("%s/collection?id=%d&page_size=1", RoutePrefix, collection.ID), nil))
+		if detail.Code != 200 {
+			t.Fatalf("detail returned %d", detail.Code)
+		}
+		cards := httptest.NewRecorder()
+		router.ServeHTTP(cards, httptest.NewRequest(http.MethodGet, RoutePrefix+"/my_collections", nil))
+		if !strings.Contains(cards.Body.String(), fmt.Sprintf("共 %d 首", tc.want)) {
+			t.Fatalf("got %d songs, error=%v, expected %d on collection card", tc.n, tc.fail, tc.want)
+		}
 	}
 }

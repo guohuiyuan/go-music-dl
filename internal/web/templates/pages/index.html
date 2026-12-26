@@ -74,6 +74,8 @@
 
 <script>
     window.API_ROOT = "{{.Root}}";
+    window.MUSIC_SOURCE_LABELS = {{.SourceDescriptions}};
+    window.MUSIC_AUTH_DISABLED = {{.AuthDisabled}};
     window.sakanaInstance = null;
 
     function initSakanaWidget() {

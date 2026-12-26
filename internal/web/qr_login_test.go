@@ -11,9 +11,12 @@ func TestSodaQRLoginUIIncludesSMSFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read app.js: %v", err)
 	}
+	if got := sourceLabel("soda"); got != "汽水音乐" {
+		t.Fatalf("soda label = %q", got)
+	}
 	js := string(jsBytes)
 	for _, want := range []string{
-		`soda: "汽水音乐"`,
+		`QR_LOGIN_SOURCES.has(source)`,
 		"function sendSodaSMSCode()",
 		"function validateSodaSMSCode()",
 		"need_sms",

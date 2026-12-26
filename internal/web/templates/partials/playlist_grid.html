@@ -36,7 +36,7 @@
                     {{ if eq .Source "local" }}
                         {{ if eq $collectionKind "imported" }}外部导入{{ else }}自建歌单{{ end }}
                     {{ else }}
-                        {{ .Source }}
+                        {{ sourceLabel .Source }}
                     {{ end }}
                 </span>
             </div>
@@ -53,7 +53,7 @@
                 {{ if and (eq .Source "local") (eq $collectionKind "imported") }}
                 <div class="playlist-author">
                     <i class="fa-solid {{ if eq $contentType "album" }}fa-compact-disc{{ else }}fa-list{{ end }}"></i>
-                    {{ if eq $contentType "album" }}导入专辑{{ else }}导入歌单{{ end }}{{ if $remoteSource }} · {{ $remoteSource }}{{ end }}
+                    {{ if eq $contentType "album" }}导入专辑{{ else }}导入歌单{{ end }}{{ if $remoteSource }} · {{ sourceLabel $remoteSource }}{{ end }}
                 </div>
                 {{ end }}
 

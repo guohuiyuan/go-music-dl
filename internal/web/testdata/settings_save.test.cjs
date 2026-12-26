@@ -27,7 +27,7 @@ async function saveWithCookie(value, overrides = {}) {
     normalizeThemeMode: identity, normalizeWebColor: identity, readPlaybackShortcutSettingsFromForm: () => ({}),
     readAudioQualityDefaultsFromForm: () => ({ qq: "standard" }),
     audioQualityOptions: { qq: [{ value: "high" }] }, audioQualityWarnings: { qq: "warning" },
-    AUDIO_QUALITY_SOURCE_LABELS: {}, applyAudioQualityRuntimeOptions() {},
+    sourceDisplayName: identity, applyAudioQualityRuntimeOptions() {},
     normalizeAudioQualityDefaults: identity, canonicalAudioQuality: identity,
     populateAudioQualityDefaults: identity, handleConfigAuthResponse: () => false,
     setAuthFloatLoggedIn() {},
