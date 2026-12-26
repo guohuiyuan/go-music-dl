@@ -4,6 +4,12 @@
 
 The Windows build provides previous, play/pause, and next controls on the taskbar thumbnail toolbar. The buttons stay available while the window is minimized, follow the current playback state, and are disabled when the playlist has no tracks.
 
+## Windows 桌面歌词
+
+在系统设置的「桌面常驻与局域网远程控制」中打开「最小化或收进托盘时显示桌面歌词」，也可以右键托盘图标开启。该选项默认关闭，独立于播放器内的悬浮歌词开关。
+
+播放带时间戳的歌词时，最小化或隐藏主窗口会在桌面置顶显示当前行。逐字歌词会随播放进度高亮，字体、字号和高亮颜色沿用播放器设置。拖动歌词可调整位置，右键托盘图标选择「锁定桌面歌词」可让鼠标穿透，再次解锁后即可拖动。恢复主窗口会隐藏桌面歌词。
+
 ## macOS native desktop integration
 
 The macOS build installs a native application menu with a working Command-Q shortcut and standard undo, redo, cut, copy, paste, and select-all commands. The download-folder button also opens the native `NSOpenPanel` directory picker and returns the selected absolute path to the web UI through `window.musicDlPickDownloadFolder()`.

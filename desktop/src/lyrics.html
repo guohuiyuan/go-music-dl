@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>music-dl 桌面歌词</title>
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; user-select: none; }
+  body { display: flex; align-items: center; justify-content: center; height: 100vh; cursor: move; }
+  #line {
+    --accent: #70f2d1;
+    color: var(--accent);
+    font: 700 28px/1.4 "Microsoft YaHei", sans-serif;
+    flex: none;
+    white-space: pre;
+    filter: drop-shadow(0 1px 1px #000) drop-shadow(0 0 2px #000);
+  }
+  #line span {
+    background: linear-gradient(to right, var(--accent) var(--progress, 0%), white 0%);
+    background-clip: text;
+    color: transparent;
+  }
+</style>
+<div id="line"></div>
+<script>
+  const line = document.getElementById("line");
+  let groups = [], index = -1, clock, frame, words = [];
+
+  function fit() {
+    const scale = Math.min(1, (innerWidth - 24) / (line.offsetWidth || 1));
+    line.style.transform = "scale(" + scale + ")";
+  }
+
+  function render(ms) {
+    // Most frames stay on the same line. Seeking can jump in either direction.
+    let next = index;
+    while (next >= 0 && groups[next].start > ms) next--;
+    while (next + 1 < groups.length && groups[next + 1].start <= ms) next++;
+    if (next !== index) {
+      index = next;
+      line.replaceChildren();
+      words = [];
+      const lyric = groups[index]?.lines[0];
+      if (lyric?.verbatim) {
+        for (const word of lyric.words) {
+          const span = document.createElement("span");
+          span.textContent = word.text;
+          line.appendChild(span);
+          words.push({ span, word });
+        }
+      } else {
+        line.textContent = lyric?.text || "";
+      }
+      fit();
+      window.ipc.postMessage(lyric ? "show" : "hide");
+    }
+    for (const {span, word} of words) {
+      const percent = Math.min(100, Math.max(0,
+        100 * (ms - word.start) / Math.max(1, word.end - word.start)));
+      span.style.setProperty("--progress", percent + "%");
+    }
+  }
+
+  function tick() {
+    const elapsed = Math.max(0, Date.now() - clock.at);
+    render(clock.time + elapsed * clock.rate);
+    if (clock.rate && index >= 0) frame = requestAnimationFrame(tick);
+  }
+
+  window.chrome.webview.addEventListener("message", ({ data }) => {
+    if (data.appearance) {
+      line.style.fontFamily = data.appearance.family;
+      line.style.fontSize = data.appearance.size + "px";
+      line.style.setProperty("--accent", data.appearance.color);
+      fit();
+    }
+    if (data.groups || data.stop) {
+      cancelAnimationFrame(frame);
+      groups = data.groups || [];
+      if (index >= 0) window.ipc.postMessage("hide");
+      index = -1;
+      line.replaceChildren();
+      words = [];
+      if (!groups.length) return;
+    }
+    if (typeof data.time === "number") {
+      cancelAnimationFrame(frame);
+      clock = data;
+      tick();
+    }
+  });
+  window.addEventListener("resize", fit);
+  window.addEventListener("mousedown", event => {
+    if (event.button === 0) window.ipc.postMessage("drag");
+  });
+  window.addEventListener("contextmenu", event => event.preventDefault());
+  window.ipc.postMessage("ready");
+</script>
+</html>

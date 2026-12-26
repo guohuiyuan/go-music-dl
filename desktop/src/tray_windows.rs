@@ -37,6 +37,16 @@ const MENU_PLAY_PAUSE: usize = 41002;
 const MENU_PREVIOUS: usize = 41003;
 const MENU_NEXT: usize = 41004;
 const MENU_EXIT: usize = 41005;
+const MENU_LYRICS: usize = 41006;
+const MENU_LOCK_LYRICS: usize = 41007;
+
+static LYRICS_ENABLED: AtomicBool = AtomicBool::new(false);
+static LYRICS_LOCKED: AtomicBool = AtomicBool::new(false);
+
+pub fn set_lyrics_state(enabled: bool, locked: bool) {
+    LYRICS_ENABLED.store(enabled, Ordering::Relaxed);
+    LYRICS_LOCKED.store(locked, Ordering::Relaxed);
+}
 
 pub const INITIALIZATION_SCRIPT: &str = r#"
 Object.defineProperty(window, "musicDlDesktopSettings", {
@@ -60,6 +70,8 @@ static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
 pub enum TrayAction {
     Show,
     ToggleVisible,
+    ToggleLyrics,
+    ToggleLyricsLock,
     Player(TaskbarAction),
     Exit,
 }
@@ -265,6 +277,21 @@ fn show_context_menu(hwnd: HWND, proxy: &EventLoopProxy<DesktopEvent>) {
         let _ = AppendMenuW(menu, MF_STRING, MENU_PREVIOUS, w!("上一首"));
         let _ = AppendMenuW(menu, MF_STRING, MENU_NEXT, w!("下一首"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        let lyrics_label = if LYRICS_ENABLED.load(Ordering::Relaxed) {
+            w!("关闭桌面歌词")
+        } else {
+            w!("开启桌面歌词")
+        };
+        let _ = AppendMenuW(menu, MF_STRING, MENU_LYRICS, lyrics_label);
+        if LYRICS_ENABLED.load(Ordering::Relaxed) {
+            let lock_label = if LYRICS_LOCKED.load(Ordering::Relaxed) {
+                w!("解锁桌面歌词")
+            } else {
+                w!("锁定桌面歌词（鼠标穿透）")
+            };
+            let _ = AppendMenuW(menu, MF_STRING, MENU_LOCK_LYRICS, lock_label);
+        }
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(menu, MF_STRING, MENU_EXIT, w!("退出 music-dl"));
 
         let mut pt = POINT::default();
@@ -288,6 +315,8 @@ fn show_context_menu(hwnd: HWND, proxy: &EventLoopProxy<DesktopEvent>) {
             MENU_PLAY_PAUSE => Some(TrayAction::Player(TaskbarAction::Toggle)),
             MENU_PREVIOUS => Some(TrayAction::Player(TaskbarAction::Previous)),
             MENU_NEXT => Some(TrayAction::Player(TaskbarAction::Next)),
+            MENU_LYRICS => Some(TrayAction::ToggleLyrics),
+            MENU_LOCK_LYRICS => Some(TrayAction::ToggleLyricsLock),
             MENU_EXIT => Some(TrayAction::Exit),
             _ => None,
         };
@@ -384,9 +413,8 @@ fn sync_windows_autostart(enabled: bool, start_minimized: bool) -> Result<(), St
             .encode_wide()
             .chain(std::iter::once(0))
             .collect();
-        let bytes = unsafe {
-            std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2)
-        };
+        let bytes =
+            unsafe { std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2) };
         let set_status = unsafe { RegSetValueExW(key, w!("go-music-dl"), 0, REG_SZ, Some(bytes)) };
         if set_status.is_err() {
             Err(format!("RegSetValueExW failed: {:?}", set_status))

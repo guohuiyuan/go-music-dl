@@ -935,13 +935,17 @@ function floatingLyricsEnabled() {
   return !webSettings.disableFloatingLyrics;
 }
 
+function playbackLyricsEnabled() {
+  return floatingLyricsEnabled() || !!window.musicDlDesktopLyrics?.enabled;
+}
+
 function syncFloatingLyricsSetting() {
   document.body.classList.toggle(
     "floating-lyrics-disabled",
     !floatingLyricsEnabled(),
   );
   if (!window.KaraokeLyrics) return;
-  if (!floatingLyricsEnabled()) {
+  if (!playbackLyricsEnabled()) {
     window.KaraokeLyrics.hide();
     return;
   }
@@ -961,13 +965,13 @@ function syncFloatingLyricsSetting() {
       audio.raw_lrc = lyricURLs.auto;
     });
   }
-  if (window.ap?.audio && !window.ap.audio.paused) {
+  if (window.ap?.audio && (!window.ap.audio.paused || window.musicDlDesktopLyrics?.enabled)) {
     window.KaraokeLyrics.load(getCurrentAPlayerAudio());
   }
 }
 
 function lyricURLsForPlayback(song) {
-  if (!floatingLyricsEnabled()) {
+  if (!playbackLyricsEnabled()) {
     return { line: "", auto: "", download: lyricURLsForSong(song).download };
   }
   return lyricURLsForSong(song);
@@ -1904,6 +1908,17 @@ function syncDesktopAndLanSettingsUI() {
   const lanToggle = document.getElementById("setting-lan-control-enabled");
   const urlsBox = document.getElementById("setting-lan-control-urls");
 
+  const desktopLyrics = window.musicDlDesktopLyrics;
+  if (desktopLyrics) {
+    document.getElementById("desktop-lyrics-settings")?.removeAttribute("hidden");
+    const toggle = document.getElementById("setting-desktop-lyrics");
+    if (toggle) toggle.checked = desktopLyrics.enabled;
+    desktopLyrics.style({
+      family: lyricFontCSSValue(webSettings.lyricFontFamily),
+      size: normalizeLyricFontSize(webSettings.lyricFontSize),
+      color: webSettings.lyricHighlightColor,
+    });
+  }
   if (closeToTrayToggle) closeToTrayToggle.checked = !!webSettings.closeToTray;
   if (autoStartToggle) autoStartToggle.checked = !!webSettings.autoStart;
   if (startMinimizedToggle) startMinimizedToggle.checked = !!webSettings.startMinimized;
@@ -7897,6 +7912,10 @@ async function saveCookies() {
         savedSettings?.error || cookiesPayload?.error || "保存失败，请稍后重试",
       );
     }
+    const desktopLyricsToggle = document.getElementById("setting-desktop-lyrics");
+    if (desktopLyricsToggle) {
+      window.musicDlDesktopLyrics?.setEnabled(desktopLyricsToggle.checked);
+    }
     // Local saves must not reset a pending, completed or failed lookup.
     applyWebSettings(savedSettings || nextSettings, {
       keepQualityForm: !refreshQuality && !savedSettings?.audioQualityOptions,
@@ -8662,6 +8681,7 @@ const KaraokeLyrics = (() => {
   let container = null;
   let body = null;
   let currentKey = "";
+  let parsed = null;
   let groups = [];
   let activeIndex = -1;
   let visible = false;
@@ -8915,48 +8935,48 @@ const KaraokeLyrics = (() => {
     document.body.classList.remove("karaoke-lyrics-active");
   }
 
+  function reset() {
+    currentKey = "";
+    parsed = null;
+    window.musicDlDesktopLyrics?.track(null);
+    hide();
+  }
+
+  function displayParsed() {
+    if (!parsed) return;
+    window.musicDlDesktopLyrics?.track(parsed.groups);
+    if (!floatingLyricsEnabled() || parsed.type !== "karaoke") {
+      if (visible) hide();
+      return;
+    }
+    if (!visible) show(parsed.groups);
+    update();
+    startLoop();
+  }
+
   async function load(audio) {
     ensureContainer();
-    if (!floatingLyricsEnabled()) {
-      currentKey = "";
-      hide();
-      return;
-    }
+    if (!playbackLyricsEnabled() || !audio) return reset();
     const key = `${audio?.source || ""}:${audio?.custom_id || ""}:${audio?.raw_lrc || audio?.lrc || ""}`;
-    if (!audio || !key.trim()) {
-      currentKey = "";
-      hide();
-      return;
-    }
-    if (key === currentKey) {
-      update();
-      return;
-    }
+    if (key === currentKey) return displayParsed();
+    reset();
     currentKey = key;
-    hide();
 
     const url = audio.raw_lrc || audio.lrc;
     if (!url) return;
     try {
       const response = await fetch(url);
-      if (!response.ok) return;
+      if (!response.ok) {
+        if (key === currentKey) reset();
+        return;
+      }
       const raw = await response.text();
       if (key !== currentKey) return;
-      if (!floatingLyricsEnabled()) {
-        currentKey = "";
-        hide();
-        return;
-      }
-      const parsed = parse(raw);
-      if (parsed.type !== "karaoke") {
-        hide();
-        return;
-      }
-      show(parsed.groups);
-      update();
-      startLoop();
+      if (!playbackLyricsEnabled()) return reset();
+      parsed = parse(raw);
+      displayParsed();
     } catch (_) {
-      hide();
+      if (key === currentKey) reset();
     }
   }
 
@@ -9012,7 +9032,7 @@ const KaraokeLyrics = (() => {
     stopLoop();
   }
 
-  return { load, update, hide, parse, handlePlayStateChange };
+  return { load, update, hide: reset, parse, handlePlayStateChange };
 })();
 
 window.KaraokeLyrics = KaraokeLyrics;
@@ -10383,6 +10403,7 @@ applyPlayerPlaybackRate(playerSpeed);
 
 setupMediaSession();
 if (ap?.audio) {
+  window.musicDlDesktopLyrics?.attach(ap.audio, syncFloatingLyricsSetting);
   ap.audio.addEventListener("timeupdate", () => KaraokeLyrics.update());
   ap.audio.addEventListener("seeked", () => KaraokeLyrics.update());
   ap.audio.addEventListener("loadedmetadata", () => {

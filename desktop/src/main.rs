@@ -14,6 +14,8 @@ use tao::window::WindowBuilder;
 use wry::{WebContext, WebViewBuilder};
 
 #[cfg(target_os = "windows")]
+mod lyrics_windows;
+#[cfg(target_os = "windows")]
 mod taskbar_windows;
 #[cfg(target_os = "windows")]
 mod tray_windows;
@@ -30,6 +32,8 @@ enum DesktopEvent {
     Taskbar(taskbar_windows::TaskbarAction),
     #[cfg(target_os = "windows")]
     Tray(tray_windows::TrayAction),
+    #[cfg(target_os = "windows")]
+    Lyrics(lyrics_windows::Event),
     #[cfg(target_os = "macos")]
     PickDownloadFolder(u64),
 }
@@ -185,12 +189,19 @@ fn main() -> wry::Result<()> {
     };
 
     #[cfg(target_os = "windows")]
+    let lyrics_proxy = event_loop.create_proxy();
+    #[cfg(target_os = "windows")]
     let builder = builder
+        .with_initialization_script(include_str!("lyrics_bridge.js"))
         .with_initialization_script(taskbar_windows::INITIALIZATION_SCRIPT)
         .with_initialization_script(tray_windows::INITIALIZATION_SCRIPT)
-        .with_ipc_handler(|request| {
+        .with_ipc_handler(move |request| {
             let body = request.body();
-            if !tray_windows::handle_settings_ipc(body) {
+            if let Some(msg) = body.strip_prefix("lyrics|") {
+                let _ = lyrics_proxy.send_event(DesktopEvent::Lyrics(
+                    lyrics_windows::Event::Player(msg.to_owned()),
+                ));
+            } else if !tray_windows::handle_settings_ipc(body) {
                 taskbar_windows::handle_playback_state(body);
             }
         });
@@ -248,10 +259,26 @@ fn main() -> wry::Result<()> {
     #[cfg(target_os = "macos")]
     native_macos::install_native_menu();
 
-    event_loop.run(move |event, _, control_flow| {
+    #[cfg(target_os = "windows")]
+    let mut lyrics = lyrics_windows::Lyrics::new(&app_data_dir, event_loop.create_proxy());
+
+    event_loop.run(move |event, _target, control_flow| {
         *control_flow = ControlFlow::Wait;
 
         match event {
+            #[cfg(target_os = "windows")]
+            tao::event::Event::UserEvent(DesktopEvent::Lyrics(event)) => {
+                lyrics.handle(event);
+                lyrics.sync(&window, &webview, _target, &mut web_context);
+            }
+            #[cfg(target_os = "windows")]
+            tao::event::Event::WindowEvent {
+                window_id,
+                event: tao::event::WindowEvent::Resized(_),
+                ..
+            } if window_id == window.id() => {
+                lyrics.sync(&window, &webview, _target, &mut web_context);
+            }
             #[cfg(target_os = "windows")]
             tao::event::Event::UserEvent(DesktopEvent::Taskbar(action)) => {
                 let script = taskbar_windows::control_script(action);
@@ -269,6 +296,7 @@ fn main() -> wry::Result<()> {
                     window.set_visible(true);
                     window.set_minimized(false);
                     window.set_focus();
+                    lyrics.sync(&window, &webview, _target, &mut web_context);
                 }
                 tray_windows::TrayAction::ToggleVisible => {
                     if window.is_visible() {
@@ -278,6 +306,15 @@ fn main() -> wry::Result<()> {
                         window.set_minimized(false);
                         window.set_focus();
                     }
+                    lyrics.sync(&window, &webview, _target, &mut web_context);
+                }
+                tray_windows::TrayAction::ToggleLyrics => {
+                    let _ = webview.evaluate_script(
+                        "window.musicDlDesktopLyrics?.setEnabled(!window.musicDlDesktopLyrics.enabled)",
+                    );
+                }
+                tray_windows::TrayAction::ToggleLyricsLock => {
+                    let _ = webview.evaluate_script("window.musicDlDesktopLyrics?.toggleLock()");
                 }
                 tray_windows::TrayAction::Player(player_action) => {
                     let script = taskbar_windows::control_script(player_action);
@@ -290,6 +327,7 @@ fn main() -> wry::Result<()> {
                     }
                 }
                 tray_windows::TrayAction::Exit => {
+                    lyrics.hide();
                     tray_windows::shutdown();
                     taskbar_windows::shutdown();
                     window.set_visible(false);
@@ -307,12 +345,20 @@ fn main() -> wry::Result<()> {
                 }
             }
             tao::event::Event::WindowEvent {
+                window_id: _window_id,
                 event: tao::event::WindowEvent::CloseRequested,
                 ..
             } => {
                 #[cfg(target_os = "windows")]
+                if _window_id != window.id() {
+                    lyrics.hide();
+                    let _ = webview.evaluate_script("window.musicDlDesktopLyrics?.setEnabled(false)");
+                    return;
+                }
+                #[cfg(target_os = "windows")]
                 if tray_available && tray_windows::should_close_to_tray() {
                     window.set_visible(false);
+                    lyrics.sync(&window, &webview, _target, &mut web_context);
                     return;
                 }
 
@@ -329,6 +375,7 @@ fn main() -> wry::Result<()> {
             tao::event::Event::LoopDestroyed => {
                 #[cfg(target_os = "windows")]
                 {
+                    lyrics.hide();
                     tray_windows::shutdown();
                     taskbar_windows::shutdown();
                 }
@@ -542,15 +589,16 @@ fn fetch_initial_desktop_settings() -> tray_windows::DesktopSettingsState {
         return state;
     };
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    let Ok(mut stream) =
-        TcpStream::connect_timeout(&addr, Duration::from_millis(server_config::CONNECT_TIMEOUT_MS))
-    else {
+    let Ok(mut stream) = TcpStream::connect_timeout(
+        &addr,
+        Duration::from_millis(server_config::CONNECT_TIMEOUT_MS),
+    ) else {
         return state;
     };
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     let request = format!(
-        "GET /music/settings HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
+        "GET /music/settings?local=1 HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
         server_config::HOST
     );
     if stream.write_all(request.as_bytes()).is_err() {
