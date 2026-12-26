@@ -779,7 +779,7 @@
     // =================================================================
     // 网页主播放界面
     // =================================================================
-    const lyricTimeRe = /\[(\d+):(\d+)\.(\d{1,3})\]/g;
+    const lyricTimeRe = /\[(\d+):(\d+)(?:[.:](\d{1,3}))?\]/g;
     const fallbackLineDuration = 1200;
 
     function escapeHTML(value) {
@@ -817,6 +817,7 @@
     }
 
     function parseLyricLine(line) {
+        line = line.replace(/<(\d+:\d+(?:[.:]\d{1,3})?)>/g, "[$1]");
         lyricTimeRe.lastIndex = 0;
         const matches = Array.from(String(line || '').matchAll(lyricTimeRe));
         if (matches.length === 0) return null;

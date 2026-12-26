@@ -326,9 +326,9 @@
                     <label for="setting-lyric-save-format">歌词保存格式</label>
                     <select id="setting-lyric-save-format" aria-describedby="setting-lyric-save-format-hint">
                         <option value="line">标准逐行 LRC（默认）</option>
-                        <option value="word">逐字 LRC</option>
+                        <option value="word">增强逐字 LRC（ELRC）</option>
                     </select>
-                    <p class="setting-hint" id="setting-lyric-save-format-hint">逐行格式兼容更多播放器。逐字格式保留每个字的时间戳，音源只提供逐行歌词时仍按逐行保存。此设置不影响在线播放。</p>
+                    <p class="setting-hint" id="setting-lyric-save-format-hint">逐行格式兼容更多播放器。逐字格式使用尖括号标记字词时间，需要播放器支持 Enhanced LRC。音源只有逐行歌词时仍按逐行保存。此设置不影响在线播放。</p>
                 </div>
                 <div class="cookie-item setting-item">
                     <label class="setting-toggle" for="setting-generate-album-m3u8">

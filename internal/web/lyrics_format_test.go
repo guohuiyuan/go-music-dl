@@ -17,6 +17,16 @@ func TestClassifyLyricFormat(t *testing.T) {
 	}
 }
 
+func TestEnhancedLRCPlayback(t *testing.T) {
+	const raw = "[00:01.00]<00:01.00>甲<00:01.125>乙<00:02.00>"
+	if classifyLyricFormat(raw) != lyricFormatKaraoke || formatLyricForMode(raw, "auto") != raw {
+		t.Fatal("enhanced word timing must survive playback")
+	}
+	if got := formatLyricForMode(raw, "line"); got != "[00:01.00]甲乙" {
+		t.Fatalf("line playback: %q", got)
+	}
+}
+
 func TestLyricOriginalLineOnly(t *testing.T) {
 	raw := "[ti:test]\n[00:01.00]你[00:01.50]好[00:02.00]\n[00:01.00]hello[00:02.00]\n[00:03.00]世界[00:04.00]"
 	got := lyricOriginalLineOnly(raw)

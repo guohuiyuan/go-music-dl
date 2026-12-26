@@ -29,7 +29,7 @@ func TestWebDAVLyricFormatsAndDirectConflict(t *testing.T) {
 	defer server.Close()
 	s := WebSettings{WebDAVEnabled: true, WebDAVURL: server.URL}
 	const raw = "[00:01.00]你[00:02.00]好"
-	for mode, want := range map[string]string{LyricSaveLine: "[00:01.00]你好\r\n", LyricSaveWord: raw + "\r\n"} {
+	for mode, want := range map[string]string{LyricSaveLine: "[00:01.00]你好\r\n", LyricSaveWord: "[00:01.00]<00:01.00>你<00:02.00>好\r\n"} {
 		s.LyricSaveFormat = mode
 		if err := UploadLyricToWebDAV(s, "new.lrc", raw); err != nil {
 			t.Fatal(err)

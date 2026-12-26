@@ -8657,7 +8657,7 @@ function bindMediaKeyFallback() {
 }
 
 const KaraokeLyrics = (() => {
-  const timeRe = /\[(\d+):(\d+)\.(\d{1,3})\]/g;
+  const timeRe = /\[(\d+):(\d+)(?:[.:](\d{1,3}))?\]/g;
   const fallbackLineDuration = 1200;
   let container = null;
   let body = null;
@@ -8736,6 +8736,7 @@ const KaraokeLyrics = (() => {
   }
 
   function parseLine(line) {
+    line = line.replace(/<(\d+:\d+(?:[.:]\d{1,3})?)>/g, "[$1]");
     timeRe.lastIndex = 0;
     const matches = Array.from(line.matchAll(timeRe));
     if (matches.length === 0) return null;

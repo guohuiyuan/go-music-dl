@@ -38,9 +38,30 @@ func TestStandardLRCForExportSpacedTimestampsAndEnhancedTags(t *testing.T) {
 	}
 }
 
+func TestEnhancedLRCExport(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{
+		{"[00:01.00]A[00:01.20][00:01.20]B[00:01.45][00:01.55]C[00:02.00]", "[00:01.00]<00:01.00>A<00:01.20>B<00:01.55>C<00:02.00>"},
+		{"[00:01.000][00:01.125]one [00:01.500]two", "[00:01.000]<00:01.125>one <00:01.500>two"},
+		{"[00:03.00]甲[00:04.00]乙\n[00:03.00]translation", "[00:03.00]<00:03.00>甲<00:04.00>乙\r\n[00:03.00]translation"},
+		{"[00:01.00]A[00:01.20] [00:01.30]B", "[00:01.00]<00:01.00>A <00:01.30>B"},
+		{"[00:01.00][00:02.00]repeat", "[00:01.00][00:02.00]repeat"},
+		{"[00:10.00]", "[00:10.00]"},
+		{"[ar:test]", "[ar:test]"},
+		{"untimed [aside]", "untimed [aside]"},
+	} {
+		got := LRCForExport(tc.raw, LyricSaveWord)
+		if got != tc.want+"\r\n" {
+			t.Errorf("input %q: got %q want %q", tc.raw, got, tc.want)
+		}
+		if again := LRCForExport(got, LyricSaveWord); again != got {
+			t.Errorf("second export changed %q to %q", got, again)
+		}
+	}
+}
+
 func TestLyricSaveFormat(t *testing.T) {
 	const raw = "[ti:Test]\n[00:01.00]你[00:01.50]好[00:02.00]\n[00:01.00]Hello"
-	const word = "[ti:Test]\r\n[00:01.00]你[00:01.50]好[00:02.00]\r\n[00:01.00]Hello\r\n"
+	const word = "[ti:Test]\r\n[00:01.00]<00:01.00>你<00:01.50>好<00:02.00>\r\n[00:01.00]Hello\r\n"
 	const line = "[ti:Test]\r\n[00:01.00]你好\r\n[00:01.00]Hello\r\n"
 	for mode, want := range map[string]string{LyricSaveLine: line, LyricSaveWord: word, "invalid": line} {
 		if got := LRCForExport(raw, mode); got != want {

@@ -17,6 +17,7 @@ const (
 var (
 	lrcTimingTokenRe         = regexp.MustCompile(`\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]`)
 	lrcEnhancedTimingTokenRe = regexp.MustCompile(`<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>`)
+	lrcAnyTimingRe           = regexp.MustCompile(lrcTimingTokenRe.String() + "|" + lrcEnhancedTimingTokenRe.String())
 	lrcTimingLineStartRe     = regexp.MustCompile(`^(?:\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\][\s\p{Zs}]*)+`)
 	lrcMetadataLineRe        = regexp.MustCompile(`^\[[A-Za-z][A-Za-z0-9_-]*:[^\]]*\]$`)
 )
@@ -28,7 +29,35 @@ func StandardLRCForExport(raw string) string {
 	return LRCForExport(raw, LyricSaveLine)
 }
 
-// LRCForExport retains the provider's inline timing in word mode. A source
+// enhancedLRCLine uses a square line start and angle-bracket word starts.
+// Multiple leading timestamps alone denote repeated lines, not word timing.
+func enhancedLRCLine(line, prefix string) string {
+	if !lrcTimingTokenRe.MatchString(line[len(prefix):]) {
+		return line
+	}
+	stamps := lrcAnyTimingRe.FindAllStringIndex(line, -1)
+	var out strings.Builder
+	out.Grow(len(line) + stamps[0][1])
+	out.WriteString(line[:stamps[0][1]])
+	for i, stamp := range stamps {
+		end := len(line)
+		if i+1 < len(stamps) {
+			end = stamps[i+1][0]
+		}
+		text := line[stamp[1]:end]
+		// Adjacent end/start times have no word between them. Keep spaces
+		// in the lyrics and retain an explicit final end time.
+		if i+1 == len(stamps) || strings.TrimSpace(text) != "" {
+			out.WriteByte('<')
+			out.WriteString(line[stamp[0]+1 : stamp[1]-1])
+			out.WriteByte('>')
+		}
+		out.WriteString(text)
+	}
+	return out.String()
+}
+
+// LRCForExport emits Enhanced LRC in word mode. A source
 // with only line timestamps stays line-timed without inventing word times.
 func LRCForExport(raw, format string) string {
 	raw = strings.TrimPrefix(raw, "\uFEFF")
@@ -44,7 +73,7 @@ func LRCForExport(raw, format string) string {
 		if line == "" {
 			continue
 		}
-		if format == LyricSaveWord || lrcMetadataLineRe.MatchString(line) {
+		if lrcMetadataLineRe.MatchString(line) {
 			lines = append(lines, line)
 			continue
 		}
@@ -53,6 +82,10 @@ func LRCForExport(raw, format string) string {
 		if start == "" {
 			// Keep non-timestamped text rather than silently discarding content.
 			lines = append(lines, line)
+			continue
+		}
+		if format == LyricSaveWord {
+			lines = append(lines, enhancedLRCLine(line, start))
 			continue
 		}
 		prefix := strings.Join(lrcTimingTokenRe.FindAllString(start, -1), "")

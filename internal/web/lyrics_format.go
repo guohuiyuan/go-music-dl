@@ -13,7 +13,8 @@ const (
 )
 
 var (
-	lrcTimestampRe = regexp.MustCompile(`\[(\d+):(\d+)\.(\d{1,3})\]`)
+	lrcTimestampRe = regexp.MustCompile(`\[(\d+):(\d+)(?:[.:](\d{1,3}))?\]`)
+	lrcWordTimeRe  = regexp.MustCompile(`<(\d+:\d+(?:[.:]\d{1,3})?)>`)
 	lrcTagLineRe   = regexp.MustCompile(`^\[[A-Za-z]+:[^\]]*\]$`)
 )
 
@@ -24,7 +25,7 @@ func parseLrcTimestampMs(tag string) (int, bool) {
 	}
 	mins, err1 := strconv.Atoi(sub[1])
 	secs, err2 := strconv.Atoi(sub[2])
-	frac, err3 := strconv.Atoi(sub[3])
+	frac, err3 := strconv.Atoi("0" + sub[3])
 	if err1 != nil || err2 != nil || err3 != nil {
 		return 0, false
 	}
@@ -38,6 +39,7 @@ func parseLrcTimestampMs(tag string) (int, bool) {
 }
 
 func classifyLyricFormat(raw string) string {
+	raw = lrcWordTimeRe.ReplaceAllString(raw, "[$1]")
 	startCounts := map[int]int{}
 	for _, rawLine := range strings.Split(raw, "\n") {
 		line := strings.TrimSpace(rawLine)
@@ -77,6 +79,7 @@ func formatLyricForMode(raw string, mode string) string {
 }
 
 func lyricOriginalLineOnly(raw string) string {
+	raw = lrcWordTimeRe.ReplaceAllString(raw, "[$1]")
 	seenStarts := map[int]struct{}{}
 	type lyricLine struct {
 		ms    int

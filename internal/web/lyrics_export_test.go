@@ -25,7 +25,7 @@ func TestLocalLyricSaveFormatDoesNotChangePlayback(t *testing.T) {
 	r := newLocalMusicTestRouter()
 	for _, tc := range []struct{ mode, route, format, kind, want string }{
 		{"line", "download_lrc", "export", "line", "[00:01.00]你好\r\n"},
-		{"word", "download_lrc", "export", "karaoke", raw + "\r\n"},
+		{"word", "download_lrc", "export", "karaoke", "[00:01.00]<00:01.00>你<00:01.50>好<00:02.00>\r\n"},
 		{"line", "lyric", "auto", "karaoke", raw},
 		{"line", "download_lrc", "auto", "karaoke", raw},
 		{"word", "lyric", "line", "line", "[00:01.00]你好"},
