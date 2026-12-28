@@ -59,4 +59,11 @@ func TestResolveComposeUpdateArgs(t *testing.T) {
 	if _, err := resolveComposeUpdateArgs("bad;project"); err == nil {
 		t.Fatal("expected error for invalid explicit --project flag")
 	}
+	if _, err := resolveComposeUpdateArgs("My-NAS"); err == nil {
+		t.Fatal("expected error for uppercase --project flag")
+	}
+	t.Setenv("COMPOSE_PROJECT_NAME", "my-NAS")
+	if _, err := resolveComposeUpdateArgs(""); err == nil {
+		t.Fatal("expected error for uppercase COMPOSE_PROJECT_NAME")
+	}
 }

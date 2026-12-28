@@ -12,14 +12,14 @@ import (
 
 func resolveComposeUpdateArgs(projectFlag string) ([]string, error) {
 	project := strings.TrimSpace(projectFlag)
-	if project != "" {
-		validated, err := web.ValidateComposeProjectName(project)
-		if err != nil {
-			return nil, err
-		}
-		return web.ComposeUpdateArgs(validated), nil
+	if project == "" {
+		project = os.Getenv("COMPOSE_PROJECT_NAME")
 	}
-	return web.ComposeUpdateArgs(web.ConfiguredComposeProjectName()), nil
+	validated, err := web.ValidateComposeProjectName(project)
+	if err != nil {
+		return nil, err
+	}
+	return web.ComposeUpdateArgs(validated), nil
 }
 
 func init() {
@@ -36,16 +36,16 @@ func init() {
 				return fmt.Errorf("--project 仅可与 --compose 一起使用")
 			}
 			if compose {
-				if os.Getenv("MUSIC_DL_CONTAINER") == "1" {
-					project := web.ConfiguredComposeProjectName()
-					if project != "" {
-						return fmt.Errorf("请在宿主机的 Compose 目录执行 %s", web.ComposeUpdateCommand(project))
-					}
-					return fmt.Errorf("请在宿主机的 Compose 目录执行 %s（若项目名与目录名不一致，请加 -p <项目名>）", web.ComposeUpdateCommand(""))
-				}
 				dockerArgs, err := resolveComposeUpdateArgs(composeProject)
 				if err != nil {
 					return err
+				}
+				if os.Getenv("MUSIC_DL_CONTAINER") == "1" {
+					hint := ""
+					if strings.TrimSpace(composeProject) == "" && web.ConfiguredComposeProjectName() == "" {
+						hint = "（若项目名与目录名不一致，请加 -p <项目名>）"
+					}
+					return fmt.Errorf("请在宿主机的 Compose 目录执行 docker %s%s", strings.Join(dockerArgs, " "), hint)
 				}
 				up := exec.CommandContext(cmd.Context(), "docker", dockerArgs...)
 				up.Stdout, up.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()

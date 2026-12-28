@@ -181,10 +181,10 @@ func TestComposeProjectNameAndUpdateCommand(t *testing.T) {
 	if got := ComposeUpdateCommand("music-dl"); got != "docker compose -p music-dl up -d --pull always --no-deps music-dl" {
 		t.Fatalf("named ComposeUpdateCommand = %q", got)
 	}
-	if got := ComposeUpdateCommand("  My_Stack-01  "); got != "docker compose -p My_Stack-01 up -d --pull always --no-deps music-dl" {
+	if got := ComposeUpdateCommand("  my_stack-01  "); got != "docker compose -p my_stack-01 up -d --pull always --no-deps music-dl" {
 		t.Fatalf("trimmed ComposeUpdateCommand = %q", got)
 	}
-	for _, invalid := range []string{"-leading", "_leading", "a b", "music;rm -rf /", "a/b", "music$(id)"} {
+	for _, invalid := range []string{"My-nas", "my-NAS", "-leading", "_leading", "a b", "music;rm -rf /", "a/b", "music$(id)"} {
 		if _, err := ValidateComposeProjectName(invalid); err == nil {
 			t.Fatalf("ValidateComposeProjectName(%q) expected error, got nil", invalid)
 		}

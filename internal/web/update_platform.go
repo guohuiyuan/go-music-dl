@@ -225,19 +225,19 @@ func ValidateComposeProjectName(raw string) (string, error) {
 		return "", nil
 	}
 	if len(project) > 128 {
-		return "", errors.New("Docker Compose 项目名过长")
+		return "", errors.New("无效的 Docker Compose 项目名：长度不能超过 128 个字符")
 	}
 	for i := 0; i < len(project); i++ {
 		c := project[i]
-		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
 		if i == 0 {
 			if !isAlphaNum {
-				return "", fmt.Errorf("无效的 Docker Compose 项目名 %q：必须以字母或数字开头", project)
+				return "", fmt.Errorf("无效的 Docker Compose 项目名 %q：必须以小写字母或数字开头", project)
 			}
 			continue
 		}
 		if !isAlphaNum && c != '-' && c != '_' {
-			return "", fmt.Errorf("无效的 Docker Compose 项目名 %q：仅支持字母、数字、- 和 _", project)
+			return "", fmt.Errorf("无效的 Docker Compose 项目名 %q：仅支持小写字母、数字、- 和 _", project)
 		}
 	}
 	return project, nil
