@@ -55,6 +55,8 @@ type updateCheckResponse struct {
 	CanInstall      bool          `json:"can_install"`
 	InstallSize     string        `json:"install_size,omitempty"`
 	InstallMode     string        `json:"install_mode,omitempty"`
+	ComposeProject  string        `json:"compose_project,omitempty"`
+	UpdateCommand   string        `json:"update_command,omitempty"`
 	RestartRequired bool          `json:"restart_required"`
 	ReleaseName     string        `json:"release_name"`
 	ReleaseURL      string        `json:"release_url"`
@@ -101,8 +103,11 @@ func RegisterUpdateRoutes(api *gin.RouterGroup, desktop bool) {
 		if result.UpdateAvailable && result.RepoURL == core.DefaultUpdateRepoURL {
 			if os.Getenv("MUSIC_DL_CONTAINER") == "1" {
 				result.InstallMode = "compose"
+				result.ComposeProject = ConfiguredComposeProjectName()
+				result.UpdateCommand = ComposeUpdateCommand(result.ComposeProject)
 			} else if !desktop {
 				result.InstallMode = "cli"
+				result.UpdateCommand = "music-dl update"
 			} else if runtime.GOOS == "ios" {
 				for _, asset := range result.Assets {
 					if asset.Name == "music-dl-ios-unsigned.ipa" {
