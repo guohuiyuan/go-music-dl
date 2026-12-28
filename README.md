@@ -53,7 +53,7 @@ xtool install ./music-dl-ios-unsigned.ipa
 | iOS | 点击「下载 IPA」，使用原签名工具重新签名并安装。 |
 | CLI / TUI | 运行 `music-dl update --check` 仅检查，运行 `music-dl update` 安装。TUI 搜索页按 F8 检查，再按 F8 安装，Esc 取消。 |
 | Web 服务 | 在服务器上运行 `music-dl update`，完成后重启服务。网页提供命令复制入口。 |
-| Docker Compose | 在宿主机的项目目录执行 `docker compose up -d --pull always --no-deps music-dl`。装有新版 CLI 时也可执行 `music-dl update --compose`。服务会短暂中断。 |
+| Docker Compose | 在宿主机的项目目录执行 `docker compose up -d --pull always --no-deps music-dl`；若项目名与目录名不一致，请加 `-p <项目名>`（可用 `docker compose ls` 查看），或在 `.env` 中配置 `COMPOSE_PROJECT_NAME` 让弹窗命令自动附带 `-p`。装有新版 CLI 时也可执行 `music-dl update --compose [-p <项目名>]`。服务会短暂中断。 |
 
 内置安装器从官方 GitHub Release 核对版本和 SHA-256，下载失败会切换直连或镜像。必须能访问 GitHub API 才能核实安装包。便携版请保留原始文件名并放在可写目录，替换程序时会在同目录保留后缀为 `.musicdl-previous` 的上一版备份。系统安装包由系统管理。自定义仓库和不支持的安装方式仍可通过「打开发布页」手动更新。
 

@@ -151,3 +151,80 @@ func TestFetchLatestGitHubReleaseFallsBackWhenProxyFails(t *testing.T) {
 		t.Fatalf("expected origin to win when proxy fails, got tag %q", release.TagName)
 	}
 }
+
+func TestUpdateCheckRouteComposeUpdateCommand(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"tag_name": "v9.9.9",
+			"name": "v9.9.9",
+			"html_url": "https://github.com/guohuiyuan/go-music-dl/releases/tag/v9.9.9",
+			"body": "release notes",
+			"assets": []
+		}`))
+	}))
+	defer server.Close()
+
+	originalBase := githubAPIBaseURL
+	githubAPIBaseURL = server.URL
+	t.Cleanup(func() { githubAPIBaseURL = originalBase })
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	RegisterUpdateRoutes(router.Group(RoutePrefix), false)
+
+	cases := []struct {
+		name            string
+		projectEnv      string
+		wantProjectJSON string
+		wantCommandJSON string
+	}{
+		{
+			name:            "without project env",
+			projectEnv:      "",
+			wantProjectJSON: "",
+			wantCommandJSON: `"update_command":"docker compose up -d --pull always --no-deps music-dl"`,
+		},
+		{
+			name:            "with valid project env",
+			projectEnv:      "music-dl",
+			wantProjectJSON: `"compose_project":"music-dl"`,
+			wantCommandJSON: `"update_command":"docker compose -p music-dl up -d --pull always --no-deps music-dl"`,
+		},
+		{
+			name:            "with invalid project env falls back safely",
+			projectEnv:      "music-dl; rm -rf /",
+			wantProjectJSON: "",
+			wantCommandJSON: `"update_command":"docker compose up -d --pull always --no-deps music-dl"`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("MUSIC_DL_CONTAINER", "1")
+			t.Setenv("COMPOSE_PROJECT_NAME", tc.projectEnv)
+
+			req := httptest.NewRequest(http.MethodGet, RoutePrefix+"/app_update/check?repo=https://github.com/guohuiyuan/go-music-dl", nil)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+			}
+			body := rec.Body.String()
+			if !strings.Contains(body, `"install_mode":"compose"`) {
+				t.Fatalf("expected compose install_mode, body=%s", body)
+			}
+			if !strings.Contains(body, tc.wantCommandJSON) {
+				t.Fatalf("body missing %s: %s", tc.wantCommandJSON, body)
+			}
+			if tc.wantProjectJSON != "" {
+				if !strings.Contains(body, tc.wantProjectJSON) {
+					t.Fatalf("body missing %s: %s", tc.wantProjectJSON, body)
+				}
+			} else if strings.Contains(body, `"compose_project"`) {
+				t.Fatalf("unexpected compose_project in body: %s", body)
+			}
+		})
+	}
+}

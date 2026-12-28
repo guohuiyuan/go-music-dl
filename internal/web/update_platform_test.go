@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/guohuiyuan/go-music-dl/core"
@@ -170,5 +171,41 @@ func TestUpdateHandoffAndAppImage(t *testing.T) {
 	info, err := os.Stat(image)
 	if err != nil || !verifiedPackage(image, asset) || (runtime.GOOS != "windows" && info.Mode()&0111 == 0) {
 		t.Fatal("AppImage not correctly replaced")
+	}
+}
+
+func TestComposeProjectNameAndUpdateCommand(t *testing.T) {
+	if got := ComposeUpdateCommand(""); got != "docker compose up -d --pull always --no-deps music-dl" {
+		t.Fatalf("default ComposeUpdateCommand = %q", got)
+	}
+	if got := ComposeUpdateCommand("music-dl"); got != "docker compose -p music-dl up -d --pull always --no-deps music-dl" {
+		t.Fatalf("named ComposeUpdateCommand = %q", got)
+	}
+	if got := ComposeUpdateCommand("  My_Stack-01  "); got != "docker compose -p My_Stack-01 up -d --pull always --no-deps music-dl" {
+		t.Fatalf("trimmed ComposeUpdateCommand = %q", got)
+	}
+	for _, invalid := range []string{"-leading", "_leading", "a b", "music;rm -rf /", "a/b", "music$(id)"} {
+		if _, err := ValidateComposeProjectName(invalid); err == nil {
+			t.Fatalf("ValidateComposeProjectName(%q) expected error, got nil", invalid)
+		}
+		if got := ComposeUpdateCommand(invalid); got != "docker compose up -d --pull always --no-deps music-dl" {
+			t.Fatalf("ComposeUpdateCommand(%q) = %q, want fallback without -p", invalid, got)
+		}
+	}
+
+	t.Setenv("MUSIC_DL_CONTAINER", "1")
+	t.Setenv("COMPOSE_PROJECT_NAME", "")
+	if _, _, err := UpdateCLI(context.Background(), false, ""); err == nil || !strings.Contains(err.Error(), "-p <项目名>") {
+		t.Fatalf("container UpdateCLI without project = %v", err)
+	}
+
+	t.Setenv("COMPOSE_PROJECT_NAME", "music-dl")
+	if _, _, err := UpdateCLI(context.Background(), false, ""); err == nil || !strings.Contains(err.Error(), "docker compose -p music-dl up -d --pull always --no-deps music-dl") {
+		t.Fatalf("container UpdateCLI with project = %v", err)
+	}
+
+	t.Setenv("COMPOSE_PROJECT_NAME", "bad;cmd")
+	if got := ConfiguredComposeProjectName(); got != "" {
+		t.Fatalf("ConfiguredComposeProjectName with invalid env = %q, want empty", got)
 	}
 }
