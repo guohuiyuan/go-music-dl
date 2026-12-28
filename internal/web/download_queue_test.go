@@ -205,3 +205,85 @@ func TestQueuedDownloadTaskPaths(t *testing.T) {
 		t.Fatalf("direct task RemotePath = %q, want WebDAV:music/Direct Song.flac", directOutcome.RemotePath)
 	}
 }
+
+func TestQueuedDownloadAndRetryWebDAVUseELRCExtension(t *testing.T) {
+	initCollectionDBForTest(t)
+	downloadDir := t.TempDir()
+	localFilename := "Word Song.flac"
+	localPath := filepath.Join(downloadDir, localFilename)
+	elrcPath := filepath.Join(downloadDir, "Word Song.elrc")
+	const rawWord = "[00:01.00]你[00:01.50]好[00:02.00]"
+	if err := os.WriteFile(localPath, []byte("audio"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(elrcPath, []byte("[00:01.00]<00:01.00>你<00:01.50>好<00:02.00>\r\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	oldLocal := queueDownloadWithDedupCheck
+	oldUploadSong := queueUploadSongToWebDAV
+	oldUploadLyric := queueUploadLyricToWebDAV
+	oldUploadSaved := queueUploadSavedLyricToWebDAV
+	t.Cleanup(func() {
+		queueDownloadWithDedupCheck = oldLocal
+		queueUploadSongToWebDAV = oldUploadSong
+		queueUploadLyricToWebDAV = oldUploadLyric
+		queueUploadSavedLyricToWebDAV = oldUploadSaved
+	})
+
+	var uploadedLyricName string
+	queueDownloadWithDedupCheck = func(*model.Song, string, bool, bool, string, core.DownloadDedupIndex) (*core.DownloadedSong, error) {
+		return &core.DownloadedSong{
+			Data:      []byte("audio"),
+			Filename:  localFilename,
+			SavedPath: localPath,
+			Lyric:     rawWord,
+			LyricPath: elrcPath,
+		}, nil
+	}
+	queueUploadSongToWebDAV = func(core.WebSettings, string, []byte) error { return nil }
+	queueUploadLyricToWebDAV = func(_ core.WebSettings, name string, _ string) error {
+		uploadedLyricName = name
+		return nil
+	}
+	var retriedLyricName string
+	queueUploadSavedLyricToWebDAV = func(_ core.WebSettings, name string, _ []byte) error {
+		retriedLyricName = name
+		return nil
+	}
+
+	if err := core.SaveWebSettings(core.WebSettings{
+		WebDAVEnabled:         true,
+		WebDAVURL:             "http://127.0.0.1:1/dav",
+		WebDAVUsername:        "u",
+		WebDAVPassword:        "p",
+		WebDAVDir:             "music",
+		DownloadDir:           downloadDir,
+		DownloadLyricsToLocal: true,
+		LyricSaveFormat:       core.LyricSaveWord,
+		WordLyricExtension:    core.LyricExtELRC,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := processQueuedDownload(core.DownloadTaskInput{
+		Song:      model.Song{ID: "q-elrc", Source: "qq", Name: "Word Song", Artist: "Artist"},
+		Directory: downloadDir,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if uploadedLyricName != "Word Song.elrc" {
+		t.Fatalf("queued WebDAV lyric name = %q, want Word Song.elrc", uploadedLyricName)
+	}
+
+	if _, err := retryWebDAV(&core.DownloadTask{
+		Directory:   downloadDir,
+		Path:        localPath,
+		SyncPending: "lyric",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if retriedLyricName != "Word Song.elrc" {
+		t.Fatalf("retried WebDAV lyric name = %q, want Word Song.elrc", retriedLyricName)
+	}
+}

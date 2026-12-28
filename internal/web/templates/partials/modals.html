@@ -368,6 +368,14 @@
                     </select>
                     <p class="setting-hint" id="setting-lyric-save-format-hint">逐行格式兼容更多播放器。逐字格式使用尖括号标记字词时间，需要播放器支持 Enhanced LRC。音源只有逐行歌词时仍按逐行保存。此设置不影响在线播放。</p>
                 </div>
+                <div class="cookie-item" id="setting-word-lyric-extension-group">
+                    <label for="setting-word-lyric-extension">逐字歌词扩展名</label>
+                    <select id="setting-word-lyric-extension" aria-describedby="setting-word-lyric-extension-hint">
+                        <option value="lrc">.lrc（默认，兼容更多播放器）</option>
+                        <option value="elrc">.elrc（Enhanced LRC，便于区分逐字歌词）</option>
+                    </select>
+                    <p class="setting-hint" id="setting-word-lyric-extension-hint">仅在「歌词保存格式」选择增强逐字 LRC 且歌曲实际包含逐字时间时输出 .elrc；纯逐行歌词仍保存为 .lrc。</p>
+                </div>
                 <div class="cookie-item setting-item">
                     <label class="setting-toggle" for="setting-generate-album-m3u8">
                         <input type="checkbox" id="setting-generate-album-m3u8" aria-describedby="setting-generate-album-m3u8-hint" checked>

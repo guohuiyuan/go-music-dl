@@ -54,7 +54,7 @@ var localMusicAudioExts = map[string]struct{}{
 }
 
 var localMusicCoverExts = []string{".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp", ".gif"}
-var localMusicLyricExts = []string{".lrc", ".txt", ".lyric"}
+var localMusicLyricExts = []string{".elrc", ".lrc", ".txt", ".lyric"}
 var localMusicMetaCacheMu sync.RWMutex
 var localMusicMetaCache = make(map[string]*localMusicTrack)
 var localMusicMetaCacheRoot string

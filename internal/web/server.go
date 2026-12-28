@@ -743,6 +743,7 @@ func StartWithOptions(port string, opts StartOptions) {
 		req := core.WebSettings{
 			GenerateAlbumM3U8:       previous.GenerateAlbumM3U8,
 			LyricSaveFormat:         previous.LyricSaveFormat,
+			WordLyricExtension:      previous.WordLyricExtension,
 			DownloadArtistSeparator: previous.DownloadArtistSeparator,
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {

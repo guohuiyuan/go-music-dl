@@ -120,7 +120,7 @@ function importTrackLyrics(button) {
   const id = button.closest(".song-card").dataset.id;
   const input = document.createElement("input");
   input.type = "file";
-  input.accept = ".lrc";
+  input.accept = ".lrc,.elrc";
   input.onchange = async () => {
     if (!input.files.length) return;
     const body = new FormData();

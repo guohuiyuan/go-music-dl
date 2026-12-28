@@ -122,6 +122,7 @@ let webSettings = {
   downloadLyricsToLocal: false,
   generateAlbumM3U8: true,
   lyricSaveFormat: "line",
+  wordLyricExtension: "lrc",
   webdavDirectOnly: false,
   downloadDir: "data/downloads",
   downloadFilenameTemplate: "{name} - {artist}",
@@ -187,6 +188,7 @@ function normalizeWebSettings(raw) {
     downloadLyricsToLocal: false,
     generateAlbumM3U8: true,
     lyricSaveFormat: "line",
+    wordLyricExtension: "lrc",
     webdavDirectOnly: false,
     downloadDir: "data/downloads",
     downloadFilenameTemplate: "{name} - {artist}",
@@ -246,6 +248,7 @@ function normalizeWebSettings(raw) {
     next.embedDownload = raw.embedDownload;
   }
   if (raw.lyricSaveFormat === "word") next.lyricSaveFormat = "word";
+  if (raw.wordLyricExtension === "elrc") next.wordLyricExtension = "elrc";
   if (typeof raw.generateAlbumM3U8 === "boolean") {
     next.generateAlbumM3U8 = raw.generateAlbumM3U8;
   }
@@ -895,6 +898,18 @@ function bindWebDAVSettingEvents() {
   if (webdavUrlInput && webdavUrlInput.dataset.bound !== "1") {
     webdavUrlInput.dataset.bound = "1";
     webdavUrlInput.addEventListener("input", syncDownloadTargetHint);
+  }
+}
+
+function syncWordLyricExtensionControl() {
+  const lyricFormat = document.getElementById("setting-lyric-save-format");
+  const wordLyricExt = document.getElementById("setting-word-lyric-extension");
+  const group = document.getElementById("setting-word-lyric-extension-group");
+  if (!lyricFormat || !wordLyricExt) return;
+  const enabled = lyricFormat.value === "word";
+  wordLyricExt.disabled = !enabled;
+  if (group) {
+    group.style.opacity = enabled ? "1" : "0.6";
   }
 }
 
@@ -1557,7 +1572,18 @@ function applyWebSettings(settings, { keepQualityForm = false } = {}) {
     webdavDirectOnlyToggle.checked = webSettings.webdavDirectOnly;
   }
   const lyricFormat = document.getElementById("setting-lyric-save-format");
-  if (lyricFormat) lyricFormat.value = webSettings.lyricSaveFormat;
+  if (lyricFormat) {
+    lyricFormat.value = webSettings.lyricSaveFormat;
+    if (lyricFormat.dataset.boundWordExt !== "1") {
+      lyricFormat.dataset.boundWordExt = "1";
+      lyricFormat.addEventListener("change", syncWordLyricExtensionControl);
+    }
+  }
+  const wordLyricExt = document.getElementById("setting-word-lyric-extension");
+  if (wordLyricExt) {
+    wordLyricExt.value = webSettings.wordLyricExtension;
+  }
+  syncWordLyricExtensionControl();
   const albumM3U8Toggle = document.getElementById("setting-generate-album-m3u8");
   if (albumM3U8Toggle) albumM3U8Toggle.checked = webSettings.generateAlbumM3U8;
   const downloadLyricsToggle = document.getElementById(
@@ -7769,6 +7795,8 @@ async function saveCookies() {
         ?.checked,
       lyricSaveFormat: document.getElementById("setting-lyric-save-format")
         ?.value ?? webSettings.lyricSaveFormat,
+      wordLyricExtension: document.getElementById("setting-word-lyric-extension")
+        ?.value ?? webSettings.wordLyricExtension,
       generateAlbumM3U8: document.getElementById("setting-generate-album-m3u8")
         ?.checked ?? webSettings.generateAlbumM3U8,
       downloadLyricsToLocal: !!document.getElementById(

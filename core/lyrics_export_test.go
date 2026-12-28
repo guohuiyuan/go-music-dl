@@ -86,6 +86,68 @@ func TestLyricSaveFormat(t *testing.T) {
 	}
 }
 
+func TestWordLyricELRCExtension(t *testing.T) {
+	const rawWord = "[ti:Test]\n[00:01.00]你[00:01.50]好[00:02.00]\n[00:01.00]Hello"
+	const rawLine = "[ti:Test]\n[00:01.00]你好\n[00:02.00]世界"
+
+	setLyricSidecarSettingForTest(t, true)
+	settings := GetWebSettings()
+	settings.LyricSaveFormat = LyricSaveWord
+	settings.WordLyricExtension = LyricExtELRC
+	if err := SaveWebSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+
+	// Word-timed song writes .elrc sidecar.
+	outDir := t.TempDir()
+	savedWord, err := saveDownloadedSongToFile(&DownloadedSong{
+		Filename: "WordSong.flac",
+		Data:     []byte("audio"),
+		Lyric:    rawWord,
+	}, outDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantElrc := filepath.Join(outDir, "WordSong.elrc")
+	if savedWord.LyricPath != wantElrc {
+		t.Fatalf("word LyricPath = %q, want %q", savedWord.LyricPath, wantElrc)
+	}
+	if _, err := os.Stat(wantElrc); err != nil {
+		t.Fatalf("expected .elrc sidecar: %v", err)
+	}
+
+	// Line-only song keeps .lrc even when .elrc is enabled.
+	savedLine, err := saveDownloadedSongToFile(&DownloadedSong{
+		Filename: "LineSong.flac",
+		Data:     []byte("audio"),
+		Lyric:    rawLine,
+	}, outDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantLrc := filepath.Join(outDir, "LineSong.lrc")
+	if savedLine.LyricPath != wantLrc {
+		t.Fatalf("line-only LyricPath = %q, want %q", savedLine.LyricPath, wantLrc)
+	}
+
+	// Line save mode always uses .lrc even if wordLyricExtension is elrc.
+	settings.LyricSaveFormat = LyricSaveLine
+	if err := SaveWebSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	savedLineMode, err := saveDownloadedSongToFile(&DownloadedSong{
+		Filename: "LineModeSong.flac",
+		Data:     []byte("audio"),
+		Lyric:    rawWord,
+	}, outDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := savedLineMode.LyricPath, filepath.Join(outDir, "LineModeSong.lrc"); got != want {
+		t.Fatalf("line mode LyricPath = %q, want %q", got, want)
+	}
+}
+
 func TestSaveDownloadedSongLyricSidecarWhenEnabled(t *testing.T) {
 	setLyricSidecarSettingForTest(t, true)
 	outDir := t.TempDir()

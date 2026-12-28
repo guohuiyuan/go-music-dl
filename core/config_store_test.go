@@ -87,6 +87,9 @@ func TestWebSettingsDefaultAndPersist(t *testing.T) {
 	if defaults.LyricSaveFormat != LyricSaveLine {
 		t.Fatal("expected line-based LRC by default")
 	}
+	if defaults.WordLyricExtension != LyricExtLRC {
+		t.Fatalf("expected .lrc extension by default, got %q", defaults.WordLyricExtension)
+	}
 	if !defaults.GenerateAlbumM3U8 {
 		t.Fatal("album M3U8 export should be enabled by default")
 	}
@@ -195,6 +198,7 @@ func TestWebSettingsDefaultAndPersist(t *testing.T) {
 		DownloadToLocal:          true,
 		DownloadLyricsToLocal:    true,
 		LyricSaveFormat:          LyricSaveWord,
+		WordLyricExtension:       LyricExtELRC,
 		DownloadDir:              "",
 		DownloadFilenameTemplate: "{artist} - {name}.{ext}",
 		WebDAVEnabled:            true,
@@ -239,6 +243,7 @@ func TestWebSettingsDefaultAndPersist(t *testing.T) {
 		DownloadToLocal:          true,
 		DownloadLyricsToLocal:    true,
 		LyricSaveFormat:          LyricSaveWord,
+		WordLyricExtension:       LyricExtELRC,
 		DownloadDir:              normalizeWebDownloadDir(DefaultWebDownloadDir),
 		DownloadFilenameTemplate: "{artist} - {name}.{ext}",
 		WebDAVEnabled:            true,

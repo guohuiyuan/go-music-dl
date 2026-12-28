@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -239,7 +240,9 @@ func downloadFromSource(input core.DownloadTaskInput) (core.DownloadTaskResult, 
 			remoteDir := strings.Trim(strings.TrimSpace(settings.WebDAVDir), "/")
 			outcome.RemotePath = "WebDAV:" + remoteDir + "/" + result.Filename
 			if strings.TrimSpace(result.Lyric) != "" && settings.DownloadLyricsToLocal {
-				lrcName := strings.TrimSuffix(result.Filename, path.Ext(result.Filename)) + ".lrc"
+				exported := core.LRCForExport(result.Lyric, settings.LyricSaveFormat)
+				lrcExt := core.LyricExportExt(exported, settings)
+				lrcName := strings.TrimSuffix(result.Filename, path.Ext(result.Filename)) + lrcExt
 				if err := queueUploadLyricToWebDAV(settings, lrcName, result.Lyric); err != nil {
 					outcome.SyncPending = "lyric"
 					outcome.Warning += " WebDAV lyric: " + err.Error()
@@ -278,8 +281,17 @@ func retryWebDAV(task *core.DownloadTask) (core.DownloadTaskResult, error) {
 	out.RemotePath = "WebDAV:" + path.Join(settings.WebDAVDir, filepath.ToSlash(rel))
 	if task.SyncPending != "audio" {
 		out.SyncPending = "lyric"
-		name := strings.TrimSuffix(rel, filepath.Ext(rel)) + ".lrc"
+		stem := strings.TrimSuffix(rel, filepath.Ext(rel))
+		name := stem + "." + core.LyricExtLRC
 		data, err := root.ReadFile(name)
+		if errors.Is(err, os.ErrNotExist) {
+			elrcName := stem + "." + core.LyricExtELRC
+			if elrcData, elrcErr := root.ReadFile(elrcName); elrcErr == nil {
+				name = elrcName
+				data = elrcData
+				err = nil
+			}
+		}
 		if err != nil {
 			return out, fmt.Errorf("原始歌词不可读：%w", err)
 		}

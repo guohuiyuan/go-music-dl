@@ -196,8 +196,11 @@ func saveDownloadedSongToFileWithLyricSidecar(result *DownloadedSong, outDir str
 	}
 
 	lrc := ""
+	lyricExt := "." + LyricExtLRC
 	if exportLyrics && strings.TrimSpace(result.Lyric) != "" {
-		lrc = LRCForExport(result.Lyric, GetWebSettings().LyricSaveFormat)
+		settings := GetWebSettings()
+		lrc = LRCForExport(result.Lyric, settings.LyricSaveFormat)
+		lyricExt = LyricExportExt(lrc, settings)
 	}
 
 	fileName, filePath, err = commitDownloadTempFile(temporaryPath, targetDir, fileName)
@@ -207,7 +210,7 @@ func saveDownloadedSongToFileWithLyricSidecar(result *DownloadedSong, outDir str
 
 	result.Filename = fileName
 	result.SavedPath = filePath
-	saveDownloadedSongLyricSidecar(result, lrc)
+	saveDownloadedSongLyricSidecar(result, lrc, lyricExt)
 	return result, nil
 }
 
@@ -260,13 +263,15 @@ func commitAudioCandidate(tempPath, candidate string, original bool) error {
 	} else if sibling {
 		return os.ErrExist
 	}
-	// A standalone user LRC can belong to the original name, but never adopt
+	// A standalone user LRC/ELRC can belong to the original name, but never adopt
 	// an unrelated sidecar while choosing a numbered alternative.
 	if !original {
-		if _, err := os.Lstat(stem + ".lrc"); err == nil {
-			return os.ErrExist
-		} else if !os.IsNotExist(err) {
-			return err
+		for _, lyricExt := range []string{"." + LyricExtLRC, "." + LyricExtELRC} {
+			if _, err := os.Lstat(stem + lyricExt); err == nil {
+				return os.ErrExist
+			} else if !os.IsNotExist(err) {
+				return err
+			}
 		}
 	}
 	if err := linkDownloadFile(tempPath, candidate); err == nil || errors.Is(err, os.ErrExist) {
