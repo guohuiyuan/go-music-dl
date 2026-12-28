@@ -177,7 +177,9 @@ func DownloadSongToWebDAVOnly(song *model.Song, withCover, withLyrics bool, file
 		return result, err
 	}
 	if strings.TrimSpace(result.Lyric) != "" && settings.DownloadLyricsToLocal {
-		lrcName := strings.TrimSuffix(result.Filename, path.Ext(result.Filename)) + ".lrc"
+		exported := LRCForExport(result.Lyric, settings.LyricSaveFormat)
+		lrcExt := LyricExportExt(exported, settings)
+		lrcName := strings.TrimSuffix(result.Filename, path.Ext(result.Filename)) + lrcExt
 		if lrcErr := UploadLyricToWebDAV(settings, lrcName, result.Lyric); lrcErr != nil {
 			result.Warning = strings.TrimSpace(result.Warning + " WebDAV lyric: " + lrcErr.Error())
 		}

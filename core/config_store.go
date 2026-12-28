@@ -64,6 +64,7 @@ type WebSettings struct {
 	WebDAVDirectOnly         bool              `json:"webdavDirectOnly"`
 	GenerateAlbumM3U8        bool              `json:"generateAlbumM3U8"`
 	LyricSaveFormat          string            `json:"lyricSaveFormat"`
+	WordLyricExtension       string            `json:"wordLyricExtension"`
 	DownloadLyricsToLocal    bool              `json:"downloadLyricsToLocal"`
 	DownloadDir              string            `json:"downloadDir"`
 	DownloadFilenameTemplate string            `json:"downloadFilenameTemplate"`
@@ -249,6 +250,7 @@ func defaultWebSettings() WebSettings {
 		WebDAVDirectOnly:         false,
 		GenerateAlbumM3U8:        true,
 		LyricSaveFormat:          LyricSaveLine,
+		WordLyricExtension:       LyricExtLRC,
 		DownloadLyricsToLocal:    false,
 		DownloadDir:              DefaultWebDownloadDir,
 		DownloadFilenameTemplate: DefaultDownloadFilenameTemplate,
@@ -306,6 +308,9 @@ func normalizeWebSettings(settings WebSettings) WebSettings {
 	}
 	if settings.LyricSaveFormat != LyricSaveWord {
 		settings.LyricSaveFormat = LyricSaveLine
+	}
+	if settings.WordLyricExtension != LyricExtELRC {
+		settings.WordLyricExtension = LyricExtLRC
 	}
 	settings.DefaultAudioQuality = normalizeDefaultAudioQuality(settings.DefaultAudioQuality)
 	settings.AudioQualityDefaults = normalizeAudioQualityDefaults(settings.AudioQualityDefaults)

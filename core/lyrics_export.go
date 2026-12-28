@@ -12,6 +12,8 @@ import (
 const (
 	LyricSaveLine = "line"
 	LyricSaveWord = "word"
+	LyricExtLRC   = "lrc"
+	LyricExtELRC  = "elrc"
 )
 
 var (
@@ -100,11 +102,64 @@ func LRCForExport(raw, format string) string {
 	return strings.Join(lines, "\r\n") + "\r\n"
 }
 
-func saveDownloadedSongLyricSidecar(result *DownloadedSong, lrc string) {
+// HasEnhancedLRCTiming reports whether exported lyrics contain at least one
+// timed line with inline Enhanced LRC word timestamps (`<mm:ss.xx>`).
+func HasEnhancedLRCTiming(lrc string) bool {
+	lrc = strings.TrimPrefix(lrc, "\uFEFF")
+	lrc = strings.ReplaceAll(lrc, "\r\n", "\n")
+	lrc = strings.ReplaceAll(lrc, "\r", "\n")
+	for _, rawLine := range strings.Split(lrc, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || lrcMetadataLineRe.MatchString(line) {
+			continue
+		}
+		start := lrcTimingLineStartRe.FindString(line)
+		if start == "" {
+			continue
+		}
+		if lrcEnhancedTimingTokenRe.MatchString(line[len(start):]) {
+			return true
+		}
+	}
+	return false
+}
+
+// LyricExportExtension returns the configured file extension without leading
+// dot ("elrc" or "lrc") for exported lyrics. `.elrc` is only used when word
+// format and `.elrc` extension are both enabled and the exported lyrics
+// actually carry Enhanced LRC word timestamps; line-only lyrics stay `.lrc`.
+func LyricExportExtension(exportedLRC string, settings WebSettings) string {
+	if settings.LyricSaveFormat == LyricSaveWord &&
+		settings.WordLyricExtension == LyricExtELRC &&
+		HasEnhancedLRCTiming(exportedLRC) {
+		return LyricExtELRC
+	}
+	return LyricExtLRC
+}
+
+// LyricExportExt returns the leading-dot extension (".elrc" or ".lrc") for
+// exported lyrics under the given settings.
+func LyricExportExt(exportedLRC string, settings WebSettings) string {
+	return "." + LyricExportExtension(exportedLRC, settings)
+}
+
+// ReplaceLyricExt replaces the file extension on name with ext (normalized to
+// have a leading dot, defaulting to ".lrc").
+func ReplaceLyricExt(name, ext string) string {
+	ext = strings.TrimSpace(ext)
+	if ext == "" {
+		ext = "." + LyricExtLRC
+	} else if !strings.HasPrefix(ext, ".") {
+		ext = "." + ext
+	}
+	return strings.TrimSuffix(name, filepath.Ext(name)) + ext
+}
+
+func saveDownloadedSongLyricSidecar(result *DownloadedSong, lrc, lyricExt string) {
 	if lrc == "" || result == nil || result.SavedPath == "" {
 		return
 	}
-	lrcPath := strings.TrimSuffix(result.SavedPath, filepath.Ext(result.SavedPath)) + ".lrc"
+	lrcPath := ReplaceLyricExt(result.SavedPath, lyricExt)
 	result.LyricPath = lrcPath
 
 	existing, err := os.ReadFile(lrcPath)

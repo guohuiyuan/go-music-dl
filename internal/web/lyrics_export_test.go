@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/guohuiyuan/go-music-dl/core"
@@ -126,5 +127,73 @@ func TestLocalMusicLyricSidecarFilenameUsesActualAudioPath(t *testing.T) {
 	}
 	if got, want := localMusicLyricSidecarFilename(track), "Folder/Audio File.lrc"; got != want {
 		t.Fatalf("localMusicLyricSidecarFilename() = %q, want %q", got, want)
+	}
+}
+
+func TestDownloadLRCUsesELRCExtensionWhenEnabled(t *testing.T) {
+	initCollectionDBForTest(t)
+	dir := t.TempDir()
+	withLocalMusicDownloadDir(t, dir)
+
+	const rawWord = "[00:01.00]你[00:01.50]好[00:02.00]"
+	const rawLine = "[00:01.00]你好"
+	for name, data := range map[string]string{
+		"word.mp3":  "audio",
+		"word.elrc": rawWord,
+		"line.mp3":  "audio",
+		"line.lrc":  rawLine,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Verify local music scanner discovers .elrc sidecar.
+	gotLyrics, err := readLocalMusicLyrics(filepath.Join(dir, "word.mp3"))
+	if err != nil || gotLyrics != rawWord {
+		t.Fatalf("readLocalMusicLyrics(.elrc) = %q, %v", gotLyrics, err)
+	}
+
+	if err := core.SaveWebSettings(core.WebSettings{
+		DownloadDir:        dir,
+		LyricSaveFormat:    core.LyricSaveWord,
+		WordLyricExtension: core.LyricExtELRC,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	r := newLocalMusicTestRouter()
+
+	// Export of word-timed lyrics gets .elrc filename.
+	wWord := httptest.NewRecorder()
+	urlWord := RoutePrefix + "/download_lrc?source=local&id=" + encodeLocalMusicID("word.mp3") + "&format=export"
+	r.ServeHTTP(wWord, httptest.NewRequest(http.MethodGet, urlWord, nil))
+	if wWord.Code != http.StatusOK {
+		t.Fatalf("word export status = %d", wWord.Code)
+	}
+	if cd := wWord.Header().Get("Content-Disposition"); !strings.Contains(cd, ".elrc") {
+		t.Fatalf("word export Content-Disposition = %q, want .elrc", cd)
+	}
+
+	// Export of line-only lyrics stays .lrc.
+	wLine := httptest.NewRecorder()
+	urlLine := RoutePrefix + "/download_lrc?source=local&id=" + encodeLocalMusicID("line.mp3") + "&format=export"
+	r.ServeHTTP(wLine, httptest.NewRequest(http.MethodGet, urlLine, nil))
+	if wLine.Code != http.StatusOK {
+		t.Fatalf("line export status = %d", wLine.Code)
+	}
+	if cd := wLine.Header().Get("Content-Disposition"); !strings.Contains(cd, ".lrc") || strings.Contains(cd, ".elrc") {
+		t.Fatalf("line export Content-Disposition = %q, want .lrc", cd)
+	}
+
+	// Explicit playback/API format keeps .lrc filename independent of export preference.
+	wAuto := httptest.NewRecorder()
+	urlAuto := RoutePrefix + "/download_lrc?source=local&id=" + encodeLocalMusicID("word.mp3") + "&format=auto"
+	r.ServeHTTP(wAuto, httptest.NewRequest(http.MethodGet, urlAuto, nil))
+	if wAuto.Code != http.StatusOK {
+		t.Fatalf("auto download status = %d", wAuto.Code)
+	}
+	if cd := wAuto.Header().Get("Content-Disposition"); !strings.Contains(cd, ".lrc") || strings.Contains(cd, ".elrc") {
+		t.Fatalf("auto download Content-Disposition = %q, want .lrc", cd)
 	}
 }

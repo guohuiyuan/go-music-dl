@@ -131,8 +131,13 @@ func importLocalLyrics(c *gin.Context) {
 	defer func() { _ = root.Close() }()
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, lyricImportLimit+65536)
 	header, err := c.FormFile("file")
-	if err != nil || header.Size > lyricImportLimit || !strings.EqualFold(filepath.Ext(header.Filename), ".lrc") {
-		c.JSON(400, gin.H{"error": "请选择不超过 2 MB 的 LRC 歌词"})
+	if err != nil || header == nil || header.Size > lyricImportLimit {
+		c.JSON(400, gin.H{"error": "请选择不超过 2 MB 的 LRC / ELRC 歌词"})
+		return
+	}
+	uploadExt := strings.ToLower(filepath.Ext(header.Filename))
+	if uploadExt != ".lrc" && uploadExt != ".elrc" {
+		c.JSON(400, gin.H{"error": "请选择不超过 2 MB 的 LRC / ELRC 歌词"})
 		return
 	}
 	f, err := header.Open()
@@ -147,8 +152,8 @@ func importLocalLyrics(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "需要带有效时间和歌词正文的 UTF-8 LRC"})
 		return
 	}
-	name := localMusicLyricSidecarFilename(track)
-	if existing, _, ok := sidecarCache(nil).find(track.absPath, []string{".lrc"}); ok {
+	name := core.ReplaceLyricExt(localMusicLyricSidecarFilename(track), uploadExt)
+	if existing, _, ok := sidecarCache(nil).find(track.absPath, []string{".elrc", ".lrc"}); ok {
 		name = filepath.Join(filepath.Dir(name), filepath.Base(existing))
 	}
 	err = writeSidecar(root, name, []byte(raw), c.Query("replace") == "1")
@@ -294,12 +299,13 @@ func saveScrapedFiles(root *os.Root, track *localMusicTrack, song model.Song, re
 	}
 	if req.Lyrics && track.Extra["lyric"] != "true" {
 		var lyric string
+		settings := core.GetWebSettings()
 		if fn := core.GetLyricFunc(song.Source); fn != nil {
 			if text, err := fn(&song); err == nil {
-				lyric = core.LRCForExport(text, core.GetWebSettings().LyricSaveFormat)
+				lyric = core.LRCForExport(text, settings.LyricSaveFormat)
 			}
 		}
-		write("歌词", ".lrc", []byte(lyric))
+		write("歌词", core.LyricExportExt(lyric, settings), []byte(lyric))
 	}
 	return warnings
 }

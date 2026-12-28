@@ -1272,8 +1272,10 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 				if err := core.UploadSongToWebDAV(settings, result.Filename, result.Data); err != nil {
 					webdavError = err.Error()
 				} else if strings.TrimSpace(result.Lyric) != "" && settings.DownloadLyricsToLocal {
-					// 与批量队列双写行为对齐：单曲保存本地时也同步上传 .lrc sidecar
-					lrcName := strings.TrimSuffix(result.Filename, path.Ext(result.Filename)) + ".lrc"
+					// 与批量队列双写行为对齐：单曲保存本地时也同步上传歌词 sidecar
+					exported := core.LRCForExport(result.Lyric, settings.LyricSaveFormat)
+					lrcExt := core.LyricExportExt(exported, settings)
+					lrcName := strings.TrimSuffix(result.Filename, path.Ext(result.Filename)) + lrcExt
 					if err := core.UploadLyricToWebDAV(settings, lrcName, result.Lyric); err != nil {
 						webdavError = "WebDAV lyric: " + err.Error()
 					}
@@ -1831,7 +1833,11 @@ func serveLyricDownload(c *gin.Context, raw, filename string, saveLocal bool) {
 	mode := c.DefaultQuery("format", "auto")
 	var lrc string
 	if saveLocal || mode == "export" {
-		lrc = core.LRCForExport(raw, core.GetWebSettings().LyricSaveFormat)
+		settings := core.GetWebSettings()
+		lrc = core.LRCForExport(raw, settings.LyricSaveFormat)
+		if lrc != "" {
+			filename = core.ReplaceLyricExt(filename, core.LyricExportExt(lrc, settings))
+		}
 	} else {
 		lrc = formatLyricForMode(raw, mode)
 	}
