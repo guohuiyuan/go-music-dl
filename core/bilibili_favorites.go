@@ -40,7 +40,7 @@ func BilibiliShareURL(input string) string {
 	if err != nil {
 		return input
 	}
-	if strings.EqualFold(u.Host, "b23.tv") {
+	if strings.EqualFold(u.Hostname(), "b23.tv") {
 		u.Scheme = "https"
 		resp, err := biliHTTP.Get(u.String())
 		if err != nil {
@@ -48,8 +48,11 @@ func BilibiliShareURL(input string) string {
 		}
 		defer func() { _ = resp.Body.Close() }()
 		target, err := resp.Location()
-		if err == nil && (target.Scheme == "https" || target.Scheme == "http") && strings.HasSuffix(strings.ToLower(target.Hostname()), ".bilibili.com") {
-			return target.String()
+		if err == nil && (target.Scheme == "https" || target.Scheme == "http") {
+			host := strings.ToLower(target.Hostname())
+			if host == "bilibili.com" || strings.HasSuffix(host, ".bilibili.com") {
+				return target.String()
+			}
 		}
 	}
 	return link
@@ -77,8 +80,12 @@ func BilibiliFavoriteIDs(link string) (uid, mediaID string) {
 	q := u.Query()
 	for _, key := range []string{"fid", "media_id", "mediaId"} {
 		if q.Has(key) {
-			if biliNumber.MatchString(q.Get(key)) {
-				return uid, q.Get(key)
+			val := strings.TrimSpace(q.Get(key))
+			if val == "" {
+				continue
+			}
+			if biliNumber.MatchString(val) {
+				return uid, val
 			}
 			return "", ""
 		}

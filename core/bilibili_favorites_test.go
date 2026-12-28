@@ -13,6 +13,8 @@ func TestBilibiliFavoriteIDs(t *testing.T) {
 		{"分享主页 https://space.bilibili.com/1296787/favlist 复制链接", "1296787", ""},
 		{"https://m.bilibili.com/space/1296787/", "1296787", ""},
 		{"https://space.bilibili.com/1296787/favlist?fid=2209460787&ftype=create", "1296787", "2209460787"},
+		{"https://space.bilibili.com/1296787/favlist?fid=&media_id=2209460787", "1296787", "2209460787"},
+		{"https://space.bilibili.com/1296787/favlist?fid=", "1296787", ""},
 		{"https://www.bilibili.com/medialist/detail/ml2209460787", "", "2209460787"},
 		{"https://www.bilibili.com/list/ml2209460787?bvid=BV123", "", "2209460787"},
 		{"https://www.bilibili.com/favlist?media_id=2209460787", "", "2209460787"},
@@ -133,6 +135,20 @@ func TestBilibiliFavoritesEndToEnd(t *testing.T) {
 	_, id := BilibiliFavoriteIDs(GetOriginalLink("bilibili", pl.ID, "playlist"))
 	if id != "888" {
 		t.Errorf("wrong original link for %s", pl.ID)
+	}
+}
+
+func TestBilibiliShareURLApexRedirect(t *testing.T) {
+	mockBili(t, func(r *http.Request) string {
+		if r.URL.Hostname() == "b23.tv" {
+			return "https://bilibili.com/medialist/detail/ml2209460787"
+		}
+		return "{}"
+	})
+	got := BilibiliShareURL("分享 https://b23.tv/abc123")
+	want := "https://bilibili.com/medialist/detail/ml2209460787"
+	if got != want {
+		t.Fatalf("BilibiliShareURL() = %q, want %q", got, want)
 	}
 }
 
