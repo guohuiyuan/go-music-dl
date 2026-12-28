@@ -233,6 +233,7 @@ func downloadFromSource(input core.DownloadTaskInput) (core.DownloadTaskResult, 
 			outcome.SyncPending = "audio"
 			if result.LyricPath != "" && settings.DownloadLyricsToLocal {
 				outcome.SyncPending = "both"
+				outcome.SyncLyricExt = filepath.Ext(result.LyricPath)
 			}
 			outcome.Warning += " WebDAV: " + err.Error()
 		} else {
@@ -240,11 +241,14 @@ func downloadFromSource(input core.DownloadTaskInput) (core.DownloadTaskResult, 
 			remoteDir := strings.Trim(strings.TrimSpace(settings.WebDAVDir), "/")
 			outcome.RemotePath = "WebDAV:" + remoteDir + "/" + result.Filename
 			if strings.TrimSpace(result.Lyric) != "" && settings.DownloadLyricsToLocal {
-				exported := core.LRCForExport(result.Lyric, settings.LyricSaveFormat)
-				lrcExt := core.LyricExportExt(exported, settings)
-				lrcName := strings.TrimSuffix(result.Filename, path.Ext(result.Filename)) + lrcExt
+				lrcExt := filepath.Ext(result.LyricPath)
+				if lrcExt == "" {
+					lrcExt = core.LyricExportExt(core.LRCForExport(result.Lyric, settings.LyricSaveFormat), settings)
+				}
+				lrcName := core.ReplaceLyricExt(result.Filename, lrcExt)
 				if err := queueUploadLyricToWebDAV(settings, lrcName, result.Lyric); err != nil {
 					outcome.SyncPending = "lyric"
+					outcome.SyncLyricExt = lrcExt
 					outcome.Warning += " WebDAV lyric: " + err.Error()
 				}
 			}
@@ -281,16 +285,16 @@ func retryWebDAV(task *core.DownloadTask) (core.DownloadTaskResult, error) {
 	out.RemotePath = "WebDAV:" + path.Join(settings.WebDAVDir, filepath.ToSlash(rel))
 	if task.SyncPending != "audio" {
 		out.SyncPending = "lyric"
-		stem := strings.TrimSuffix(rel, filepath.Ext(rel))
-		name := stem + "." + core.LyricExtLRC
+		ext := task.SyncLyricExt
+		if ext != "" && ext != "."+core.LyricExtLRC && ext != "."+core.LyricExtELRC {
+			return out, fmt.Errorf("原始歌词扩展名无效")
+		}
+		name := core.ReplaceLyricExt(rel, ext)
 		data, err := root.ReadFile(name)
-		if errors.Is(err, os.ErrNotExist) {
-			elrcName := stem + "." + core.LyricExtELRC
-			if elrcData, elrcErr := root.ReadFile(elrcName); elrcErr == nil {
-				name = elrcName
-				data = elrcData
-				err = nil
-			}
+		// Only legacy tasks lack the original extension. Never substitute a stale sidecar.
+		if ext == "" && errors.Is(err, os.ErrNotExist) {
+			name = core.ReplaceLyricExt(rel, core.LyricExtELRC)
+			data, err = root.ReadFile(name)
 		}
 		if err != nil {
 			return out, fmt.Errorf("原始歌词不可读：%w", err)

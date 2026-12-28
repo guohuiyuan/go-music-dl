@@ -244,7 +244,7 @@ func TestQueuedDownloadAndRetryWebDAVUseELRCExtension(t *testing.T) {
 	queueUploadSongToWebDAV = func(core.WebSettings, string, []byte) error { return nil }
 	queueUploadLyricToWebDAV = func(_ core.WebSettings, name string, _ string) error {
 		uploadedLyricName = name
-		return nil
+		return os.ErrPermission
 	}
 	var retriedLyricName string
 	queueUploadSavedLyricToWebDAV = func(_ core.WebSettings, name string, _ []byte) error {
@@ -266,11 +266,16 @@ func TestQueuedDownloadAndRetryWebDAVUseELRCExtension(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := processQueuedDownload(core.DownloadTaskInput{
+	input := core.DownloadTaskInput{
 		Song:      model.Song{ID: "q-elrc", Source: "qq", Name: "Word Song", Artist: "Artist"},
 		Directory: downloadDir,
-	}); err != nil {
+	}
+	result, err := processQueuedDownload(input)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if result.SyncPending != "lyric" || result.SyncLyricExt != ".elrc" {
+		t.Fatalf("unexpected retry metadata: %+v", result)
 	}
 	if uploadedLyricName != "Word Song.elrc" {
 		t.Fatalf("queued WebDAV lyric name = %q, want Word Song.elrc", uploadedLyricName)
@@ -285,5 +290,33 @@ func TestQueuedDownloadAndRetryWebDAVUseELRCExtension(t *testing.T) {
 	}
 	if retriedLyricName != "Word Song.elrc" {
 		t.Fatalf("retried WebDAV lyric name = %q, want Word Song.elrc", retriedLyricName)
+	}
+
+	// Both formats can coexist after a change of export preferences.
+	if err := os.WriteFile(filepath.Join(downloadDir, "Word Song.lrc"), []byte("older lyrics"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	task := &core.DownloadTask{Directory: downloadDir, Path: result.Path, SyncPending: result.SyncPending, SyncLyricExt: result.SyncLyricExt}
+	retriedLyricName = ""
+	if _, err := retryWebDAV(task); err != nil || retriedLyricName != "Word Song.elrc" {
+		t.Fatalf("retry with both formats: name=%q err=%v", retriedLyricName, err)
+	}
+	task.SyncLyricExt = ".lrc"
+	if _, err := retryWebDAV(task); err != nil || retriedLyricName != "Word Song.lrc" {
+		t.Fatalf("retry original LRC: name=%q err=%v", retriedLyricName, err)
+	}
+
+	queueUploadSongToWebDAV = func(core.WebSettings, string, []byte) error { return os.ErrPermission }
+	result, err = processQueuedDownload(input)
+	if err != nil || result.SyncPending != "both" || result.SyncLyricExt != ".elrc" {
+		t.Fatalf("audio and lyric retry: result=%+v err=%v", result, err)
+	}
+	if err := os.Remove(elrcPath); err != nil {
+		t.Fatal(err)
+	}
+	task.SyncLyricExt = ".elrc"
+	retriedLyricName = ""
+	if _, err := retryWebDAV(task); err == nil || retriedLyricName != "" {
+		t.Fatalf("missing original sidecar: name=%q err=%v", retriedLyricName, err)
 	}
 }

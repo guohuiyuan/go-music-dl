@@ -36,6 +36,7 @@ type DownloadTaskInput struct {
 type DownloadTask struct {
 	ActualSource string
 	SyncPending  string
+	SyncLyricExt string `json:"-"` // Original sidecar extension, empty for legacy tasks.
 	SyncQueued   bool   `gorm:"index;not null;default:false"`
 	ID           uint   `gorm:"primaryKey"`
 	Removed      bool   `gorm:"not null;default:false" json:"-"`
@@ -62,6 +63,7 @@ type DownloadTask struct {
 type DownloadTaskResult struct {
 	ActualSource string
 	SyncPending  string
+	SyncLyricExt string
 	Status       string
 	Path         string
 	Warning      string
@@ -345,7 +347,11 @@ func (q *DownloadQueue) finish(id uint, result DownloadTaskResult, err error) er
 		if err := tx.Where("id = ? AND removed = ?", id, true).Delete(&DownloadTask{}).Error; err != nil {
 			return err
 		}
-		return tx.Model(&DownloadTask{}).Where("id = ? AND status = ?", id, TaskDownloading).Updates(map[string]interface{}{"status": status, "error": message, "warning": result.Warning, "path": result.Path, "remote_path": result.RemotePath, "actual_source": result.ActualSource, "sync_pending": result.SyncPending}).Error
+		return tx.Model(&DownloadTask{}).Where("id = ? AND status = ?", id, TaskDownloading).Updates(map[string]interface{}{
+			"status": status, "error": message, "warning": result.Warning,
+			"path": result.Path, "remote_path": result.RemotePath, "actual_source": result.ActualSource,
+			"sync_pending": result.SyncPending, "sync_lyric_ext": result.SyncLyricExt,
+		}).Error
 	})
 }
 func processDownloadTask(process DownloadTaskProcessor, input DownloadTaskInput) (result DownloadTaskResult, err error) {

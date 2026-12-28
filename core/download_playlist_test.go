@@ -109,7 +109,7 @@ func TestWebDAVRepairPreservesLocalSuccess(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = q.finish(task.ID, DownloadTaskResult{Status: DownloadStatusSuccess, Path: "audio.mp3", SyncPending: "both", Warning: "other WebDAV: failed"}, nil); err != nil {
+		if err = q.finish(task.ID, DownloadTaskResult{Status: DownloadStatusSuccess, Path: "audio.mp3", SyncPending: "both", SyncLyricExt: ".elrc", Warning: "other WebDAV: failed"}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -135,7 +135,7 @@ func TestWebDAVRepairPreservesLocalSuccess(t *testing.T) {
 	}
 	for i := 0; i < 2; i++ {
 		task, err := q.claim()
-		if err != nil || !task.SyncQueued || task.Status != DownloadStatusSuccess {
+		if err != nil || !task.SyncQueued || task.Status != DownloadStatusSuccess || task.SyncLyricExt != ".elrc" {
 			t.Fatal(task, err)
 		}
 		result := DownloadTaskResult{RemotePath: "WebDAV:music/audio.mp3"}
