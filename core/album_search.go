@@ -87,9 +87,20 @@ func searchSources[T any, F ~func(string) ([]T, error)](
 						r.err = errors.New(kind + "搜索异常")
 					}
 					<-slots
-					done <- r
+					// The caller reports all pending sources on cancellation.
+					if ctx.Err() == nil {
+						done <- r
+					}
 				}()
+				if ctx.Err() != nil {
+					return
+				}
 				fn := lookup(src)
+				// Client construction can outlive the request. Avoid starting
+				// another non-cancellable operation once its result is stale.
+				if ctx.Err() != nil {
+					return
+				}
 				if fn == nil {
 					r.err = errors.New(unsupported)
 					return
