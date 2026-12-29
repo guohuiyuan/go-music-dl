@@ -296,18 +296,7 @@ bash desktop_app/android/gradlew -p desktop_app/android -Pabi=all -PwithFFmpeg=t
 
 #### iOS / iPadOS
 
-**Windows**：安装 GitHub CLI 并运行 `gh auth login`。在仓库根目录执行 [package_ios.bat](package_ios.bat)，通过 [iOS IPA 工作流](.github/workflows/ios.yml) 远程构建：
-
-```bat
-:: 当前分支的真机未签名 IPA
-package_ios.bat
-:: 模拟器应用
-package_ios.bat simulator
-:: 指定 main 分支，两种产物都构建
-package_ios.bat all main
-```
-
-仅构建已推送的代码。脚本提交请求后即退出，完成后在 GitHub Actions 对应运行的 Artifacts 中下载 `music-dl-ios`。首次使用需先将工作流推送到默认分支。
+**Windows**：在 GitHub Actions 的 **iOS IPA** 工作流中选择分支和构建目标，完成后下载 `music-dl-ios` 产物。也可执行 `gh workflow run ios.yml --ref main -f target=all`。
 
 **Mac 本地**：安装 Xcode、XcodeGen 和 Go 后执行：
 
@@ -317,7 +306,7 @@ bash package_ios.sh simulator   # 模拟器 .app 压缩包
 bash package_ios.sh archive     # 本机使用自己的证书签名导出
 ```
 
-产物位于 `desktop_app/apple/build/`。GitHub 发布的 `music-dl-ios-unsigned.ipa` **需要签名后才能安装**。本地签名参数及各模式见 [iOS 构建说明](desktop_app/apple/README.md)。
+本地构建保留 `desktop_app/apple/build/` 下的产物，并将 IPA、对应的 SHA-256 校验文件或模拟器 ZIP 复制到仓库根目录。GitHub 发布的 `music-dl-ios-unsigned.ipa` **需要签名后才能安装**。本地签名参数及各模式见 [iOS 构建说明](desktop_app/apple/README.md)。
 
 ### Docker 镜像发布
 
@@ -516,7 +505,6 @@ go-music-dl/
 ├── package_go.bat         # 构建Go桌面程序脚本
 ├── package_app.bat        # 构建Android移动应用脚本
 ├── package_ios.sh         # macOS 和 CI 共用的 iOS 构建入口
-├── package_ios.bat        # 触发 iOS 云端构建
 ├── run.bat                # Go Music DL - 启动脚本 (Windows)
 └── run.sh                 # Go Music DL - 启动脚本 (Linux/macOS)
 ```

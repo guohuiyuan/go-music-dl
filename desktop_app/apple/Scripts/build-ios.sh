@@ -31,6 +31,11 @@ bash Scripts/build-core.sh "$slices"
 xcodegen generate --spec project.yml
 if [[ $mode == generate ]]; then exit 0; fi
 out="$PWD/build"
+root=$(cd ../.. && pwd)
+copy_packages() {
+  cp "$@" "$root/"
+  echo "Copied iOS packages to $root"
+}
 args=(-project MusicDL.xcodeproj -scheme MusicDL-iOS -derivedDataPath "$out/DerivedData"
       "IOS_APP_ID=$IOS_APP_ID" "CURRENT_PROJECT_VERSION=$number" "MARKETING_VERSION=$version")
 if [[ $mode == archive ]]; then
@@ -40,6 +45,9 @@ if [[ $mode == archive ]]; then
     -allowProvisioningUpdates archive
   xcodebuild -exportArchive -archivePath "$archive" -exportPath "$out/export" \
     -exportOptionsPlist "$EXPORT_OPTIONS" -allowProvisioningUpdates
+  for ipa in "$out/export/"*.ipa; do
+    if [[ -f "$ipa" ]]; then copy_packages "$ipa"; fi
+  done
   exit 0
 fi
 stage=$(mktemp -d "$out/package.XXXXXX")
@@ -50,6 +58,7 @@ if [[ $mode == simulator || $mode == all ]]; then
   ditto -c -k --keepParent "$out/DerivedData/Build/Products/Debug-iphonesimulator/MusicDL.app" \
     "$stage/music-dl-ios-simulator.zip"
   mv -f "$stage/music-dl-ios-simulator.zip" "$out/"
+  copy_packages "$out/music-dl-ios-simulator.zip"
   echo "Simulator: $out/music-dl-ios-simulator.zip"
 fi
 if [[ $mode == device || $mode == all ]]; then
@@ -60,5 +69,6 @@ if [[ $mode == device || $mode == all ]]; then
   ditto -c -k --norsrc --keepParent "$stage/Payload" "$stage/music-dl-ios-unsigned.ipa"
   (cd "$stage" && shasum -a 256 music-dl-ios-unsigned.ipa > music-dl-ios-unsigned.ipa.sha256)
   mv -f "$stage/music-dl-ios-unsigned.ipa" "$stage/music-dl-ios-unsigned.ipa.sha256" "$out/"
+  copy_packages "$out/music-dl-ios-unsigned.ipa" "$out/music-dl-ios-unsigned.ipa.sha256"
   echo "Unsigned device package (requires signing): $out/music-dl-ios-unsigned.ipa"
 fi

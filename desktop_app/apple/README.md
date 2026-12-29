@@ -4,7 +4,7 @@
 
 ## Windows 远程构建
 
-安装 GitHub CLI 并执行 `gh auth login`。在仓库根目录运行 `package_ios.bat [device|simulator|all] [分支或标签]`，默认构建当前分支的真机未签名 IPA。例：`package_ios.bat all main`。脚本只触发 GitHub Actions，不提交本地文件；确保 `.github/workflows/ios.yml` 已在默认分支上，目标分支或标签包含完整构建代码。运行结束后在 Actions → iOS IPA 下载 `music-dl-ios` 产物。
+在 GitHub Actions 的 **iOS IPA** 工作流中选择分支和构建目标，完成后下载 `music-dl-ios` 产物。也可执行 `gh workflow run ios.yml --ref main -f target=all`。
 
 ## Mac 本地构建
 
@@ -19,6 +19,8 @@ bash package_ios.sh all             # 两类产物
 bash package_ios.sh generate        # 生成全架构 XCFramework 和 Xcode 工程，不打包
 open desktop_app/apple/MusicDL.xcodeproj
 ```
+
+构建后会在仓库根目录额外保存一份真机 IPA 和校验文件、模拟器 ZIP 或签名导出的 IPA。同名副本会被覆盖。
 
 - `device` → `desktop_app/apple/build/music-dl-ios-unsigned.ipa`。同目录生成对应的 `.ipa.sha256` 校验文件。这是未签名真机包，**不能直接安装**。
 - `simulator` → `desktop_app/apple/build/music-dl-ios-simulator.zip`。解压后将 `MusicDL.app` 拖入已启动的模拟器，不能装在真机上。

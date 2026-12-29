@@ -19,6 +19,9 @@ winres/desktop_go.winres.json
 *.exe
 *.log
 *.apk
+/*.ipa
+/music-dl-ios-unsigned.ipa.sha256
+/music-dl-ios-simulator.zip
 *.idsig
 extra-release-assets/
 desktop_app/ffmpeg/android/
