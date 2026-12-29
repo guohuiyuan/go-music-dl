@@ -30,7 +30,6 @@ __debug_bin*
 *.jks
 *.keystore.base64
 .env
-.tmp-gogio-internal/
 build_log.txt
 .reasonix/
 test_import.txt
