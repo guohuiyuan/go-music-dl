@@ -5,10 +5,13 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
 import android.webkit.*
@@ -22,6 +25,11 @@ class MainActivity : Activity() {
     private lateinit var progress: ProgressBar
     private var origin: Uri? = null
     private var chooser: ValueCallback<Array<Uri>>? = null
+    private val isTV by lazy {
+        (resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+            intent.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+    }
     private val bridge by lazy { PlayerBridge(web) }
     private val downloads by lazy { Downloads(this) }
 
@@ -39,6 +47,12 @@ class MainActivity : Activity() {
             }
         }
         web = WebView(this).apply {
+            if (isTV) {
+                // Keep the existing Web TV layout and keyboard handlers on every navigation.
+                settings.userAgentString = settings.userAgentString + " Android TV"
+                isFocusable = true
+                isFocusableInTouchMode = true
+            }
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
@@ -119,6 +133,7 @@ class MainActivity : Activity() {
         override fun onPageFinished(view: WebView, url: String) {
             progress.visibility = View.GONE
             if (!local(Uri.parse(url))) return
+            restoreTVFocus()
             // Add one native settings entry to the embedded page only, not the shared Web UI.
             view.evaluateJavascript("""
                 (() => {
@@ -174,7 +189,43 @@ class MainActivity : Activity() {
     }
 
     internal fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
+    private fun restoreTVFocus() {
+        if (isTV && web.hasWindowFocus() && !web.hasFocus()) web.requestFocus()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && ::web.isInitialized) restoreTVFocus()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!isTV || !::web.isInitialized) return super.dispatchKeyEvent(event)
+        // Forward a single real key event. WebView handles text editing and the page
+        // handles TV focus. Media keys stay on the normal Android media-session path.
+        val key = when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BUTTON_A -> KeyEvent.KEYCODE_ENTER
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> event.keyCode
+            else -> return super.dispatchKeyEvent(event)
+        }
+        restoreTVFocus()
+        if (event.repeatCount > 0 && (key == KeyEvent.KEYCODE_ENTER || key == KeyEvent.KEYCODE_NUMPAD_ENTER)) return true
+        if (key == event.keyCode) return super.dispatchKeyEvent(event)
+        return super.dispatchKeyEvent(KeyEvent(event.downTime, event.eventTime, event.action, key,
+            event.repeatCount, event.metaState, event.deviceId, event.scanCode, event.flags, event.source))
+    }
+
     private fun back() {
+        val page = web.url
+        if (page == null || !local(Uri.parse(page))) return navigateBack()
+        web.evaluateJavascript("window.__musicDlHandleBack ? window.__musicDlHandleBack() : false") { handled ->
+            if (!isDestroyed && !isFinishing && web.url == page && handled != "true") navigateBack()
+        }
+    }
+
+    private fun navigateBack() {
         if (web.canGoBack()) web.goBack() else finish()
     }
 

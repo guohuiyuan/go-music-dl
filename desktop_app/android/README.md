@@ -56,6 +56,10 @@ Windows 脚本和 GitHub Actions 使用相同的 Gradle `exportDebugApks` / `exp
 - `PlayerBridge` 仅接收当前本地服务源主框架的消息。[Android 播放桥接](src/main/assets/native-player.js) 通过 WebMessageListener 传递命令和状态，将 APlayer 用作界面，避免双重播放。仅页面可见时周期同步进度，重新进入时优先采用服务内的队列。需要支持文档起始脚本与 WebMessageListener 的 Android System WebView，否则提示升级并回退到网页播放。
 - 正在播放时退到后台或划掉任务，播放不依赖 Activity 或网页定时器。暂停后由 Media3 管理前台状态；清空队列停止播放。此策略不是全天保活，不保障纯下载任务常驻，也不在强制停止或系统杀进程后偷偷重启。进程重启使用原网页保存的播放清单，需手动继续播放。
 
+## Android TV
+
+手机和电视使用同一个 APK。Android TV 可从电视桌面启动。32 位 ARM 盒子请选择全 ABI 包。启动后用方向键移动焦点、确认键选择，返回键优先关闭页面弹层。媒体键沿用系统媒体会话。
+
 ## 真机验收
 
 1. 首次安装后不授予存储权限，确认首页自动加载、刷新及旋转不重复启动后端。
@@ -65,3 +69,4 @@ Windows 脚本和 GitHub Actions 使用相同的 Gradle `exportDebugApks` / `exp
 5. 选三首歌，测试播放、拖动、倍速、循环和随机；锁屏后用耳机及系统卡片暂停、继续、上下曲，验证断开耳机时暂停。
 6. 开关锁屏歌词，测试无歌词曲目、切歌、快进及关闭浮动歌词后的显示。播放中划掉任务，等待自动切歌，点媒体通知返回，对比曲目和进度，确认没有重复播放。
 7. 清空队列，检查播放停止。可通过 `adb shell dumpsys media_session` 和 `adb shell dumpsys activity services com.musicdl.app.util.debug` 检查会话和前台状态。
+8. 在电视桌面检查 MusicDL 横幅。只用遥控器完成搜索、选曲和播放，检查输入框编辑、弹窗返回、从系统设置返回后的焦点，以及单次媒体按键只切一首歌。
