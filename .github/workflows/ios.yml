@@ -67,7 +67,7 @@ jobs:
           log="$RUNNER_TEMP/ios-build.log"
           bash package_ios.sh "$TARGET" 2>&1 | tee "$log" || {
             # Surface Xcode diagnostics in the PR checks, including linker failures.
-            awk '/error:|Undefined symbols|undefined symbol|^ld:|^  "_/ && !seen[$0]++ && ++n <= 10 {
+            awk '/error:|Undefined symbols|undefined symbol|^ld:|^  "_/ && !/could not build module/ && !seen[$0]++ && ++n <= 10 {
               gsub(/%/, "%25")
               print "::error::" substr($0, 1, 600)
             }' "$log"
