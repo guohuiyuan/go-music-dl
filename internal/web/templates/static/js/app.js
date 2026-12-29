@@ -3886,8 +3886,17 @@ function visibleTVOverlays() {
 }
 
 function getActiveTVOverlay() {
-  const overlays = visibleTVOverlays();
-  return overlays.length ? overlays[overlays.length - 1] : null;
+  // Equal z-index overlays stack in document order.
+  let top = null;
+  let highest = -Infinity;
+  for (const overlay of visibleTVOverlays()) {
+    const z = Number(getComputedStyle(overlay).zIndex) || 0;
+    if (z >= highest) {
+      top = overlay;
+      highest = z;
+    }
+  }
+  return top;
 }
 
 function getTVFocusCandidates() {
@@ -4102,21 +4111,19 @@ function activateTVElement(element) {
 }
 
 function closeTVTopLayer() {
-  if (!tvUIEnabled) return false;
-
-  const videoOverlay = document.getElementById("vg-modal");
-  if (
-    videoOverlay &&
-    tvElementVisible(videoOverlay) &&
-    window.VideoGen &&
-    typeof window.VideoGen.close === "function"
-  ) {
-    window.VideoGen.close();
+  const dialog = document.activeElement?.closest("dialog[open]") ||
+    document.querySelector("dialog[open]");
+  if (dialog) {
+    dialog.close("cancel");
     return true;
   }
 
   const overlay = getActiveTVOverlay();
   if (overlay) {
+    if (overlay.id === "vg-modal" && window.VideoGen?.close) {
+      window.VideoGen.close();
+      return true;
+    }
     const closeButton = overlay.querySelector(
       "[data-tv-back], .modal-close, [onclick*='style.display = \"none\"'], [onclick*=\"style.display = 'none'\"]",
     );
@@ -4125,17 +4132,28 @@ function closeTVTopLayer() {
     } else {
       overlay.style.display = "none";
     }
-    if (tvRestoreFocusElement && tvElementVisible(tvRestoreFocusElement)) {
+    if (tvUIEnabled && tvRestoreFocusElement && tvElementVisible(tvRestoreFocusElement)) {
       window.setTimeout(() => focusTVElement(tvRestoreFocusElement), 0);
     }
     return true;
   }
 
-  const openTools = Array.from(
-    document.querySelectorAll(".song-list-tools-popover"),
-  ).find((popover) => !popover.hidden);
-  if (openTools) {
+  if (document.querySelector('.action-more-toggle[aria-expanded="true"]')) {
+    closeSongActionMenus();
+    return true;
+  }
+  if (document.querySelector(".song-list-tools-popover:not([hidden])")) {
     closeSongListTools();
+    return true;
+  }
+  const speed = document.querySelector('.player-speed-btn[aria-expanded="true"]');
+  if (speed) {
+    speed.click();
+    return true;
+  }
+  const player = window.ap;
+  if (player?.container?.matches(".aplayer-fixed:not(.aplayer-narrow)")) {
+    player.setMode("mini");
     return true;
   }
   return false;
@@ -4253,6 +4271,9 @@ function handleTVKeyboardEvent(event) {
   }
 }
 
+// Android phones and TVs both ask the page before navigating WebView history.
+window.__musicDlHandleBack = closeTVTopLayer;
+
 function initializeTVMode() {
   tvUIEnabled = detectTVUIMode();
   if (!tvUIEnabled) return;
@@ -4289,7 +4310,6 @@ function initializeTVMode() {
 
   window.__musicDlTVNavigate = navigateTVFocus;
   window.__musicDlTVHandleKey = handleTVNavigationAction;
-  window.__musicDlHandleBack = closeTVTopLayer;
   scheduleTVInitialFocus();
 }
 
