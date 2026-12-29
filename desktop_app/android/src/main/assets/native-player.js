@@ -47,7 +47,13 @@ function bindAPlayer(ap, send) {
   let lyrics = !!window.musicDlBluetoothLyricEnabled;
   const mode = () => ap.options.loop === 'one' ? 2 : ap.options.order === 'random' ? 1 : 0;
   const volume = () => audio.muted ? 0 : audio.volume;
-  const settings = () => ({ lyrics, speed: audio.playbackRate, volume: volume(), mode: mode() });
+  let normalize = false;
+  window.musicDlSetNormalization = enabled => {
+    if (normalize === enabled) return;
+    normalize = enabled;
+    change({ normalize });
+  };
+  const settings = () => ({ lyrics, normalize, speed: audio.playbackRate, volume: volume(), mode: mode() });
 
   // APlayer emits list events before it mutates the array. Coalesce the full operation.
   function change(delta, listChanged = false) {
@@ -196,8 +202,10 @@ function bindAPlayer(ap, send) {
         return;
       }
     }
+    const syncGain = initial && pending.normalize !== undefined;
     applying = true;
     try { render(state, initial); } finally { applying = false; }
+    if (syncGain) change({ normalize });
   };
 }
 

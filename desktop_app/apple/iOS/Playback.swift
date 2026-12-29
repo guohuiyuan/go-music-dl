@@ -26,6 +26,8 @@ final class Playback: NSObject {
     private var wantsPlay = false
     private var resumeAfterInterruption = false
     private var showLyrics = false
+    private var normalize = false
+    private var mixTask: Task<Void, Never>?
     private var message = ""
     private var pendingSeek: Int?
     private var position: Int { pendingSeek ?? player.currentTime().milliseconds }
@@ -96,6 +98,10 @@ final class Playback: NSObject {
         var selected = delta["index"] as? Int ?? index
         guard next.isEmpty || next.indices.contains(selected) else { return false }
         let target = delta["position"] as? Int
+        if let value = delta["normalize"] as? Bool, value != normalize {
+            normalize = value
+            if let item = player.currentItem { configureMix(item) }
+        }
         if let value = delta["lyrics"] as? Bool { showLyrics = value }
         if let value = delta["mode"] as? Int { mode = value }
         if let value = delta["volume"] as? NSNumber { player.volume = min(1, max(0, value.floatValue)) }
@@ -133,6 +139,7 @@ final class Playback: NSObject {
     }
 
     private func replaceItem() {
+        mixTask?.cancel()
         statusObserver = nil
         player.replaceCurrentItem(with: nil)
         message = ""
@@ -152,6 +159,22 @@ final class Playback: NSObject {
             }
         }
         player.replaceCurrentItem(with: item)
+        configureMix(item)
+    }
+
+    // A late track lookup must never change a new song or restart playback.
+    private func configureMix(_ item: AVPlayerItem) {
+        mixTask?.cancel()
+        guard normalize, let url = current?.stream else {
+            item.audioMix = nil
+            return
+        }
+        mixTask = Task { [weak self, weak item] in
+            guard let asset = item?.asset,
+                  let track = try? await asset.loadTracks(withMediaType: .audio).first,
+                  !Task.isCancelled, let item, item === self?.player.currentItem else { return }
+            item.audioMix = MusicDLVolumeMix(track, url.absoluteString)
+        }
     }
 
     private func setPlaying(_ play: Bool) {

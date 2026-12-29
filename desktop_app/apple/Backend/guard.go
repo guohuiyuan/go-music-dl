@@ -24,7 +24,6 @@ func restrictSettings(s *core.WebSettings, downloads string) {
 	}
 	s.EmbedDownload = false
 	s.VgExportVideo = false
-	s.NormalizePlaybackVolume = false
 	s.LanControlEnabled = false
 	s.AutoCheckUpdate = false
 }

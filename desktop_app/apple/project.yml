@@ -26,6 +26,8 @@ targets:
         IOS_APP_ID: com.guohuiyuan.musicdl
         PRODUCT_BUNDLE_IDENTIFIER: "$(IOS_APP_ID)"
         INFOPLIST_FILE: iOS/Info.plist
+        SWIFT_OBJC_BRIDGING_HEADER: iOS/VolumeNormalizer.h
+        CLANG_ENABLE_OBJC_ARC: YES
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_DEBUG_DYLIB: NO
@@ -34,6 +36,7 @@ targets:
       - framework: build/MusicDLCore.xcframework
         embed: false
       - sdk: AVFoundation.framework
+      - sdk: MediaToolbox.framework
       - sdk: MediaPlayer.framework
       - sdk: WebKit.framework
       - sdk: UniformTypeIdentifiers.framework

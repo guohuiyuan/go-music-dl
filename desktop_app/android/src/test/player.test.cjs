@@ -71,6 +71,7 @@ test('real APlayer: one native operation, no HTML source, seek, remote skip/paus
 
 test('live service wins over delayed IndexedDB pause; settings and queue changes propagate', async t => {
   const { ap, out, reply, w } = setup(t, true);
+  w.musicDlSetNormalization(true);
   ap.list.add([song(5)]); ap.pause(); ap.seek(21);
   reply({ queue: [song(1),song(2)], index: 1, position: 75000 });
   await tick();
@@ -78,13 +79,16 @@ test('live service wins over delayed IndexedDB pause; settings and queue changes
   assert.equal(ap.audio.currentTime, 75);
   assert.ok(!ap.audio.paused && !ap.paused);
   assert.ok(out.every(cmd => !cmd.queue && cmd.play === undefined && cmd.position === undefined));
+  assert.equal(out.at(-1).normalize, true);
   w.musicDlBluetoothLyricEnabled = true;
+  w.musicDlSetNormalization(false);
   ap.options.order = 'random'; ap.options.loop = 'all';
   ap.list.add([song(3)]);
   await tick();
   const add = out.at(-1);
   assert.equal(add.mode, 1);
   assert.equal(add.lyrics, true);
+  assert.equal(add.normalize, false);
   assert.equal(add.queue.length, 3);
   assert.equal(add.position, undefined);
   ap.list.clear(); await tick();
@@ -242,12 +246,14 @@ test('detail lyrics mark crossed rows and restore word progress after reverse se
 });
 
 test('iOS: ignore previous pages and forward virtual volume', async t => {
-  const { ap, out, reply } = setup(t, true);
+  const { w, ap, out, reply } = setup(t, true);
   reply({ queue: [song(1)] }, 'old-page');
   assert.equal(ap.list.audios.length, 0);
   reply({ queue: [song(2)] });
+  w.musicDlSetNormalization(true);
   ap.audio.volume = 0.42;
   await tick();
   assert.equal(out.at(-1).volume, 0.42);
+  assert.equal(out.at(-1).normalize, true);
   assert.equal(ap.list.audios[0].name, 'track2');
 });

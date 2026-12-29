@@ -2,6 +2,10 @@ package com.musicdl.app
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.Context
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
@@ -23,6 +27,7 @@ import java.util.concurrent.Future
 /** One player per process. Media3 owns the foreground notification, media buttons and task removal. */
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService(), Player.Listener {
+    private val normalizer = VolumeNormalizer()
     private lateinit var player: ExoPlayer
     private lateinit var session: MediaSession
     private var queue = emptyList<Track>()
@@ -43,7 +48,14 @@ class PlaybackService : MediaSessionService(), Player.Listener {
 
     override fun onCreate() {
         super.onCreate()
-        player = ExoPlayer.Builder(this)
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean) =
+                DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(normalizer))
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .build()
+        }
+        player = ExoPlayer.Builder(this, renderers)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
@@ -68,6 +80,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         val index = command.optInt("index", player.currentMediaItemIndex)
         require(next.isEmpty() || index in next.indices)
         val seek = command.optLong("position", -1)
+        if (command.has("normalize")) normalizer.enabled = command.getBoolean("normalize")
         if (command.has("lyrics")) lyricsEnabled = command.getBoolean("lyrics")
         if (command.has("volume")) player.volume = command.getDouble("volume").toFloat().coerceIn(0f, 1f)
         if (command.has("speed")) player.setPlaybackSpeed(command.getDouble("speed").toFloat().coerceIn(0.5f, 3f))
@@ -121,6 +134,10 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         put("speed", player.playbackParameters.speed.toDouble())
         put("buffered", player.bufferedPosition.coerceAtLeast(0))
         put("error", player.playerError?.errorCodeName.orEmpty())
+    }
+
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        normalizer.track = mediaItem?.localConfiguration?.uri?.toString()
     }
 
     override fun onEvents(player: Player, events: Player.Events) {

@@ -49,5 +49,6 @@ bash package_ios.sh archive
 
 - `Scripts/build-core.sh` 按目标 SDK 构建 Go `c-archive`。只有模拟器的两种架构会用 `lipo` 合并，再由 Xcode 生成静态 `MusicDLCore.xcframework`。`Scripts/build-ios.sh` 生成 Xcode 工程并打包。[iOS 播放桥接](iOS/ios-bridge.js) 通过 WKWebView 传递播放命令并按页面标识接收状态，由 APlayer 显示播放状态。
 - Go 进程内服务优先绑定 `127.0.0.1:37777`，冲突时切换空闲端口。健康检查通过后加载 `/music/`，除健康检查外需会话 Cookie，不开启局域网监听。沿用上游 `Library/Application Support/` 下的 `settings.db`、`cookies.json` 和 `favorites.db`。
+- 在设置中开启“播放时统一音量”后，AVPlayer 的音轨处理回调会分析每首歌约 5 秒的非静音音频，用 1 秒平滑调整增益，再保持不变。内存中最多缓存 500 首，命中时直接应用。未提供可处理 PCM 的音源沿用原音量。验证时可保持音量不变，交替播放较响和较轻的曲目，再切回第一首并关闭开关对比。
 - 播放时支持后台音频、系统媒体键、蓝牙、控制中心和锁屏。开启“锁屏 / 蓝牙歌词”后，以 AVPlayer 时间同步 LRC，当前行显示为媒体标题。暂停、应用挂起或被终止后不保证下载继续执行。
 - 默认下载到 `Documents/Downloads`，可设置其他相对目录。“打开已保存的下载目录”和本地歌曲定位使用系统文件选择器，无法弹出时显示文件路径。支持原始音频、独立 LRC 和封面；不下载或启动外部 FFmpeg，不支持外部命令转码、嵌入元数据和生成视频。

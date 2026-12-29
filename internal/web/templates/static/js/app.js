@@ -1737,9 +1737,9 @@ function applyWebSettings(settings, { keepQualityForm = false } = {}) {
     "setting-normalize-playback-volume",
   );
   if (normalizeVolumeToggle) {
-    normalizeVolumeToggle.checked =
-      !useIOSMediaPlayback && !!webSettings.normalizePlaybackVolume;
-    if (useIOSMediaPlayback) {
+    const unavailable = useIOSMediaPlayback && !window.musicDlAttachPlayer;
+    normalizeVolumeToggle.checked = !unavailable && !!webSettings.normalizePlaybackVolume;
+    if (unavailable) {
       normalizeVolumeToggle.disabled = true;
       const hint = normalizeVolumeToggle
         .closest(".setting-item")
@@ -7912,7 +7912,7 @@ async function saveCookies() {
         ? !!document.getElementById("setting-lan-control-enabled").checked
         : webSettings.lanControlEnabled,
       normalizePlaybackVolume:
-        !useIOSMediaPlayback && document.getElementById("setting-normalize-playback-volume")
+        (!useIOSMediaPlayback || window.musicDlAttachPlayer) && document.getElementById("setting-normalize-playback-volume")
           ? !!document.getElementById("setting-normalize-playback-volume").checked
           : webSettings.normalizePlaybackVolume,
     });
@@ -9690,6 +9690,7 @@ function resetVolumeNormalizerForTrack(trackKey) {
   volumeNormCurrentGain =
     typeof cached === "number" && Number.isFinite(cached) ? cached : 1;
   if (
+    !window.musicDlSetNormalization &&
     webSettings.normalizePlaybackVolume &&
     window.VideoGen &&
     typeof window.VideoGen.setNormalizationGain === "function"
@@ -9779,6 +9780,10 @@ function stepPlaybackVolumeNormalizer() {
 }
 
 function syncPlaybackVolumeNormalizer() {
+  if (window.musicDlSetNormalization) {
+    window.musicDlSetNormalization(!!webSettings.normalizePlaybackVolume);
+    return;
+  }
   const enabled = !useIOSMediaPlayback && !!webSettings.normalizePlaybackVolume;
   const videoGen = window.VideoGen;
   if (videoGen && typeof videoGen.setVolumeNormalizationEnabled === "function") {
