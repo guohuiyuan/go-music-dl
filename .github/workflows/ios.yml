@@ -62,7 +62,17 @@ jobs:
       - name: Install XcodeGen
         run: brew list --versions xcodegen || brew install xcodegen
       - name: Build iOS package
-        run: bash package_ios.sh "$TARGET"
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/ios-build.log"
+          bash package_ios.sh "$TARGET" 2>&1 | tee "$log" || {
+            # Surface Xcode diagnostics in the PR checks, including linker failures.
+            awk '/error:|Undefined symbols|undefined symbol|^ld:|^  "_/ && !seen[$0]++ && ++n <= 10 {
+              gsub(/%/, "%25")
+              print "::error::" substr($0, 1, 600)
+            }' "$log"
+            exit 1
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: music-dl-ios
