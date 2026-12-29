@@ -16,6 +16,9 @@
             <span class="result-count"><i class="fa-solid fa-music"></i> 本地音乐（共 <span class="count" id="localMusicPageTotal">{{ .TotalCount }}</span> 首）</span>
             {{ else }}
             <span class="result-count"><i class="fa-solid fa-music"></i> 找到 <span class="count">{{ .TotalCount }}</span> 首歌曲</span>
+            {{ if and .ImportCollection (gt .ImportCollection.UnavailableTracks 0) }}
+            <span class="page-summary">酷狗歌单共 {{ .ImportCollection.PlatformTotal }} 首，其中 {{ .ImportCollection.UnavailableTracks }} 首未返回曲目信息</span>
+            {{ end }}
             {{ if .PlaylistLink }}
                 <a href="{{ .PlaylistLink }}" target="_blank" class="playlist-source-link">
                     <i class="fa-solid fa-arrow-up-right-from-square"></i> 打开原始页面

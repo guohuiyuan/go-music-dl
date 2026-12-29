@@ -71,6 +71,10 @@ func downloadSongDataWithTemplate(song *model.Song, withCover, fetchLyrics, embe
 		ext = DetectAudioExt(audioData)
 	}
 
+	if normalized.Source == "qq" && metadataYear(&normalized) == "" {
+		fillQQReleaseDate(&normalized)
+	}
+
 	var lyric string
 	if fetchLyrics {
 		if lyricFn := GetLyricFunc(normalized.Source); lyricFn != nil {
@@ -81,21 +85,20 @@ func downloadSongDataWithTemplate(song *model.Song, withCover, fetchLyrics, embe
 	var coverData []byte
 	var coverMime string
 	if withCover && strings.TrimSpace(normalized.Cover) != "" {
-		coverData, coverMime, _ = safefetch.FetchImage(
-			normalized.Cover,
-			playbackUserAgent(normalized.Source),
-			playbackReferer(normalized.Source),
-			safefetch.DefaultMaxImageBytes,
-		)
+		fetch := safefetch.FetchImage
+		if normalized.Source == "qq" {
+			fetch = safefetch.FetchJPEG
+		}
+		coverData, coverMime = downloadCover(&normalized, fetch)
 	}
 
 	finalData := audioData
 	warning := ""
 	lyricForEmbedding := ""
 	if embedLyrics {
-		lyricForEmbedding = lyric
+		lyricForEmbedding = LRCForExport(lyric, GetWebSettings().LyricSaveFormat)
 	}
-	if (ext == "mp3" || ext == "flac" || ext == "m4a" || ext == "wma") && (normalized.Album != "" || lyricForEmbedding != "" || len(coverData) > 0) {
+	if (ext == "mp3" || ext == "flac" || ext == "m4a" || ext == "wma") && (normalized.Album != "" || metadataYear(&normalized) != "" || lyricForEmbedding != "" || len(coverData) > 0) {
 		embeddedData, embedErr := EmbedSongMetadata(audioData, &normalized, lyricForEmbedding, coverData, coverMime)
 		switch {
 		case embedErr == nil:

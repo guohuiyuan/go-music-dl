@@ -32,17 +32,19 @@ const DefaultRoutePrefix = "/music"
 var RoutePrefix = DefaultRoutePrefix
 
 type importCollectionMeta struct {
-	Enabled     bool
-	Name        string
-	Description string
-	Cover       string
-	Creator     string
-	TrackCount  int
-	Source      string
-	ExternalID  string
-	Link        string
-	ContentType string
-	HoverText   string
+	PlatformTotal     int
+	UnavailableTracks int
+	Enabled           bool
+	Name              string
+	Description       string
+	Cover             string
+	Creator           string
+	TrackCount        int
+	Source            string
+	ExternalID        string
+	Link              string
+	ContentType       string
+	HoverText         string
 }
 
 func defaultSourcesForSearchType(searchType string) []string {

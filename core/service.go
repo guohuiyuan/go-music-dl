@@ -209,6 +209,12 @@ func GetOriginalLink(source, id, typeStr string) string {
 			if strings.HasPrefix(id, "cloudlist:") {
 				return ""
 			}
+			if strings.HasPrefix(id, "gcid_") {
+				return "https://m.kugou.com/songlist/" + id + "/"
+			}
+			if strings.HasPrefix(id, "collection_") {
+				return "https://activity.kugou.com/share/v-a00a45b0/index.html?global_specialid=" + id
+			}
 			return "https://www.kugou.com/yy/special/single/" + id + ".html"
 		}
 		return "https://www.kugou.com/song/#hash=" + id
@@ -851,7 +857,7 @@ func preservedID3v23Frames(audioData []byte, replace map[string]bool) []byte {
 	return preserved
 }
 
-func embedMP3ID3v23Metadata(audioData []byte, title, artist, album, lyric string, coverData []byte, coverMime string) ([]byte, error) {
+func embedMP3ID3v23Metadata(audioData []byte, title, artist, album, year, lyric string, coverData []byte, coverMime string) ([]byte, error) {
 	var frames bytes.Buffer
 	replaceFrames := map[string]bool{}
 	if title != "" {
@@ -862,6 +868,9 @@ func embedMP3ID3v23Metadata(audioData []byte, title, artist, album, lyric string
 	}
 	if album != "" {
 		replaceFrames["TALB"] = true
+	}
+	if year != "" {
+		replaceFrames["TYER"] = true
 	}
 	if lyric != "" {
 		replaceFrames["USLT"] = true
@@ -879,6 +888,9 @@ func embedMP3ID3v23Metadata(audioData []byte, title, artist, album, lyric string
 	}
 	if album != "" {
 		frames.Write(id3v23Frame("TALB", id3TextFramePayload(album)))
+	}
+	if year != "" {
+		frames.Write(id3v23Frame("TYER", id3TextFramePayload(year)))
 	}
 	if lyric != "" {
 		frames.Write(id3v23Frame("USLT", id3USLTPayload(lyric)))
@@ -1245,8 +1257,16 @@ func EmbedSongMetadata(audioData []byte, song *model.Song, lyric string, coverDa
 	lyric = strings.TrimSpace(lyric)
 	coverMime = normalizeCoverMime(coverMime)
 	incomingCover := len(coverData) > 0
+	year := metadataYear(song)
 
 	if existing, err := tag.ReadFrom(bytes.NewReader(audioData)); err == nil {
+		if stored := existing.Year(); stored > 0 {
+			// FFmpeg copies input metadata. MP3 tags are rebuilt as ID3v2.3.
+			year = ""
+			if ext == "mp3" {
+				year = strconv.Itoa(stored)
+			}
+		}
 		if existingTitle := strings.TrimSpace(existing.Title()); title == "" && existingTitle != "" {
 			title = existingTitle
 		}
@@ -1272,18 +1292,18 @@ func EmbedSongMetadata(audioData []byte, song *model.Song, lyric string, coverDa
 	if ext != "mp3" && ext != "flac" && ext != "m4a" && ext != "wma" {
 		return audioData, nil
 	}
-	if title == "" && artist == "" && album == "" && lyric == "" && len(coverData) == 0 {
+	if title == "" && artist == "" && album == "" && year == "" && lyric == "" && len(coverData) == 0 {
 		return audioData, nil
 	}
 
 	if ext == "mp3" {
-		return embedMP3ID3v23Metadata(audioData, title, artist, album, lyric, coverData, coverMime)
+		return embedMP3ID3v23Metadata(audioData, title, artist, album, year, lyric, coverData, coverMime)
 	}
 
-	return embedAudioMetadataByFFmpeg(audioData, ext, title, artist, album, lyric, coverData, coverMime)
+	return embedAudioMetadataByFFmpeg(audioData, ext, title, artist, album, year, lyric, coverData, coverMime)
 }
 
-func embedAudioMetadataByFFmpeg(audioData []byte, ext, title, artist, album, lyric string, coverData []byte, coverMime string) ([]byte, error) {
+func embedAudioMetadataByFFmpeg(audioData []byte, ext, title, artist, album, year, lyric string, coverData []byte, coverMime string) ([]byte, error) {
 	ffmpegPath, err := ResolveFFmpegPath()
 	if err != nil {
 		return nil, ErrFFmpegNotFound
@@ -1359,6 +1379,9 @@ func embedAudioMetadataByFFmpeg(audioData []byte, ext, title, artist, album, lyr
 	}
 	if album != "" {
 		args = append(args, "-metadata", "album="+album)
+	}
+	if year != "" {
+		args = append(args, "-metadata", "date="+year)
 	}
 	if lyric != "" {
 		args = append(args, "-metadata", "lyrics="+lyric)

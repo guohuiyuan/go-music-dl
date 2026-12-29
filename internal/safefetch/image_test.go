@@ -2,10 +2,36 @@ package safefetch
 
 import (
 	"errors"
+	"io"
 	"net"
+	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 )
+
+type imageTransportFunc func(*http.Request) (*http.Response, error)
+
+func (f imageTransportFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestFetchJPEGNegotiatesCoverFormat(t *testing.T) {
+	original := imageHTTPClient
+	t.Cleanup(func() { imageHTTPClient = original })
+	imageHTTPClient = &http.Client{Transport: imageTransportFunc(func(r *http.Request) (*http.Response, error) {
+		body := "RIFF0000WEBP"
+		if r.Header.Get("Accept") == "image/jpeg" {
+			body = "\xff\xd8\xff"
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	const url = "https://cdn.example/cover.jpg"
+	if _, mime, err := FetchJPEG(url, "", "", 0); err != nil || mime != "image/jpeg" {
+		t.Fatalf("FetchJPEG = %q, %v", mime, err)
+	}
+	if _, mime, err := FetchImage(url, "", "", 0); err != nil || mime != "image/webp" {
+		t.Fatalf("FetchImage = %q, %v", mime, err)
+	}
+}
 
 func TestValidateURLRejectsUnsafeTargets(t *testing.T) {
 	for _, raw := range []string{

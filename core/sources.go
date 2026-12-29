@@ -131,6 +131,22 @@ func GetPlaylistDetailFunc(source string) func(string) ([]model.Song, error) {
 	return nil
 }
 
+// GetPlaylistWithMetadataFunc keeps the platform's reported total when the
+// detail endpoint also returns rows without song metadata.
+func GetPlaylistWithMetadataFunc(source string) func(string) (*model.Playlist, []model.Song, error) {
+	if source == "kugou" {
+		return kugou.New(CM.Get(source)).GetPlaylistDetail
+	}
+	fetch := GetPlaylistDetailFunc(source)
+	if fetch == nil {
+		return nil
+	}
+	return func(id string) (*model.Playlist, []model.Song, error) {
+		songs, err := fetch(id)
+		return nil, songs, err
+	}
+}
+
 func GetParsePlaylistFunc(source string) func(string) (*model.Playlist, []model.Song, error) {
 	if source == "bilibili" {
 		return parseBiliPlaylist

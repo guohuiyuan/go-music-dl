@@ -69,6 +69,10 @@ func applyImportCollectionFallback(meta *importCollectionMeta, playlist *model.P
 	if meta == nil || playlist == nil {
 		return
 	}
+	if meta.Source == "kugou" && meta.ContentType == collectionContentPlaylist && playlist.TrackCount > fallbackTrackCount {
+		meta.PlatformTotal = playlist.TrackCount
+		meta.UnavailableTracks = playlist.TrackCount - fallbackTrackCount
+	}
 
 	if strings.TrimSpace(meta.Name) == "" || meta.Name == "导入歌单" || meta.Name == "导入专辑" {
 		if name := strings.TrimSpace(playlist.Name); name != "" {
@@ -984,12 +988,12 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 			renderIndex(c, nil, nil, "", nil, "缺少参数", "song", "", "", "", false, "", nil)
 			return
 		}
-		fn := core.GetPlaylistDetailFunc(src)
+		fn := core.GetPlaylistWithMetadataFunc(src)
 		if fn == nil {
 			renderIndex(c, nil, nil, "", nil, "该源不支持查看歌单详情", "song", "", "", "", false, "", nil)
 			return
 		}
-		songs, err := fn(id)
+		playlist, songs, err := fn(id)
 		errMsg := ""
 		if err != nil {
 			errMsg = fmt.Sprintf("获取歌单失败: %v", err)
@@ -999,6 +1003,7 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 			playlistLink = link
 		}
 		importCollection := importCollectionFromQuery(c, collectionContentPlaylist, src, id, playlistLink, len(songs))
+		applyImportCollectionFallback(importCollection, playlist, len(songs), playlistLink)
 		renderIndex(c, songs, nil, "", []string{src}, errMsg, "playlist", playlistLink, "", "", false, "", importCollection)
 	})
 

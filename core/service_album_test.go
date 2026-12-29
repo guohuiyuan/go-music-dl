@@ -355,6 +355,8 @@ func TestGetOriginalLinkSupportsPlaylists(t *testing.T) {
 		{source: "qq", id: "abc", want: "https://y.qq.com/n/ryqq/playlist/abc"},
 		{source: "kugou", id: "456", want: "https://www.kugou.com/yy/special/single/456.html"},
 		{source: "kugou", id: "cloudlist:456", want: ""},
+		{source: "kugou", id: "gcid_abc", want: "https://m.kugou.com/songlist/gcid_abc/"},
+		{source: "kugou", id: "collection_3_35_2_0", want: "https://activity.kugou.com/share/v-a00a45b0/index.html?global_specialid=collection_3_35_2_0"},
 		{source: "kuwo", id: "789", want: "http://www.kuwo.cn/playlist_detail/789"},
 		{source: "migu", id: "321", want: "https://music.migu.cn/v5/#/playlist?playlistId=321&playlistType=ordinary"},
 		{source: "jamendo", id: "654", want: "https://www.jamendo.com/playlist/654"},

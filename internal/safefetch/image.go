@@ -38,6 +38,16 @@ var imageHTTPClient = &http.Client{
 
 // FetchImage 只抓取公网 http(s) 图片，并返回按内容识别出的类型。
 func FetchImage(rawURL, userAgent, referer string, maxBytes int64) ([]byte, string, error) {
+	return fetchImage(rawURL, userAgent, referer, maxBytes, "image/avif,image/webp,image/png,image/jpeg,image/gif,image/*;q=0.8")
+}
+
+// FetchJPEG requests JPEG from CDNs that negotiate formats for the same URL.
+// The returned MIME type is still detected from the actual response.
+func FetchJPEG(rawURL, userAgent, referer string, maxBytes int64) ([]byte, string, error) {
+	return fetchImage(rawURL, userAgent, referer, maxBytes, "image/jpeg")
+}
+
+func fetchImage(rawURL, userAgent, referer string, maxBytes int64, accept string) ([]byte, string, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
@@ -60,7 +70,7 @@ func FetchImage(rawURL, userAgent, referer string, maxBytes int64) ([]byte, stri
 	if referer != "" {
 		req.Header.Set("Referer", referer)
 	}
-	req.Header.Set("Accept", "image/avif,image/webp,image/png,image/jpeg,image/gif,image/*;q=0.8")
+	req.Header.Set("Accept", accept)
 
 	resp, err := imageHTTPClient.Do(req)
 	if err != nil {

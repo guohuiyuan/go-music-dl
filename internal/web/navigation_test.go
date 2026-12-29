@@ -972,6 +972,25 @@ func TestPlayerVolumeIconUsesCenteredLineBoxFreeLayout(t *testing.T) {
 	}
 }
 
+func TestKugouPlaylistShowsMissingMetadataWithoutInflatingImportCount(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.SetHTMLTemplate(newTestTemplate(t))
+	r.GET(RoutePrefix+"/playlist", func(c *gin.Context) {
+		songs := []model.Song{{ID: "one", Source: "kugou", Name: "One", Duration: 240}}
+		meta := importCollectionFromQuery(c, collectionContentPlaylist, "kugou", "cloudlist:42", "", len(songs))
+		applyImportCollectionFallback(meta, &model.Playlist{TrackCount: 3}, len(songs), "")
+		renderIndex(c, songs, nil, "", []string{"kugou"}, "", "playlist", "", "", "", false, "", meta)
+	})
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest("GET", RoutePrefix+"/playlist?track_count=60", nil))
+	for _, want := range []string{"酷狗歌单共 3 首，其中 2 首未返回曲目信息", `data-track-count="1"`} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+}
+
 func TestPlaylistDetailsUseLiveCountAndDisplayLabels(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()

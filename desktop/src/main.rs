@@ -159,7 +159,20 @@ fn main() -> wry::Result<()> {
         .unwrap();
 
     let mut web_context = WebContext::new(Some(webview_data_dir.clone()));
-    let builder = WebViewBuilder::new(&window)
+    // Wry's raw window handle path only supports Xlib on Linux. Embed in
+    // Tao's GTK container so GTK manages sizing and drawing on both backends.
+    #[cfg(target_os = "linux")]
+    let builder = {
+        use tao::platform::unix::WindowExtUnix;
+        use wry::WebViewBuilderExtUnix;
+        let container = window
+            .default_vbox()
+            .ok_or(wry::Error::UnsupportedWindowHandle)?;
+        WebViewBuilder::new_gtk(container)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let builder = WebViewBuilder::new(&window);
+    let builder = builder
         .with_web_context(&mut web_context)
         .with_new_window_req_handler(move |url| {
             if let Err(err) = open::that(&url) {
@@ -263,6 +276,9 @@ fn main() -> wry::Result<()> {
     let mut lyrics = lyrics_windows::Lyrics::new(&app_data_dir, event_loop.create_proxy());
 
     event_loop.run(move |event, _target, control_flow| {
+        // Linux has no platform-specific callbacks that otherwise capture the view.
+        #[cfg(target_os = "linux")]
+        let _keep_alive = &webview;
         *control_flow = ControlFlow::Wait;
 
         match event {

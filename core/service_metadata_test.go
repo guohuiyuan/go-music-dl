@@ -174,6 +174,8 @@ func TestEmbedSongMetadataPreservesFLACMetadataWhenAddingAlbum(t *testing.T) {
 		"album=Old Album",
 		"-metadata",
 		"genre=Jazz",
+		"-metadata",
+		"date=2001-03-04",
 		inPath,
 	)
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -184,7 +186,7 @@ func TestEmbedSongMetadataPreservesFLACMetadataWhenAddingAlbum(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadFile(source.flac): %v", err)
 	}
-	embedded, err := EmbedSongMetadata(audioData, &model.Song{Album: "New Album", Ext: "flac"}, "", nil, "")
+	embedded, err := EmbedSongMetadata(audioData, &model.Song{Album: "New Album", Ext: "flac", Extra: map[string]string{"year": "2020"}}, "", nil, "")
 	if err != nil {
 		t.Fatalf("EmbedSongMetadata() error = %v", err)
 	}
@@ -201,6 +203,9 @@ func TestEmbedSongMetadataPreservesFLACMetadataWhenAddingAlbum(t *testing.T) {
 	}
 	if metadata.Genre() != "Jazz" {
 		t.Fatalf("metadata genre = %q, want preserved Jazz", metadata.Genre())
+	}
+	if metadata.Year() != 2001 || metadata.Raw()["date"] != "2001-03-04" {
+		t.Fatalf("expected original full date, got %v", metadata.Raw())
 	}
 }
 
@@ -271,6 +276,7 @@ func TestEmbedSongMetadataSupportsFLACInMP4AndWebPCover(t *testing.T) {
 			Artist: "七分可可",
 			Album:  "最真的梦 (女声深情版)",
 			Ext:    "m4a",
+			Extra:  map[string]string{"release_date": "2005-06-07"},
 		},
 		"[00:01.00]test lyric",
 		coverData,
@@ -292,7 +298,7 @@ func TestEmbedSongMetadataSupportsFLACInMP4AndWebPCover(t *testing.T) {
 		"-v",
 		"error",
 		"-show_entries",
-		"stream=codec_name,codec_type:format_tags=title,artist,album,lyrics",
+		"stream=codec_name,codec_type:format_tags=title,artist,album,lyrics,date",
 		"-of",
 		"json",
 		outputPath,
@@ -328,6 +334,7 @@ func TestEmbedSongMetadataSupportsFLACInMP4AndWebPCover(t *testing.T) {
 		"artist": "七分可可",
 		"album":  "最真的梦 (女声深情版)",
 		"lyrics": "[00:01.00]test lyric",
+		"date":   "2005",
 	} {
 		if got := strings.TrimSpace(metadata.Format.Tags[key]); got != want {
 			t.Fatalf("format tag %s = %q, want %q; tags=%#v", key, got, want, metadata.Format.Tags)
