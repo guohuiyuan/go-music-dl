@@ -7156,7 +7156,13 @@ function closeDownloadRecordsModal() {
 }
 
 async function clearDownloadRecords() {
-  if (!confirm("确定清空所有下载记录？此操作不可撤销。")) return;
+  const confirmed = await confirmAppAction({
+    title: "清空下载记录",
+    message: "确定清空所有下载记录？此操作不可撤销。",
+    confirmLabel: "清空记录",
+    destructive: true,
+  });
+  if (!confirmed) return;
 
   try {
     const resp = await fetch(`${API_ROOT}/api/downloads/records`, { method: "DELETE" });
