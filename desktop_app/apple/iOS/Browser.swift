@@ -18,6 +18,8 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private var page: String?
     private var sequence = 0
     private var visible = true
+    private var lastPage: URL?
+    private var recovery: Task<Void, Never>?
     var destinations: [ObjectIdentifier: URL] = [:]
 
     init(playback: Playback) {
@@ -61,29 +63,76 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(background), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(foreground), name: UIApplication.didBecomeActiveNotification, object: nil)
-        loadHome()
+        Task { await load(server.home) }
     }
 
-    private func loadHome() {
+    private func load(_ url: URL) async {
+        await web.configuration.websiteDataStore.httpCookieStore.setCookie(server.cookie)
+        guard !Task.isCancelled else { return }
         page = nil
         spinner.startAnimating()
-        web.configuration.websiteDataStore.httpCookieStore.setCookie(server.cookie) { [weak self] in
+        web.load(server.request(url))
+    }
+
+    @objc private func background() {
+        visible = false
+        recovery?.cancel()
+        recovery = nil
+    }
+
+    @objc private func foreground() {
+        guard !visible else { return }
+        visible = true
+        recover()
+    }
+
+    private func recover() {
+        guard visible, recovery == nil else { return }
+        recovery = Task { [weak self] in
             guard let self else { return }
-            self.web.load(self.server.request(self.server.home))
+            let online = await server.resume()
+            guard !Task.isCancelled else { return }
+            guard online else {
+                recovery = nil
+                showFailure("无法连接本地服务")
+                return
+            }
+            for attempt in 0...2 {
+                if attempt > 0 {
+                    await load(attempt == 1 ? (lastPage ?? server.home) : server.home)
+                }
+                // A hung WebContent process may never call the JS completion.
+                for _ in 0..<30 {
+                    try? await Task.sleep(for: .milliseconds(200))
+                    guard !Task.isCancelled else { return }
+                    if !web.isLoading { break }
+                }
+                if await pageResponds() {
+                    guard !Task.isCancelled else { return }
+                    recovery = nil
+                    spinner.stopAnimating()
+                    sendState(includeQueue: true)
+                    return
+                }
+                guard !Task.isCancelled else { return }
+            }
+            recovery = nil
+            showFailure("页面恢复失败")
         }
     }
 
-    @objc private func background() { visible = false }
-    @objc private func foreground() {
-        visible = true
-        let health = server.home.appendingPathComponent("healthz")
-        URLSession.shared.dataTask(with: health) { [weak self] _, response, _ in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                if (response as? HTTPURLResponse)?.statusCode == 200 { self.sendState() }
-                else { self.showFailure("无法连接本地服务") }
-            }
-        }.resume()
+    private func pageResponds() async -> Bool {
+        guard let url = web.url, server.contains(url), !web.isLoading else { return false }
+        var alive: Bool?
+        web.evaluateJavaScript("!!document.body?.childElementCount") { value, _ in
+            alive = value as? Bool ?? false
+        }
+        for _ in 0..<10 {
+            if let alive { return alive }
+            if Task.isCancelled { break }
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        return false
     }
 
     fileprivate func receive(_ message: WKScriptMessage) {
@@ -145,8 +194,16 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { page = nil }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { spinner.stopAnimating() }
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { loadHome() }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        spinner.stopAnimating()
+        if let url = web.url, server.contains(url), !url.path.contains("/api/") {
+            lastPage = url
+        }
+    }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        page = nil
+        recover()
+    }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         webViewFailed(error)
     }
@@ -157,10 +214,11 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
         if (error as NSError).code != NSURLErrorCancelled { showFailure(error.localizedDescription) }
     }
     private func showFailure(_ message: String) {
+        guard visible, recovery == nil else { return }
         spinner.stopAnimating()
         guard presentedViewController == nil else { return }
         let alert = UIAlertController(title: "页面加载失败", message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "重试", style: .default) { [weak self] _ in self?.loadHome() })
+        alert.addAction(UIAlertAction(title: "重试", style: .default) { [weak self] _ in self?.recover() })
         present(alert, animated: true)
     }
 }

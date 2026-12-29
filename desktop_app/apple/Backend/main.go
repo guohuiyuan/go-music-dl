@@ -65,7 +65,7 @@ func configure(support, cache, documents string) (string, error) {
 	for key, value := range map[string]string{
 		"MUSIC_DL_CONFIG_DB":    filepath.Join(support, "settings.db"),
 		"MUSIC_DL_COOKIE_FILE":  filepath.Join(support, "cookies.json"),
-		"MUSIC_DL_FAVORITES_DB": filepath.Join(support, "data", "favorites.db"),
+		"MUSIC_DL_FAVORITES_DB": filepath.Join(support, "favorites.db"),
 		"TMPDIR":                cache,
 	} {
 		if err := os.Setenv(key, value); err != nil {

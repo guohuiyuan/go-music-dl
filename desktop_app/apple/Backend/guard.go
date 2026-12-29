@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -28,6 +30,7 @@ func restrictSettings(s *core.WebSettings, downloads string) {
 }
 
 func guard(host, token, downloads string) func(http.Handler) http.Handler {
+	fingerprint := sha256.Sum256([]byte(token))
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			origin := r.Header.Get("Origin")
@@ -36,7 +39,10 @@ func guard(host, token, downloads string) func(http.Handler) http.Handler {
 				return
 			}
 			path := strings.TrimPrefix(r.URL.Path, web.DefaultRoutePrefix)
-			if path != "/healthz" {
+			if path == "/healthz" {
+				w.Header().Set("X-MusicDL-Instance", hex.EncodeToString(fingerprint[:]))
+				w.Header().Set("Cache-Control", "no-store")
+			} else {
 				cookie, err := r.Cookie(sessionCookie)
 				if err != nil || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(token)) != 1 {
 					w.WriteHeader(http.StatusUnauthorized)
@@ -46,7 +52,7 @@ func guard(host, token, downloads string) func(http.Handler) http.Handler {
 				r.Header.Del("Cookie")
 			}
 			w.Header().Set("Content-Security-Policy", "script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'")
-			if strings.HasPrefix(path, "/videogen/") || path == "/render" || path == "/open_download_dir" || path == "/local_music/reveal" || (path == "/download" && r.URL.Query().Get("embed") == "1") {
+			if strings.HasPrefix(path, "/videogen/") || path == "/render" || (path == "/download" && r.URL.Query().Get("embed") == "1") {
 				unsupported(w)
 				return
 			}
@@ -90,7 +96,7 @@ func guard(host, token, downloads string) func(http.Handler) http.Handler {
 func unsupported(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusNotImplemented)
-	_, _ = io.WriteString(w, `{"error":"iOS 不支持外部工具或桌面文件操作，请使用原始音频和「文件」App。"}`)
+	_, _ = io.WriteString(w, `{"error":"iOS 不支持外部工具，请使用原始音频和「文件」App。"}`)
 }
 
 func readBody(w http.ResponseWriter, r *http.Request, value any) bool {

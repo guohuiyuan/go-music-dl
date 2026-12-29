@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import MusicDLCore
 
@@ -24,7 +25,7 @@ struct LocalServer {
         func directory(_ kind: FileManager.SearchPathDirectory) throws -> URL {
             try files.url(for: kind, in: .userDomainMask, appropriateFor: nil, create: true)
         }
-        let support = try directory(.applicationSupportDirectory).appendingPathComponent("MusicDL")
+        let support = try directory(.applicationSupportDirectory)
         let cache = try directory(.cachesDirectory).appendingPathComponent("MusicDL")
         let documents = try directory(.documentDirectory)
         guard let raw = MusicDLStart(support.path, cache.path, documents.path) else {
@@ -41,6 +42,23 @@ struct LocalServer {
             throw StartupFailure(message: "本地服务返回了无效的会话")
         }
         return LocalServer(home: home, cookie: cookie, support: support)
+    }
+
+    // Check the original server before sending a cookie to a recovered port.
+    func resume() async -> Bool {
+        MusicDLProbe()
+        let expected = SHA256.hash(data: Data(cookie.value.utf8)).map { String(format: "%02x", $0) }.joined()
+        var probe = URLRequest(url: home.appendingPathComponent("healthz"),
+                               cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1)
+        probe.httpShouldHandleCookies = false
+        for _ in 0..<6 {
+            if Task.isCancelled { return false }
+            if let (_, response) = try? await URLSession.shared.data(for: probe),
+               let http = response as? HTTPURLResponse, http.statusCode == 200,
+               http.value(forHTTPHeaderField: "X-MusicDL-Instance") == expected { return true }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        return false
     }
 
     func contains(_ url: URL) -> Bool {

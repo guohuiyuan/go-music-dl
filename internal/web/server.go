@@ -633,7 +633,7 @@ func StartWithOptions(port string, opts StartOptions) {
 func ServeEmbedded(listener *net.TCPListener, authenticate func(http.Handler) http.Handler) {
 	defer func() { _ = listener.Close() }()
 	addr := listener.Addr().(*net.TCPAddr)
-	if !addr.IP.IsLoopback() || authenticate == nil {
+	if !addr.IP.Equal(net.IPv4(127, 0, 0, 1)) || authenticate == nil {
 		return
 	}
 	startWithOptions(fmt.Sprint(addr.Port), StartOptions{DisableAuth: true, ListenHost: addr.IP.String()}, listener, authenticate)
@@ -851,7 +851,8 @@ func startWithOptions(port string, opts StartOptions, listener net.Listener, wra
 	}
 	var handler http.Handler = r
 	if wrap != nil {
-		handler = wrap(handler)
+		serveEmbeddedLoopback(wrap(handler), port, listener)
+		return
 	}
 	if err := http.Serve(listener, handler); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintf(os.Stderr, "Web server stopped with error: %v\n", err)

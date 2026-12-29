@@ -1,8 +1,10 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -36,7 +38,7 @@ func TestEmbeddedServer(t *testing.T) {
 	if busy, err := net.Listen("tcp4", "127.0.0.1:"+appshell.DefaultPort); err == nil {
 		defer busy.Close()
 	}
-	support := filepath.Join(root, "Library", "Application Support", "MusicDL")
+	support := filepath.Join(root, "Library", "Application Support")
 	docs := filepath.Join(root, "Documents")
 	boot := func() session {
 		s, err := start(support, filepath.Join(root, "Caches"), docs)
@@ -49,7 +51,9 @@ func TestEmbeddedServer(t *testing.T) {
 	if s != boot() || s.URL == appshell.AppURL(appshell.DefaultPort) || len(s.Token) != 64 {
 		t.Fatal("invalid session or port reuse")
 	}
-	if core.ConfigDBPath() != filepath.Join(support, "settings.db") || os.Getenv("MUSIC_DL_COOKIE_FILE") != filepath.Join(support, "cookies.json") {
+	if core.ConfigDBPath() != filepath.Join(support, "settings.db") ||
+		os.Getenv("MUSIC_DL_FAVORITES_DB") != filepath.Join(support, "favorites.db") ||
+		os.Getenv("MUSIC_DL_COOKIE_FILE") != filepath.Join(support, "cookies.json") {
 		t.Fatal("wrong storage paths")
 	}
 	cfg := core.GetWebSettings()
@@ -84,12 +88,19 @@ func TestEmbeddedServer(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer resp.Body.Close()
+		if path == "healthz" && resp.Header.Get("X-MusicDL-Instance") != fmt.Sprintf("%x", sha256.Sum256([]byte(s.Token))) {
+			t.Fatal("incorrect server fingerprint")
+		}
 		data, err := io.ReadAll(resp.Body)
 		if err != nil || resp.StatusCode != want {
 			t.Fatalf("%s: got %d want %d, %v", path, resp.StatusCode, want, err)
 		}
 		return string(data)
 	}
+	request("healthz", "", "", "", "", 200)
+	request("local_music/reveal", "{}", s.Token, strings.TrimSuffix(s.URL, "/music/"), "", 400)
+	request("open_download_dir", "{}", "", "", "", 401)
+	request("local_music/reveal", "{}", "", "", "", 401)
 	request("cookies", "", "", "", "", 401)
 	request("settings", "", "invalid", "", "", 401)
 	request("settings", "", s.Token, "https://example.com", "", 403)

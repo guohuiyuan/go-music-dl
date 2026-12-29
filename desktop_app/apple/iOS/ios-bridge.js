@@ -233,10 +233,8 @@
     }
     const style = document.createElement('style');
     style.textContent = `#desktop-lan-settings-section, #auth-float-form,
-      .download-dir-control, #vg-feature-export-video { display:none !important; }
+      #vg-feature-export-video { display:none !important; }
       .song-card .cover-wrapper { pointer-events:none; }`;
     document.head.appendChild(style);
-    const hint = document.getElementById('setting-download-dir-hint');
-    if (hint) hint.textContent = '原始音频和独立歌词保存在「文件 → 我的 iPhone / iPad → MusicDL → Downloads」。iOS 版不内嵌元数据，不支持视频生成。';
   }, { once: true });
 })();

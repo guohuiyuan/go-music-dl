@@ -2,6 +2,12 @@
 
 只生成 iPhone 和 iPad 应用（iOS 16+）。SwiftUI 管理应用生命周期，WKWebView 显示 Go 内嵌页面，AVPlayer 独立维护队列和系统媒体状态。无 macOS 客户端目标，不依赖 Android SDK。
 
+## 构建与验证
+
+推送到 main 或提交 PR 涉及 iOS、Go 核心或网页代码时，CI 自动运行后端、监听恢复、目录和播放桥接测试，再通过根目录脚本生成未签名 IPA。打包时检查归档完整性、应用标识、版本、后台音频、文件共享、可执行文件和网页桥接资源，并校验根目录 IPA 的 SHA-256。
+
+真机验证时用相同签名团队和应用标识覆盖安装，确认设置、Cookie 和收藏仍可用。播放时锁屏再返回，检查进度、队列和页面是否保留。若网页进程被回收，应先重载上次页面，失败后回首页。在设置和本地歌曲列表分别打开文件位置，确认系统选择器进入对应目录。
+
 ## Windows 远程构建
 
 在 GitHub Actions 的 **iOS IPA** 工作流中选择分支和构建目标，完成后下载 `music-dl-ios` 产物。也可执行 `gh workflow run ios.yml --ref main -f target=all`。
@@ -25,7 +31,7 @@ open desktop_app/apple/MusicDL.xcodeproj
 - `device` → `desktop_app/apple/build/music-dl-ios-unsigned.ipa`。同目录生成对应的 `.ipa.sha256` 校验文件。这是未签名真机包，**不能直接安装**。
 - `simulator` → `desktop_app/apple/build/music-dl-ios-simulator.zip`。解压后将 `MusicDL.app` 拖入已启动的模拟器，不能装在真机上。
 - `generate` 后在 Xcode 选择 `MusicDL-iOS` scheme。若上次只构建了单一平台，切换真机/模拟器前重新执行 `generate`。修改 Go 包或内嵌网页后也要重新生成。Xcode 工程和中间文件不入库，持久工程设置修改 `project.yml`。
-- 优先使用 `APP_VERSION`，未指定时从 GitHub Actions 的 `v1.2.3` 格式标签读取版本号，其余情况默认 `1.0.0`，`BUILD_NUMBER` 默认 Git 提交数。例：`APP_VERSION=1.2.0 BUILD_NUMBER=500 bash package_ios.sh device`。
+- 优先使用 `APP_VERSION`，未指定时从 GitHub Actions 的 `v1.2.3` 格式标签读取版本号，其余情况读取 `core/version.go` 的 `AppVersion`，`BUILD_NUMBER` 默认 Git 提交数。例：`APP_VERSION=1.2.0 BUILD_NUMBER=500 bash package_ios.sh device`。
 
 ### 本地签名与导出
 
@@ -42,6 +48,6 @@ bash package_ios.sh archive
 ## 运行方式与限制
 
 - `Scripts/build-core.sh` 按目标 SDK 构建 Go `c-archive`。只有模拟器的两种架构会用 `lipo` 合并，再由 Xcode 生成静态 `MusicDLCore.xcframework`。`Scripts/build-ios.sh` 生成 Xcode 工程并打包。[iOS 播放桥接](iOS/ios-bridge.js) 通过 WKWebView 传递播放命令并按页面标识接收状态，由 APlayer 显示播放状态。
-- Go 进程内服务优先绑定 `127.0.0.1:37777`，冲突时切换空闲端口。健康检查通过后加载 `/music/`，除健康检查外需会话 Cookie，不开启局域网监听。`MUSIC_DL_CONFIG_DB` 和 `MUSIC_DL_COOKIE_FILE` 指向 `Library/Application Support/MusicDL/` 下的 `settings.db` 和 `cookies.json`。
+- Go 进程内服务优先绑定 `127.0.0.1:37777`，冲突时切换空闲端口。健康检查通过后加载 `/music/`，除健康检查外需会话 Cookie，不开启局域网监听。沿用上游 `Library/Application Support/` 下的 `settings.db`、`cookies.json` 和 `favorites.db`。
 - 播放时支持后台音频、系统媒体键、蓝牙、控制中心和锁屏。开启“锁屏 / 蓝牙歌词”后，以 AVPlayer 时间同步 LRC，当前行显示为媒体标题。暂停、应用挂起或被终止后不保证下载继续执行。
-- 文件保存在 `Documents/Downloads`，可通过系统“文件”应用访问。支持原始音频、独立 LRC 和封面；不下载或启动外部 FFmpeg，不支持外部命令转码、嵌入元数据和生成视频。
+- 默认下载到 `Documents/Downloads`，可设置其他相对目录。“打开已保存的下载目录”和本地歌曲定位使用系统文件选择器，无法弹出时显示文件路径。支持原始音频、独立 LRC 和封面；不下载或启动外部 FFmpeg，不支持外部命令转码、嵌入元数据和生成视频。

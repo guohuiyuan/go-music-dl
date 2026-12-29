@@ -14,7 +14,7 @@ case "$mode" in
   *) echo 'Usage: bash Scripts/build-ios.sh [device|simulator|all|generate|archive]' >&2; exit 2 ;;
 esac
 [[ $(uname -s) == Darwin ]] || { echo 'Building iOS requires macOS and Xcode.' >&2; exit 1; }
-for tool in go xcodebuild xcodegen xcrun ditto; do
+for tool in go xcodebuild xcodegen xcrun ditto python3; do
   command -v "$tool" >/dev/null || { echo "Missing tool: $tool" >&2; exit 1; }
 done
 number=${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}
@@ -22,7 +22,9 @@ version=${APP_VERSION:-}
 if [[ -z "$version" && ${GITHUB_REF:-} =~ ^refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)([-+].*)?$ ]]; then
   version=${BASH_REMATCH[1]}
 fi
-version=${version:-1.0.0}
+if [[ -z "$version" ]]; then
+  version=$(awk -F'"' '/^const AppVersion = / {print $2; exit}' ../../core/version.go)
+fi
 [[ $number =~ ^[1-9][0-9]*$ && $version =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || {
   echo 'Expected positive BUILD_NUMBER and numeric APP_VERSION (e.g. 1.2.0)' >&2; exit 2;
 }
@@ -32,6 +34,28 @@ xcodegen generate --spec project.yml
 if [[ $mode == generate ]]; then exit 0; fi
 out="$PWD/build"
 root=$(cd ../.. && pwd)
+verify_package() {
+  python3 - "$1" "$2" "$IOS_APP_ID" "$version" "$number" <<'PY'
+import plistlib, sys, zipfile
+
+path, prefix, bundle_id, version, build = sys.argv[1:]
+with zipfile.ZipFile(path) as package:
+    bad = package.testzip()
+    if bad:
+        sys.exit(f"Corrupt entry: {bad}")
+    info = plistlib.loads(package.read(prefix + "Info.plist"))
+    for key, expected in {"CFBundleIdentifier": bundle_id, "CFBundleShortVersionString": version,
+                          "CFBundleVersion": build, "UIFileSharingEnabled": True,
+                          "LSSupportsOpeningDocumentsInPlace": True}.items():
+        if info.get(key) != expected:
+            sys.exit(f"Unexpected {key}: {info.get(key)} (expected {expected})")
+    if "audio" not in info.get("UIBackgroundModes", []):
+        sys.exit("Missing background audio mode")
+    for name in [info["CFBundleExecutable"], "ios-bridge.js"]:
+        if not package.getinfo(prefix + name).file_size:
+            sys.exit(f"Empty resource: {name}")
+PY
+}
 copy_packages() {
   cp "$@" "$root/"
   echo "Copied iOS packages to $root"
@@ -57,6 +81,7 @@ if [[ $mode == simulator || $mode == all ]]; then
     ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
   ditto -c -k --keepParent "$out/DerivedData/Build/Products/Debug-iphonesimulator/MusicDL.app" \
     "$stage/music-dl-ios-simulator.zip"
+  verify_package "$stage/music-dl-ios-simulator.zip" MusicDL.app/
   mv -f "$stage/music-dl-ios-simulator.zip" "$out/"
   copy_packages "$out/music-dl-ios-simulator.zip"
   echo "Simulator: $out/music-dl-ios-simulator.zip"
@@ -67,8 +92,10 @@ if [[ $mode == device || $mode == all ]]; then
   mkdir "$stage/Payload"
   ditto "$out/DerivedData/Build/Products/Release-iphoneos/MusicDL.app" "$stage/Payload/MusicDL.app"
   ditto -c -k --norsrc --keepParent "$stage/Payload" "$stage/music-dl-ios-unsigned.ipa"
+  verify_package "$stage/music-dl-ios-unsigned.ipa" Payload/MusicDL.app/
   (cd "$stage" && shasum -a 256 music-dl-ios-unsigned.ipa > music-dl-ios-unsigned.ipa.sha256)
   mv -f "$stage/music-dl-ios-unsigned.ipa" "$stage/music-dl-ios-unsigned.ipa.sha256" "$out/"
   copy_packages "$out/music-dl-ios-unsigned.ipa" "$out/music-dl-ios-unsigned.ipa.sha256"
+  (cd "$root" && shasum -a 256 -c music-dl-ios-unsigned.ipa.sha256)
   echo "Unsigned device package (requires signing): $out/music-dl-ios-unsigned.ipa"
 fi

@@ -321,6 +321,28 @@ func serveDesktopWithLANControl(handler http.Handler, port string) {
 	runDesktopListeners(handler, port, desiredLAN, rebindCh, probeCh, net.Listen)
 }
 
+// Keep the pre-bound socket on startup. Recovery may only bind that same
+// loopback address, never the LAN address or a different port.
+func serveEmbeddedLoopback(handler http.Handler, port string, initial net.Listener) {
+	probes := make(chan struct{}, 1)
+	desktopRuntime.mu.Lock()
+	desktopRuntime.probeCh = probes
+	desktopRuntime.mu.Unlock()
+	defer func() {
+		desktopRuntime.mu.Lock()
+		desktopRuntime.probeCh = nil
+		desktopRuntime.mu.Unlock()
+	}()
+	runDesktopListeners(handler, port, false, nil, probes, func(_, address string) (net.Listener, error) {
+		if initial != nil {
+			first := initial
+			initial = nil
+			return first, nil
+		}
+		return net.Listen("tcp4", address)
+	})
+}
+
 // ProbeDesktopListener coalesces iOS activation events without blocking UIKit.
 func ProbeDesktopListener() {
 	desktopRuntime.mu.Lock()

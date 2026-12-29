@@ -37,6 +37,7 @@ targets:
       - sdk: AVFoundation.framework
       - sdk: MediaPlayer.framework
       - sdk: WebKit.framework
+      - sdk: UniformTypeIdentifiers.framework
       - sdk: CoreFoundation.framework
       - sdk: Security.framework
       - sdk: SystemConfiguration.framework

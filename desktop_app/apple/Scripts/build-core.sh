@@ -17,6 +17,7 @@ slice() {
     go build -mod=readonly -trimpath -buildmode=c-archive -ldflags=-w \
       -o "$out/$target/libMusicDLCore.a" ./desktop_app/apple/Backend
   grep -q 'MusicDLStart(' "$out/$target/libMusicDLCore.h"
+  grep -q 'MusicDLProbe(' "$out/$target/libMusicDLCore.h"
   grep -q 'MusicDLFree(' "$out/$target/libMusicDLCore.h"
 }
 
