@@ -94,12 +94,6 @@
     Object.defineProperty(window, 'musicDlBluetoothLyricEnabled', {
       configurable: true, get: () => lyrics, set(value) { lyrics = !!value; change({ lyrics }); },
     });
-    const label = document.querySelector('label[for="setting-bluetooth-lyric"]');
-    const title = label?.querySelector('.setting-toggle-text');
-    if (title && label.nextElementSibling) {
-      title.textContent = '锁屏 / 蓝牙歌词';
-      label.nextElementSibling.textContent = '开启后，当前歌词将显示在系统媒体标题中，通知栏、锁屏和部分蓝牙设备均可看到。';
-    }
 
     function seek(seconds) {
       if (applying || !Number.isFinite(seconds)) return;
@@ -234,7 +228,35 @@
     });
   };
 
+  // The app only accepts paths relative to Documents. Keep the native
+  // Files action and remove desktop presets before the web settings bind.
   document.addEventListener('DOMContentLoaded', () => {
+    const dir = document.getElementById('setting-download-dir');
+    if (dir) {
+      dir.placeholder = 'Downloads';
+      const control = dir.closest('.download-dir-control');
+      if (control) {
+        control.style.gridTemplateColumns = 'minmax(0, 1fr)';
+        control.querySelector('select')?.remove();
+        control.querySelector('[onclick="pickDownloadFolder()"]')?.remove();
+      }
+      const hint = document.getElementById('setting-download-dir-hint');
+      if (hint) hint.textContent = '在「文件」App → 浏览 → 我的 iPhone/iPad → MusicDL 中查看。填写相对目录，例如 Downloads 或 Downloads/音乐。';
+    }
+
+    if (window.musicDlSetNormalization) {
+      const hint = document.getElementById('setting-normalize-playback-volume')
+        ?.closest('.setting-item')?.querySelector('.setting-hint');
+      if (hint) hint.textContent = '由原生播放器自动均衡音量，不支持分析的音源保持原音量。';
+    }
+
+    const label = document.querySelector('label[for="setting-bluetooth-lyric"]');
+    const title = label?.querySelector('.setting-toggle-text');
+    if (title && label.nextElementSibling) {
+      title.textContent = '锁屏 / 蓝牙歌词';
+      label.nextElementSibling.textContent = '开启后，当前歌词将显示在系统媒体标题中，控制中心、锁屏和部分蓝牙设备均可看到。';
+    }
+
     for (const key of ['embed-download', 'vg-export-video', 'vg-change-cover',
                        'vg-change-audio', 'vg-change-lyric']) {
       document.getElementById('setting-' + key)?.closest('.cookie-item')?.remove();

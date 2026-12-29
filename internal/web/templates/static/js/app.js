@@ -1664,10 +1664,10 @@ function applyWebSettings(settings, { keepQualityForm = false } = {}) {
   const dirInput = document.getElementById("setting-download-dir");
   if (dirInput) {
     dirInput.value = webSettings.downloadDir;
-    if (settings?.appDownloadDir && !settings.iosFiles) {
+    const preset = document.getElementById("setting-download-dir-preset");
+    if (settings?.appDownloadDir && preset) {
       const dir = settings.appDownloadDir;
-      const preset = document.getElementById("setting-download-dir-preset");
-      if (preset && !preset.querySelector("[data-app-default]")) {
+      if (!preset.querySelector("[data-app-default]")) {
         const option = new Option("系统默认：" + dir, dir);
         option.dataset.appDefault = "1";
         preset.options[0] = option;
@@ -1676,17 +1676,6 @@ function applyWebSettings(settings, { keepQualityForm = false } = {}) {
       dirInput.placeholder = dir;
       const hint = document.getElementById("setting-download-dir-hint");
       if (hint) hint.textContent = "默认目录为 " + dir + "。也可以填写其他有写入权限的音乐目录。";
-    }
-    if (settings?.iosFiles) {
-      dirInput.placeholder = "Downloads";
-      const control = dirInput.closest(".download-dir-control");
-      if (control) {
-        control.style.gridTemplateColumns = "minmax(0, 1fr)";
-        control.querySelector("select")?.remove();
-        control.querySelector('[onclick="pickDownloadFolder()"]')?.remove();
-      }
-      const hint = document.getElementById("setting-download-dir-hint");
-      if (hint) hint.textContent = "在「文件」App → 浏览 → 我的 iPhone/iPad → MusicDL 中查看。填写相对目录，例如 Downloads 或 Downloads/音乐。";
     }
   }
   bindDownloadDirPresetEvents();
@@ -1737,9 +1726,9 @@ function applyWebSettings(settings, { keepQualityForm = false } = {}) {
     "setting-normalize-playback-volume",
   );
   if (normalizeVolumeToggle) {
-    const unavailable = useIOSMediaPlayback && !window.musicDlAttachPlayer;
-    normalizeVolumeToggle.checked = !unavailable && !!webSettings.normalizePlaybackVolume;
-    if (unavailable) {
+    normalizeVolumeToggle.checked = !!webSettings.normalizePlaybackVolume;
+    if (useIOSMediaPlayback && !window.musicDlSetNormalization) {
+      normalizeVolumeToggle.checked = false;
       normalizeVolumeToggle.disabled = true;
       const hint = normalizeVolumeToggle
         .closest(".setting-item")
@@ -7786,6 +7775,7 @@ async function saveCookies() {
   }
   const webPageSizeInput = document.getElementById("setting-web-page-size");
   const cliPageSizeInput = document.getElementById("setting-cli-page-size");
+  const normalizeVolumeToggle = document.getElementById("setting-normalize-playback-volume");
   const previousSearchFilters = {
     filterVersionKeywords: webSettings.filterVersionKeywords,
     versionFilterKeywords: webSettings.versionFilterKeywords,
@@ -7912,8 +7902,8 @@ async function saveCookies() {
         ? !!document.getElementById("setting-lan-control-enabled").checked
         : webSettings.lanControlEnabled,
       normalizePlaybackVolume:
-        (!useIOSMediaPlayback || window.musicDlAttachPlayer) && document.getElementById("setting-normalize-playback-volume")
-          ? !!document.getElementById("setting-normalize-playback-volume").checked
+        normalizeVolumeToggle && !normalizeVolumeToggle.disabled
+          ? normalizeVolumeToggle.checked
           : webSettings.normalizePlaybackVolume,
     });
   } catch (error) {
