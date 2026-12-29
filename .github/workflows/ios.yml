@@ -5,7 +5,6 @@ on:
     paths:
       - '.github/workflows/ios.yml'
       - 'desktop_app/apple/**'
-      - 'desktop_app/android/src/test/player.test.cjs'
       - 'core/**'
       - 'internal/**'
       - 'package_ios.sh'
@@ -16,7 +15,6 @@ on:
     paths:
       - '.github/workflows/ios.yml'
       - 'desktop_app/apple/**'
-      - 'desktop_app/android/src/test/player.test.cjs'
       - 'core/**'
       - 'internal/**'
       - 'package_ios.sh'
@@ -56,9 +54,6 @@ jobs:
       - name: Test iOS web settings and playback
         run: |
           node --test internal/web/testdata/ios_playback.test.cjs internal/web/testdata/ios_settings.test.cjs
-          cd desktop_app/android
-          npm install --prefix build/web-test --no-save --ignore-scripts jsdom@26.1.0
-          node --test src/test/player.test.cjs
       - name: Install XcodeGen
         run: brew list --versions xcodegen || brew install xcodegen
       - name: Build iOS package
