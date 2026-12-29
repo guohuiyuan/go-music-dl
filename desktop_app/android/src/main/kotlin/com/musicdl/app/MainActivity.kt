@@ -1,0 +1,205 @@
+package com.musicdl.app
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.WindowInsets
+import android.webkit.*
+import android.widget.FrameLayout
+import android.widget.ProgressBar
+import android.widget.Toast
+import android.window.OnBackInvokedDispatcher
+
+class MainActivity : Activity() {
+    private lateinit var web: WebView
+    private lateinit var progress: ProgressBar
+    private var origin: Uri? = null
+    private var chooser: ValueCallback<Array<Uri>>? = null
+    private val bridge by lazy { PlayerBridge(web) }
+    private val downloads by lazy { Downloads(this) }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        val root = FrameLayout(this)
+        if (Build.VERSION.SDK_INT >= 30) {
+            if (Build.VERSION.SDK_INT < 35) window.setDecorFitsSystemWindows(false)
+            root.setOnApplyWindowInsetsListener { view, insets ->
+                val edges = insets.getInsets(WindowInsets.Type.systemBars() or
+                    WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+                view.setPadding(edges.left, edges.top, edges.right, edges.bottom)
+                WindowInsets.CONSUMED
+            }
+        }
+        web = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            webViewClient = PageClient()
+            webChromeClient = ChromeClient()
+            setDownloadListener { url, _, _, _, _ ->
+                if (local(Uri.parse(url))) downloads.save(url)
+            }
+        }
+        progress = ProgressBar(this)
+        root.addView(web, FrameLayout.LayoutParams(-1, -1))
+        root.addView(progress, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        setContentView(root)
+        if (Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
+        }
+        startServer()
+    }
+
+    private fun startServer() {
+        progress.visibility = View.VISIBLE
+        Backend.start(this) { result ->
+            if (isFinishing || isDestroyed) return@start
+            result.onSuccess { url ->
+                val uri = Uri.parse(url)
+                origin = uri.takeIf { it.scheme == "http" && it.host == "127.0.0.1" && it.port > 0 }
+                if (origin != null && !bridge.install(uri)) {
+                    toast("请更新 Android System WebView 以启用原生后台播放，目前使用网页播放器")
+                }
+                web.loadUrl(url) // Includes the Go startup diagnostic page on timeout.
+            }.onFailure { showError(it.message ?: "无法加载本地服务") }
+        }
+    }
+
+    private fun local(uri: Uri) = origin?.let { uri.scheme == it.scheme && uri.authority == it.authority } == true
+
+    private fun showError(message: String) {
+        progress.visibility = View.GONE
+        AlertDialog.Builder(this).setTitle("MusicDL 启动失败").setMessage(message)
+            .setPositiveButton("重试") { _, _ -> startServer() }
+            .setNegativeButton("关闭") { _, _ -> finish() }.show()
+    }
+
+    private inner class PageClient : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val uri = request.url
+            if (local(uri)) {
+                // Catch explicit exports before WebView requests the file, otherwise
+                // DownloadListener would fetch and process the same song a second time.
+                if (uri.lastPathSegment in setOf("download", "download_lrc", "download_cover") &&
+                    uri.getQueryParameter("stream") != "1" && uri.getQueryParameter("save_local") != "1") {
+                    downloads.save(uri.toString())
+                    return true
+                }
+                return false
+            }
+            if (!request.isForMainFrame) return true
+            if (origin == null) {
+                startServer() // Retry link on appshell.StartupErrorDataURL.
+            } else if (uri.toString() == "musicdl://downloads" && request.hasGesture() && local(Uri.parse(view.url.orEmpty()))) {
+                downloads.settings()
+            } else if (uri.scheme in listOf("https", "http") && request.hasGesture()) {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, uri))
+                } catch (_: ActivityNotFoundException) {
+                    toast("没有可用的浏览器")
+                }
+            }
+            return true
+        }
+
+        override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+            bridge.resetPage()
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            progress.visibility = View.GONE
+            if (!local(Uri.parse(url))) return
+            // Add one native settings entry to the embedded page only, not the shared Web UI.
+            view.evaluateJavascript("""
+                (() => {
+                  const panel = document.getElementById('settings-panel-download');
+                  if (!panel || document.getElementById('android-downloads')) return;
+                  const link = document.createElement('a');
+                  link.id = 'android-downloads';
+                  link.className = 'btn-pill';
+                  link.href = 'musicdl://downloads';
+                  link.textContent = 'Android 存储权限与 FFmpeg';
+                  panel.prepend(link);
+                })()
+            """.trimIndent(), null)
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (request.isForMainFrame && local(request.url)) showError(error.description.toString())
+        }
+    }
+
+    private inner class ChromeClient : WebChromeClient() {
+        override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+            if (!local(Uri.parse(view.url.orEmpty()))) return false
+            chooser?.onReceiveValue(null)
+            chooser = callback
+            try {
+                startActivityForResult(params.createIntent(), PICK_FILES)
+            } catch (_: ActivityNotFoundException) {
+                chooser = null
+                callback.onReceiveValue(null)
+                toast("没有可用的文件选择器")
+            }
+            return true
+        }
+    }
+
+    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        super.onActivityResult(code, result, data)
+        when (code) {
+            PICK_FILES -> {
+                val files = WebChromeClient.FileChooserParams.parseResult(result, data)
+                chooser?.onReceiveValue(files?.filter { it.scheme == "content" }?.toTypedArray())
+                chooser = null
+            }
+            Downloads.STORAGE -> downloads.settings()
+            Downloads.SAVE -> downloads.saveTo(if (result == RESULT_OK) data?.data else null)
+        }
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code == Downloads.STORAGE) downloads.settings()
+    }
+
+    internal fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+    private fun back() {
+        if (web.canGoBack()) web.goBack() else finish()
+    }
+
+    @Deprecated("Used on Android 12 and below")
+    override fun onBackPressed() = back()
+
+    override fun onStart() {
+        super.onStart()
+        bridge.visibility(true)
+    }
+
+    override fun onStop() {
+        bridge.visibility(false)
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        bridge.close()
+        chooser?.onReceiveValue(null)
+        downloads.cancel()
+        web.stopLoading()
+        (web.parent as? FrameLayout)?.removeView(web)
+        web.destroy()
+        super.onDestroy()
+    }
+
+    private companion object { const val PICK_FILES = 1 }
+}

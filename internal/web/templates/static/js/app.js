@@ -9150,6 +9150,7 @@ try {
   console.warn("[music-dl] APlayer 初始化失败，播放器功能不可用:", error);
 }
 
+if (ap) window.musicDlAttachPlayer?.(ap);
 window.ap = ap;
 
 let scheduledPlayback = null;

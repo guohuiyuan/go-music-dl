@@ -1,0 +1,45 @@
+# MusicDL for iOS / iPadOS
+
+只生成 iPhone 和 iPad 应用（iOS 16+）。SwiftUI 管理应用生命周期，WKWebView 显示 Go 内嵌页面，AVPlayer 独立维护队列和系统媒体状态。无 macOS 客户端目标，不依赖 Android SDK。
+
+## Windows 远程构建
+
+安装 GitHub CLI 并执行 `gh auth login`。在仓库根目录运行 `package_ios.bat [device|simulator|all] [分支或标签]`，默认构建当前分支的真机未签名 IPA。例：`package_ios.bat all main`。脚本只触发 GitHub Actions，不提交本地文件；确保 `.github/workflows/ios.yml` 已在默认分支上，目标分支或标签包含完整构建代码。运行结束后在 Actions → iOS IPA 下载 `music-dl-ios` 产物。
+
+## Mac 本地构建
+
+默认应用标识为 `com.guohuiyuan.musicdl`。本地通过环境变量 `IOS_APP_ID` 覆盖，GitHub Actions 读取同名仓库变量。覆盖安装时请沿用原标识及签名团队。
+
+需要 macOS、完整 Xcode（已选择开发者目录和 iOS SDK）、Go（见仓库 `go.mod`）、Git、XcodeGen。首次安装可用 `brew install xcodegen`。从**仓库根目录**执行：
+
+```bash
+bash package_ios.sh                 # 默认 device，仅编译真机 arm64
+bash package_ios.sh simulator       # 模拟器 arm64 + x86_64
+bash package_ios.sh all             # 两类产物
+bash package_ios.sh generate        # 生成全架构 XCFramework 和 Xcode 工程，不打包
+open desktop_app/apple/MusicDL.xcodeproj
+```
+
+- `device` → `desktop_app/apple/build/music-dl-ios-unsigned.ipa`。同目录生成对应的 `.ipa.sha256` 校验文件。这是未签名真机包，**不能直接安装**。
+- `simulator` → `desktop_app/apple/build/music-dl-ios-simulator.zip`。解压后将 `MusicDL.app` 拖入已启动的模拟器，不能装在真机上。
+- `generate` 后在 Xcode 选择 `MusicDL-iOS` scheme。若上次只构建了单一平台，切换真机/模拟器前重新执行 `generate`。修改 Go 包或内嵌网页后也要重新生成。Xcode 工程和中间文件不入库，持久工程设置修改 `project.yml`。
+- 优先使用 `APP_VERSION`，未指定时从 GitHub Actions 的 `v1.2.3` 格式标签读取版本号，其余情况默认 `1.0.0`，`BUILD_NUMBER` 默认 Git 提交数。例：`APP_VERSION=1.2.0 BUILD_NUMBER=500 bash package_ios.sh device`。
+
+### 本地签名与导出
+
+使用自己的证书、团队、Bundle ID 和与分发渠道匹配的 ExportOptions.plist。先在 Xcode 登录对应开发账号，再执行：
+
+```bash
+TEAM_ID=YOUR_TEAM_ID IOS_APP_ID=com.example.musicdl \
+EXPORT_OPTIONS="$HOME/private/ExportOptions.plist" \
+bash package_ios.sh archive
+```
+
+输出 `build/MusicDL.xcarchive` 和 `build/export/`。脚本开启自动签名，允许 Xcode 更新对应的描述文件。GitHub Actions 的 **iOS IPA** 工作流仅提供未签名真机包或模拟器包，无需 Apple 证书，不执行模拟器测试、签名或上传 TestFlight。推送 `v*` 标签时，由 `release.yml` 调用真机打包并将未签名 IPA 附加到对应 Release。
+
+## 运行方式与限制
+
+- `Scripts/build-core.sh` 按目标 SDK 构建 Go `c-archive`。只有模拟器的两种架构会用 `lipo` 合并，再由 Xcode 生成静态 `MusicDLCore.xcframework`。`Scripts/build-ios.sh` 生成 Xcode 工程并打包。[iOS 播放桥接](iOS/ios-bridge.js) 通过 WKWebView 传递播放命令并按页面标识接收状态，由 APlayer 显示播放状态。
+- Go 进程内服务优先绑定 `127.0.0.1:37777`，冲突时切换空闲端口。健康检查通过后加载 `/music/`，除健康检查外需会话 Cookie，不开启局域网监听。`MUSIC_DL_CONFIG_DB` 和 `MUSIC_DL_COOKIE_FILE` 指向 `Library/Application Support/MusicDL/` 下的 `settings.db` 和 `cookies.json`。
+- 播放时支持后台音频、系统媒体键、蓝牙、控制中心和锁屏。开启“锁屏 / 蓝牙歌词”后，以 AVPlayer 时间同步 LRC，当前行显示为媒体标题。暂停、应用挂起或被终止后不保证下载继续执行。
+- 文件保存在 `Documents/Downloads`，可通过系统“文件”应用访问。支持原始音频、独立 LRC 和封面；不下载或启动外部 FFmpeg，不支持外部命令转码、嵌入元数据和生成视频。

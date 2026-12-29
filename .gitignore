@@ -24,6 +24,7 @@ extra-release-assets/
 desktop_app/ffmpeg/android/
 __debug_bin*
 *.keystore
+*.jks
 *.keystore.base64
 .env
 .tmp-gogio-internal/

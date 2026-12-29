@@ -1,0 +1,52 @@
+name: MusicDL
+options:
+  deploymentTarget:
+    iOS: '16.0'
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: '5.0'
+    TARGETED_DEVICE_FAMILY: '1,2'
+    SUPPORTS_MACCATALYST: NO
+    SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+    SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+    SWIFT_INCLUDE_PATHS: '$(inherited) "$(SRCROOT)/Headers"'
+    MARKETING_VERSION: '1.0.0'
+    CURRENT_PROJECT_VERSION: '1'
+targets:
+  MusicDL:
+    platform: iOS
+    type: application
+    sources:
+      - path: iOS
+        excludes: [Info.plist, ios-bridge.js]
+      - path: iOS/ios-bridge.js
+        buildPhase: resources
+    settings:
+      base:
+        IOS_APP_ID: com.guohuiyuan.musicdl
+        PRODUCT_BUNDLE_IDENTIFIER: "$(IOS_APP_ID)"
+        INFOPLIST_FILE: iOS/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_DEBUG_DYLIB: NO
+        CODE_SIGN_STYLE: Automatic
+    dependencies:
+      - framework: build/MusicDLCore.xcframework
+        embed: false
+      - sdk: AVFoundation.framework
+      - sdk: MediaPlayer.framework
+      - sdk: WebKit.framework
+      - sdk: CoreFoundation.framework
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: libresolv.tbd
+schemes:
+  MusicDL-iOS:
+    build:
+      targets:
+        MusicDL: all
+    run:
+      config: Debug
+    archive:
+      config: Release

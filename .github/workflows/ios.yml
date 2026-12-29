@@ -1,83 +1,43 @@
-name: Build iOS unsigned IPA
+name: iOS IPA
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/ios.yml'
-      - 'desktop_app/**'
-      - 'core/version.go'
-      - 'tools/gio-cmd/**'
-      - 'internal/**'
-      - 'package_ios.sh'
-      - 'go.mod'
-      - 'go.sum'
-  push:
-    branches:
-      - main
-    paths:
-      - '.github/workflows/ios.yml'
-      - 'desktop_app/**'
-      - 'core/version.go'
-      - 'tools/gio-cmd/**'
-      - 'internal/**'
-      - 'package_ios.sh'
-      - 'go.mod'
-      - 'go.sum'
+    inputs:
+      target:
+        description: device 为未签名 IPA，simulator 为模拟器应用
+        type: choice
+        options: [device, simulator, all]
+        default: device
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
-  build-ios-unsigned:
-    name: Build unsigned iOS IPA
-    # macos-14 was retired on 2026-11-02. Keep an explicit supported image
-    # instead of macos-latest so an image rollout cannot silently change Xcode.
+  ios:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 60
+    env:
+      TARGET: ${{ inputs.target || 'device' }}
+      IOS_APP_ID: ${{ vars.IOS_APP_ID || 'com.guohuiyuan.musicdl' }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
+          persist-credentials: false
+      - uses: actions/setup-go@v5
         with:
-          go-version: '1.25'
-
-      - name: Show build environment
-        run: |
-          echo "Xcode: $(xcodebuild -version | head -n 1)"
-          echo "Go: $(go version)"
-          echo "SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
-
-      - name: Check iOS audio routing and bundle metadata
-        run: |
-          node --test internal/web/testdata/ios_playback.test.cjs internal/web/testdata/ios_settings.test.cjs
-          (cd tools/gio-cmd && GOWORK=off go test ./gogio -run '^TestIOSBundleMetadata$')
-
-      - name: Test WebView recovery after backgrounding
-        run: |
-          clang -std=c11 -Wall -Wextra -Werror desktop_app/testdata/webresume_test.c -o "$RUNNER_TEMP/webresume_test"
-          "$RUNNER_TEMP/webresume_test"
-
-      - name: Build unsigned iOS package
-        env:
-          IOS_UNSIGNED_ONLY: "1"
-          IOS_APP_ID: ${{ vars.IOS_APP_ID || 'com.guohuiyuan.musicdl' }}
-        run: |
-          chmod +x package_ios.sh
-          ./package_ios.sh
-
-      - name: Verify IPA and checksum
-        run: |
-          ls -lh music-dl-ios-unsigned.ipa music-dl-ios-unsigned.ipa.sha256
-          shasum -a 256 -c music-dl-ios-unsigned.ipa.sha256
-          unzip -tq music-dl-ios-unsigned.ipa
-
-      - name: Upload unsigned IPA
-        uses: actions/upload-artifact@v4
+          go-version-file: go.mod
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build iOS package
+        run: bash package_ios.sh "$TARGET"
+      - uses: actions/upload-artifact@v4
         with:
-          name: music-dl-ios-unsigned
+          name: music-dl-ios
+          if-no-files-found: error
+          compression-level: 0
           path: |
-            music-dl-ios-unsigned.ipa
-            music-dl-ios-unsigned.ipa.sha256
-          retention-days: 30
+            desktop_app/apple/build/music-dl-ios-unsigned.ipa
+            desktop_app/apple/build/music-dl-ios-unsigned.ipa.sha256
+            desktop_app/apple/build/music-dl-ios-simulator.zip

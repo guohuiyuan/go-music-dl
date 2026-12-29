@@ -12,14 +12,13 @@ music-dl.exe
 *.apk
 *.exe
 *.idsig
-gogio-local.exe
 tmp-music-dl*
 
 # Downloads
 downloads/
 data/
 desktop/
-desktop_app/ffmpeg/
+desktop_app/
 screenshots/
 
 # Sensitive files
