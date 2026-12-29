@@ -30,6 +30,9 @@ class MainActivity : Activity() {
             packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
             intent.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
     }
+    private val androidUI by lazy {
+        assets.open("android-ui.js").bufferedReader().use { it.readText() }
+    }
     private val bridge by lazy { PlayerBridge(web) }
     private val downloads by lazy { Downloads(this) }
 
@@ -134,19 +137,7 @@ class MainActivity : Activity() {
             progress.visibility = View.GONE
             if (!local(Uri.parse(url))) return
             restoreTVFocus()
-            // Add one native settings entry to the embedded page only, not the shared Web UI.
-            view.evaluateJavascript("""
-                (() => {
-                  const panel = document.getElementById('settings-panel-download');
-                  if (!panel || document.getElementById('android-downloads')) return;
-                  const link = document.createElement('a');
-                  link.id = 'android-downloads';
-                  link.className = 'btn-pill';
-                  link.href = 'musicdl://downloads';
-                  link.textContent = 'Android 存储权限与 FFmpeg';
-                  panel.prepend(link);
-                })()
-            """.trimIndent(), null)
+            view.evaluateJavascript(androidUI, null)
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
