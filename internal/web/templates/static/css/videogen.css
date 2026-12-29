@@ -312,11 +312,19 @@
     /* 采用 GPU 硬件加速的裁剪遮罩，完美切口 */
     -webkit-clip-path: inset(0 calc(100% - var(--karaoke-progress)) 0 0);
     clip-path: inset(0 calc(100% - var(--karaoke-progress)) 0 0);
-    transition: clip-path 72ms linear, -webkit-clip-path 72ms linear;
-    will-change: clip-path;
 }
 
-.vg-word.is-active {
+/* Only the current row needs per-word clipping; past rows are fully filled. */
+.vg-line:not(.active):not(.played) .vg-word-fill {
+    display: none;
+}
+
+.vg-line.played .vg-word-fill {
+    -webkit-clip-path: none;
+    clip-path: none;
+}
+
+.vg-line.active .vg-word.is-active {
     transform: translateY(-1px);
     filter: none;
 }

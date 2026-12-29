@@ -35,3 +35,35 @@ cd desktop_app/apple/build
 ```
 
 默认应为 `com.guohuiyuan.musicdl`。用 `IOS_APP_ID=com.example.musicdl` 前缀重跑构建检查覆盖值。CI 读取同名仓库变量。模拟器验证首次启动、搜索与播放，真机使用原团队和原标识签名后覆盖安装，确认设置、收藏、下载文件和锁屏控制。签名导出见 [iOS 说明](../desktop_app/apple/README.md)。
+
+# 第二批 · 共享歌词同步
+
+在第一批上追加。原生播放器时钟根据实际倍速插值，在暂停、缓冲或跳转时重新校准。浮动歌词和详情歌词按需刷新，页面隐藏时暂停渲染。无需更改歌词文件格式或数据库。
+
+## 构建和自动验证
+
+复用第一批安装的 jsdom。在仓库根目录执行，Windows 跨盘环境沿用前文临时目录设置。
+
+```sh
+go build ./...
+go test ./...
+node --check internal/web/templates/static/js/app.js
+node --check internal/web/templates/static/js/videogen.js
+node --test internal/web/source_selection.test.cjs
+cd desktop_app/android
+node --test src/test/player.test.cjs
+bash gradlew -Pabi=arm64-v8a -PwithFFmpeg=true testDebugUnitTest exportDebugApks
+cd ../..
+bash package_ios.sh all
+```
+
+最后一行在 macOS 上执行。播放器测试共 8 项，覆盖两端桥接、队列、播放控制、歌词同步、iOS 页面隔离与音量控制。Go 测试包含上游 .elrc 导出和增强歌词回归用例。
+
+## 手动回归
+
+用同一份本地音频和已知时间戳的普通及逐字歌词，在独立 Web、桌面、Android 和 iOS 上分别检查。
+
+1. 在两行中间暂停再播放，切换 0.5、1、2 倍速，确认高亮随播放位置变化，缓冲和暂停时停止。
+2. 跨多行前进再回退，检查详情页已唱字、浮动行与进度条同步。切到无歌词歌曲后不残留上一首内容。
+3. 隐藏页面再恢复，检查首帧定位。锁屏切歌后回到前台，检查队列与歌词一致。
+4. 切换 .elrc 保存选项并导出，核对文件名和内容，确认播放及桌面歌词显示不受影响。

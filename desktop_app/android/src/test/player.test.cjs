@@ -10,6 +10,8 @@ function setup(t, ios = false) {
   const dom = new JSDOM('<div id="aplayer"></div>', {url: 'http://127.0.0.1:37777/music/',
     runScripts:'outside-only', virtualConsole: new VirtualConsole().on('jsdomError', e => { throw e; })});
   const w = dom.window;
+  let now = 0;
+  w.performance.now = () => now;
   t.after(() => w.close());
   // APlayer fetches sidecar lyrics when switching tracks.
   w.XMLHttpRequest = class { open() {} send() {} };
@@ -37,7 +39,7 @@ function setup(t, ios = false) {
     if (ios) w.MusicDLNative(origin, value);
     else w.MusicDLNative.onmessage({ data: JSON.stringify(value) });
   };
-  return { w, ap: w.ap, out, reply };
+  return { w, ap: w.ap, out, reply, source, advance: ms => { now += ms; } };
 }
 
 test('real APlayer: one native operation, no HTML source, seek, remote skip/pause without feedback', async t => {
@@ -116,6 +118,127 @@ test('click before service connection, stale replies, media keys and playback se
   await tick();
   assert.equal(out.at(-1).speed, 1.5);
   assert.equal(out.at(-1).mode, 2);
+});
+
+test('native clock interpolates at the actual speed, corrects jitter and stops on stalls', async t => {
+  const { ap, reply, advance, out, w } = setup(t);
+  reply({ queue: [song(1), song(2)], position: 10000 });
+  await tick();
+  const sent = out.length;
+  const at = seconds => assert.ok(Math.abs(ap.audio.currentTime - seconds) < 1e-6,
+    `expected ${seconds}, got ${ap.audio.currentTime}`);
+  for (let i = 1; i <= 5; i++) { advance(100); at(10 + i / 10); }
+  reply({ position: 10470 }); // Late delivery should not rewind the highlight.
+  at(10.5);
+  advance(250); at(10.72);
+  reply({ position: 10720, speed: 1.5 });
+  advance(200); at(11.02);
+  reply({ position: 11030, playing: false });
+  advance(600); at(11.03);
+  reply({ position: 11030, speed: 0.5 });
+  advance(200); at(11.13);
+  reply({ index: 1, position: 0 });
+  advance(200); at(0.2);
+  advance(30000); at(1.5); // No unbounded drift while the bridge is suspended.
+  reply({ index: 1, position: 30200 });
+  at(30.2);
+  assert.equal(out.length, sent);
+  ap.audio.playbackRate = 2;
+  ap.audio.dispatchEvent(new w.Event('ratechange'));
+  advance(100); at(30.4);
+  ap.seek(45);
+  advance(100); at(45);
+  await tick();
+  reply({ index: 1, position: 45000, speed: 2 });
+  advance(100); at(45.2);
+  ap.pause();
+  advance(200); at(45.2);
+  await tick();
+  reply({ index: 1, position: 179900 });
+  advance(300); at(180);
+});
+
+test('plain LRC advances between native snapshots and cancels its next line on pause', t => {
+  const { ap, w, reply, advance } = setup(t, true);
+  Object.defineProperty(w.document, 'hidden', { value: false });
+  reply({ queue: [song(1)] });
+  ap.lrc.current = ap.lrc.parse('[00:00.00]first\n[00:00.20]second\n[00:00.40]third');
+  ap.lrc.index = 0;
+  ap.lrc.container.innerHTML = '<p class="aplayer-lrc-current">first</p><p>second</p><p>third</p>';
+  const timers = [];
+  w.setTimeout = (fn, ms) => timers.push({ fn, ms });
+  w.clearTimeout = id => { if (id) timers[id - 1] = null; };
+  reply({ position: 0, speed: 2 });
+  assert.equal(timers[0].ms, 100);
+  advance(100); timers[0].fn();
+  assert.equal(ap.lrc.index, 1);
+  assert.equal(timers[1].ms, 100);
+  reply({ position: 200, playing: false, play: false });
+  assert.equal(timers[1], null);
+});
+
+const sample = '[00:01.00]one[00:01.50]two\n[00:02.00]three[00:02.50]four\n[00:03.00]end';
+function lyricsPage(t) {
+  const ctx = setup(t);
+  const { w, source } = ctx;
+  ctx.reply({ queue: [song(1)], position: 1100 });
+  const script = source.slice(source.indexOf('const KaraokeLyrics ='), source.indexOf('// APlayer Config.'));
+  w.eval('const ap = window.ap, floatingLyricsEnabled = () => true, playbackLyricsEnabled = floatingLyricsEnabled, escapeHTML = String;' + script);
+  w.fetch = async () => ({ ok: true, text: async () => sample });
+  let frame = 0, pending = new Map();
+  Object.defineProperty(w.document, 'hidden', { value: false, writable: true });
+  w.requestAnimationFrame = fn => { pending.set(++frame, fn); return frame; };
+  w.cancelAnimationFrame = id => pending.delete(id);
+  return { ...ctx, pending, draw() {
+    const callbacks = [...pending.values()];
+    pending.clear();
+    callbacks.forEach(fn => fn());
+  } };
+}
+
+test('floating lyrics render one row, repaint only changed words and suspend when hidden', async t => {
+  const { w, reply, advance, pending, draw } = lyricsPage(t);
+  const doc = w.document;
+  await w.KaraokeLyrics.load({ raw_lrc: 'lyrics' });
+  const words = doc.querySelectorAll('.karaoke-word');
+  assert.equal(words.length, 2);
+  assert.equal(words[0].style.getPropertyValue('--karaoke-progress'), '20.000%');
+  const observer = new w.MutationObserver(() => {});
+  observer.observe(doc.querySelector('.karaoke-lyrics-body'), { attributes: true, subtree: true });
+  advance(100); draw();
+  assert.equal(words[0].style.getPropertyValue('--karaoke-progress'), '40.000%');
+  assert.deepEqual(observer.takeRecords().map(r => r.target), [words[0]]);
+  w.KaraokeLyrics.onTimeUpdate();
+  assert.equal(observer.takeRecords().length, 0);
+  doc.hidden = true;
+  doc.dispatchEvent(new w.Event('visibilitychange'));
+  assert.equal(pending.size, 0);
+  reply({ position: 2200 });
+  doc.hidden = false;
+  doc.dispatchEvent(new w.Event('visibilitychange'));
+  assert.equal(doc.querySelector('.karaoke-group').dataset.index, '1');
+  assert.equal(pending.size, 1);
+  reply({ position: 0 }); draw();
+  assert.equal(doc.querySelector('.karaoke-group'), null);
+  w.KaraokeLyrics.hide();
+  assert.equal(pending.size, 0);
+});
+
+test('detail lyrics mark crossed rows and restore word progress after reverse seeks', t => {
+  const { w } = lyricsPage(t);
+  w.HTMLElement.prototype.scrollIntoView = () => {};
+  w.document.body.insertAdjacentHTML('beforeend', '<div id="vg-lyrics"></div>');
+  w.eval(fs.readFileSync('../../internal/web/templates/static/js/videogen.js', 'utf8'));
+  w.VideoGen.parseAndSetLyrics(sample);
+  const lines = w.document.querySelectorAll('.vg-line');
+  w.VideoGen.lyricTimeline(3100);
+  assert.ok(lines[0].classList.contains('played') && lines[1].classList.contains('played'));
+  w.VideoGen.lyricTimeline(1250);
+  assert.equal(w.document.querySelectorAll('.vg-line.played').length, 0);
+  assert.equal(w.document.querySelector('.vg-line.active'), lines[0]);
+  assert.equal(lines[0].querySelector('.vg-word').style.getPropertyValue('--karaoke-progress'), '50.000%');
+  w.VideoGen.lyricTimeline(0);
+  assert.equal(w.document.querySelector('.vg-line.active'), null);
 });
 
 test('iOS: ignore previous pages and forward virtual volume', async t => {
