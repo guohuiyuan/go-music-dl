@@ -44,6 +44,60 @@ func TestMetadataYear(t *testing.T) {
 	}
 }
 
+func TestQQLegacyReleaseYear(t *testing.T) {
+	for raw, want := range map[string]string{
+		"946656000": "2000", "946656000000": "2000",
+		"1609430400": "2021", "1609430400000": "2021",
+		"1992-02-14 00:00:00": "1992", "0": "", "20241301": "", "unknown": "",
+	} {
+		for _, key := range []string{"publish_time", "pubtime"} {
+			song := &model.Song{Source: "qq", Extra: map[string]string{key: raw}}
+			if got := metadataYear(song); got != want {
+				t.Errorf("%s=%q: got %q want %q", key, raw, got, want)
+			}
+		}
+	}
+}
+
+func TestQQAlbumCoverAndYearEmbedded(t *testing.T) {
+	const prefix = "https://y.gtimg.cn/music/photo_new/T002R"
+	const large = prefix + "800x800M000abc123.jpg"
+	var cover bytes.Buffer
+	if err := jpeg.Encode(&cover, image.NewGray(image.Rect(0, 0, 800, 800)), nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, song := range []*model.Song{
+		{Cover: prefix + "150x150M000abc123.jpg?max_age=60"},
+		{Cover: large},
+		{Extra: map[string]string{"album_mid": "abc123"}},
+		{Extra: map[string]string{"albummid": "abc123"}},
+	} {
+		song.Source = "qq"
+		if song.Extra == nil {
+			song.Extra = map[string]string{}
+		}
+		song.Extra["pubtime"] = "946656000"
+		fillQQMetadata(song, true)
+		data, mime := downloadCover(song, func(url, _, _ string, _ int64) ([]byte, string, error) {
+			if url != large {
+				t.Fatalf("unexpected cover URL %s", url)
+			}
+			return cover.Bytes(), "image/jpeg", nil
+		})
+		out, err := EmbedSongMetadata([]byte{0xff, 0xfb, 0x90, 0x64}, song, "", data, mime)
+		if err != nil {
+			t.Fatal(err)
+		}
+		meta, err := tag.ReadFrom(bytes.NewReader(out))
+		if err != nil || meta.Year() != 2000 || meta.Picture() == nil || !bytes.Equal(meta.Picture().Data, cover.Bytes()) {
+			t.Fatalf("expected year 2000 and 800px artwork for %+v, err=%v", song, err)
+		}
+	}
+	if mid := qqAlbumMID(&model.Song{Extra: map[string]string{"album_mid": "abc/../bad"}}); mid != "" {
+		t.Fatalf("invalid album MID accepted: %q", mid)
+	}
+}
+
 func TestQQEmbeddedCoverFallback(t *testing.T) {
 	const thumbnail = "https://y.gtimg.cn/music/photo_new/T002R300x300M000abc123.jpg"
 	const large = "https://y.gtimg.cn/music/photo_new/T002R800x800M000abc123.jpg"
@@ -106,7 +160,8 @@ func TestDownloadFLACUsesLyricSettingsAndReleaseYear(t *testing.T) {
 	fake := orig
 	fake.provider = func(string) sourceClient { return fixtureMetadataSource{url: srv.URL} }
 	audioQualitySources["qq"] = fake
-	song := &model.Song{Source: "qq", ID: "fixture", Name: "Fixture", Extra: map[string]string{"publish_time": "1992-02-14"}}
+	// The catalog says MP3, but the selected quality returned FLAC.
+	song := &model.Song{Source: "qq", ID: "fixture", Name: "Fixture", Ext: "mp3", Extra: map[string]string{"publish_time": "1992-02-14"}}
 	for _, mode := range []string{LyricSaveLine, LyricSaveWord} {
 		settings := GetWebSettings()
 		settings.LyricSaveFormat = mode
@@ -116,6 +171,9 @@ func TestDownloadFLACUsesLyricSettingsAndReleaseYear(t *testing.T) {
 		dl, err := SaveSongToFile(song, t.TempDir(), false, true)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if dl.Ext != "flac" || !bytes.HasPrefix(dl.Data, []byte("fLaC")) || song.Ext != "mp3" {
+			t.Fatal("metadata must use the actual FLAC container without mutating the catalog song")
 		}
 		meta, err := tag.ReadFrom(bytes.NewReader(dl.Data))
 		if err != nil {

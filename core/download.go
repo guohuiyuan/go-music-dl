@@ -71,8 +71,8 @@ func downloadSongDataWithTemplate(song *model.Song, withCover, fetchLyrics, embe
 		ext = DetectAudioExt(audioData)
 	}
 
-	if normalized.Source == "qq" && metadataYear(&normalized) == "" {
-		fillQQReleaseDate(&normalized)
+	if normalized.Source == "qq" {
+		fillQQMetadata(&normalized, withCover)
 	}
 
 	var lyric string
@@ -84,7 +84,7 @@ func downloadSongDataWithTemplate(song *model.Song, withCover, fetchLyrics, embe
 
 	var coverData []byte
 	var coverMime string
-	if withCover && strings.TrimSpace(normalized.Cover) != "" {
+	if withCover {
 		fetch := safefetch.FetchImage
 		if normalized.Source == "qq" {
 			fetch = safefetch.FetchJPEG
@@ -99,6 +99,8 @@ func downloadSongDataWithTemplate(song *model.Song, withCover, fetchLyrics, embe
 		lyricForEmbedding = LRCForExport(lyric, GetWebSettings().LyricSaveFormat)
 	}
 	if (ext == "mp3" || ext == "flac" || ext == "m4a" || ext == "wma") && (normalized.Album != "" || metadataYear(&normalized) != "" || lyricForEmbedding != "" || len(coverData) > 0) {
+		// A quality fallback can change the container from the catalog's hint.
+		normalized.Ext = ext
 		embeddedData, embedErr := EmbedSongMetadata(audioData, &normalized, lyricForEmbedding, coverData, coverMime)
 		switch {
 		case embedErr == nil:
