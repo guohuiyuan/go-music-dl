@@ -29,7 +29,7 @@
             <div class="page-summary">按当前设置已过滤 {{ .FilteredSongCount }} 首，可在「设置 → 下载与同步」调整过滤条件</div>
             {{ end }}
             {{ if gt .TotalCount 0 }}
-            <div class="page-summary">当前第 {{ .Page }} / {{ .TotalPages }} 页，显示 {{ .PageStart }} - {{ .PageEnd }} / {{ .TotalCount }}</div>
+            <div class="page-summary" data-current-page="{{ .Page }}" data-total-pages="{{ .TotalPages }}">当前第 {{ .Page }} / {{ .TotalPages }} 页，显示 {{ .PageStart }} - {{ .PageEnd }} / {{ .TotalCount }}</div>
             {{ end }}
         </div>
 

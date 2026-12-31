@@ -98,7 +98,10 @@ func TestCollectionDetailsExplainDisplayFiltersBeforePagination(t *testing.T) {
 	}
 
 	body := render("/playlist?track_count=60&page=2&page_size=1")
-	for _, want := range []string{"已过滤 2 首", "其中 3 首未返回曲目信息", "显示 2 - 2 / 2", `data-track-count="4"`} {
+	for _, want := range []string{
+		"已过滤 2 首", "其中 3 首未返回曲目信息", "显示 2 - 2 / 2", `data-track-count="4"`,
+		`class="page-summary" data-current-page="2" data-total-pages="2"`,
+	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("playlist detail missing %q", want)
 		}

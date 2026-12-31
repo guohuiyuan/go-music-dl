@@ -18,7 +18,7 @@
                 找到 <span class="count">{{ .TotalCount }}</span> {{ if eq .SearchType "album" }}张专辑{{ else }}个歌单{{ end }}
             </span>
             {{ if gt .TotalCount 0 }}
-            <div class="page-summary">当前第 {{ .Page }} / {{ .TotalPages }} 页，显示 {{ .PageStart }} - {{ .PageEnd }} / {{ .TotalCount }}</div>
+            <div class="page-summary" data-current-page="{{ .Page }}" data-total-pages="{{ .TotalPages }}">当前第 {{ .Page }} / {{ .TotalPages }} 页，显示 {{ .PageStart }} - {{ .PageEnd }} / {{ .TotalCount }}</div>
             {{ end }}
         </div>
     </div>

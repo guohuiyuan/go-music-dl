@@ -3487,12 +3487,9 @@ async function navigateTo(url, options = {}) {
     defaultDocumentTitle = nextDoc.title || defaultDocumentTitle;
     document.title = defaultDocumentTitle;
 
-    const renderedPage = nextContainer.querySelector(".page-summary");
-    const renderedPageMatch = renderedPage
-      ? renderedPage.textContent.match(/(\d+)\s*\/\s*(\d+)/)
-      : null;
-    if (renderedPageMatch && targetURL.searchParams.has("page")) {
-      targetURL.searchParams.set("page", renderedPageMatch[1]);
+    const renderedPage = getRenderedSearchPageInfo(nextContainer);
+    if (renderedPage.total && targetURL.searchParams.has("page")) {
+      targetURL.searchParams.set("page", String(renderedPage.current));
     }
 
     const historyMode = options.historyMode || "push";
@@ -8127,14 +8124,15 @@ function setFloatPageNumber(element, page) {
   }
 }
 
-function getRenderedSearchPageInfo() {
-  const fallback = parseInt(new URLSearchParams(window.location.search).get("page"), 10) || 1;
-  const summary = document.querySelector(".page-summary");
-  const match = summary ? summary.textContent.match(/(\d+)\s*\/\s*(\d+)/) : null;
-  if (!match) return { current: fallback, total: null };
+function getRenderedSearchPageInfo(root = document) {
+  const summary = root.querySelector(".page-summary[data-current-page][data-total-pages]");
+  if (!summary) {
+    const page = new URLSearchParams(window.location.search).get("page");
+    return { current: parsePositiveInt(page, 1), total: null };
+  }
   return {
-    current: parseInt(match[1], 10) || fallback,
-    total: parseInt(match[2], 10) || null,
+    current: parsePositiveInt(summary.dataset.currentPage, 1),
+    total: parsePositiveInt(summary.dataset.totalPages, null),
   };
 }
 

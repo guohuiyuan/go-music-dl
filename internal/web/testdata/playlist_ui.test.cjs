@@ -7,6 +7,32 @@ const vm = require("node:vm");
 const app = fs.readFileSync(path.join(__dirname, "../templates/static/js/app.js"), "utf8");
 const section = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.indexOf(start)));
 
+test("floating pagination ignores filter notices and reads the rendered page after navigation", () => {
+  const page = (currentPage, totalPages) => ({
+    querySelector(selector) {
+      if (selector === ".page-summary") return { textContent: "按当前设置已过滤 2 首" };
+      assert.equal(selector, ".page-summary[data-current-page][data-total-pages]");
+      return { dataset: { currentPage, totalPages } };
+    },
+  });
+  const jumps = [];
+  const ctx = {
+    document: page("1", "2"), window: { location: { search: "?page=99" } }, URLSearchParams,
+    isLocalMusicPageActive: () => false, goToPage: n => jumps.push(n),
+  };
+  vm.runInNewContext(section("function parsePositiveInt(", "function parseSizeToBytes(") +
+    section("function getRenderedSearchPageInfo(", "function floatPageNumClick("), ctx);
+  ctx.floatPageDown();
+  assert.deepEqual(jumps, [2]);
+  const next = ctx.getRenderedSearchPageInfo(page("2", "2"));
+  assert.equal(next.current, 2);
+  assert.equal(next.total, 2);
+  ctx.document = page("2", "2");
+  ctx.floatPageDown();
+  ctx.floatPageUp();
+  assert.deepEqual(jumps, [2, 1]);
+});
+
 test("only a matching playlist card inherits the count from a successful detail", () => {
   const ctx = {};
   vm.runInNewContext(section("const loadedTrackCounts =", "function initializePageContent("), ctx);
