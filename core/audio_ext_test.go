@@ -67,3 +67,45 @@ func TestFetchBytesWithMimeUsesRangeDownload(t *testing.T) {
 		t.Fatal("FetchBytesWithMime returned empty content type")
 	}
 }
+
+func TestFetchBytesWithMimeRejectsPartialFallback(t *testing.T) {
+	t.Run("rejects 206 partial response", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Range") != "" {
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte("probe"))
+				return
+			}
+			w.Header().Set("Content-Type", "audio/mpeg")
+			w.Header().Set("Content-Range", "bytes 0-3/100")
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write([]byte("part"))
+		}))
+		defer server.Close()
+
+		if _, _, err := FetchBytesWithMime(server.URL, "netease"); err == nil {
+			t.Fatal("FetchBytesWithMime() accepted HTTP 206 partial response on non-range fallback GET")
+		}
+	})
+
+	t.Run("accepts 200 full response", func(t *testing.T) {
+		want := []byte{'f', 'L', 'a', 'C', 0x00, 0x01, 0x02, 0x03}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "audio/flac")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(want)
+		}))
+		defer server.Close()
+
+		got, contentType, err := FetchBytesWithMime(server.URL, "netease")
+		if err != nil {
+			t.Fatalf("FetchBytesWithMime() returned error on 200 fallback: %v", err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("FetchBytesWithMime() data = %x, want %x", got, want)
+		}
+		if contentType != "audio/flac" {
+			t.Fatalf("FetchBytesWithMime() contentType = %q, want %q", contentType, "audio/flac")
+		}
+	})
+}
