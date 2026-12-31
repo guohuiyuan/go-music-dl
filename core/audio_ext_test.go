@@ -67,12 +67,40 @@ func TestDetectAudioExtWAVContentTypeAndMime(t *testing.T) {
 }
 
 func TestParseContentRangeTotal(t *testing.T) {
-	total, ok := parseContentRangeTotal("bytes 0-3/61520341")
+	total, ok := parseContentRangeTotal("bytes 0-15/61520341")
 	if !ok {
 		t.Fatal("parseContentRangeTotal() ok = false")
 	}
 	if total != 61520341 {
 		t.Fatalf("parseContentRangeTotal() = %d, want 61520341", total)
+	}
+}
+
+func TestRangeProbeDetectsAudioWithoutMime(t *testing.T) {
+	for _, tc := range []struct{ ext, mime, data string }{
+		{"wav", "audio/wav", "RIFF\x24\x00\x00\x00WAVEfmt data"},
+		{"wma", "audio/x-ms-wma", "\x30\x26\xb2\x75\x8e\x66\xcf\x11\xa6\xd9\x00\xaa\x00\x62\xce\x6c"},
+		{"m4a", "audio/mp4", "\x00\x00\x00\x14ftypM4A "},
+		{"flac", "audio/flac", "fLaC"},
+	} {
+		t.Run(tc.ext, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/octet-stream")
+				http.ServeContent(w, r, "track", time.Time{}, bytes.NewReader([]byte(tc.data)))
+			}))
+			defer server.Close()
+			fetch, handled, err := NewSourceRangeFetch(server.URL, "qq", "bytes=1-3")
+			if err != nil || !handled {
+				t.Fatalf("range probe: handled=%v err=%v", handled, err)
+			}
+			if fetch.Ext != tc.ext || fetch.ContentType != tc.mime {
+				t.Fatalf("got %q (%s), want %q (%s)", fetch.Ext, fetch.ContentType, tc.ext, tc.mime)
+			}
+			var body bytes.Buffer
+			if err := fetch.WriteRangeTo(&body); err != nil || body.String() != tc.data[1:4] {
+				t.Fatalf("requested range: body=%x err=%v", body.Bytes(), err)
+			}
+		})
 	}
 }
 

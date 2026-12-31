@@ -990,6 +990,9 @@ func fetchBytesSingle(urlStr string, source string) ([]byte, string, error) {
 	return data, contentType, nil
 }
 
+// Cover the full ASF signature (16 bytes) and RIFF/WAVE and MP4 headers (12 bytes).
+const audioProbeSize = 16
+
 type SourceRangeFetch struct {
 	URL           string
 	Source        string
@@ -1008,7 +1011,7 @@ func NewSourceRangeFetch(urlStr string, source string, rangeHeader string) (*Sou
 }
 
 func NewSourceRangeFetchWithContext(ctx context.Context, urlStr, source, rangeHeader string) (*SourceRangeFetch, bool, error) {
-	req, err := BuildSourceRequest("GET", urlStr, source, "bytes=0-3")
+	req, err := BuildSourceRequest("GET", urlStr, source, fmt.Sprintf("bytes=0-%d", audioProbeSize-1))
 	if err != nil {
 		return nil, false, err
 	}
@@ -1032,8 +1035,8 @@ func NewSourceRangeFetchWithContext(ctx context.Context, urlStr, source, rangeHe
 		return nil, true, fmt.Errorf("download too large: %d bytes", total)
 	}
 
-	probeData, err := io.ReadAll(io.LimitReader(resp.Body, 5))
-	if err != nil || int64(len(probeData)) != min(4, total) {
+	probeData, err := io.ReadAll(io.LimitReader(resp.Body, audioProbeSize+1))
+	if err != nil || int64(len(probeData)) != min(audioProbeSize, total) {
 		return nil, false, ctx.Err()
 	}
 	ext := DetectAudioExtBySignature(probeData)
@@ -1167,7 +1170,7 @@ func (f *SourceRangeFetch) fetchChunk(ctx context.Context, start, end int64) ([]
 func parseContentRangeTotal(value string) (int64, bool) {
 	part, raw, ok := strings.Cut(strings.TrimSpace(value), "/")
 	total, err := strconv.ParseInt(raw, 10, 64)
-	if !ok || err != nil || total <= 0 || !strings.EqualFold(part, fmt.Sprintf("bytes 0-%d", min(total-1, 3))) {
+	if !ok || err != nil || total <= 0 || !strings.EqualFold(part, fmt.Sprintf("bytes 0-%d", min(total, audioProbeSize)-1)) {
 		return 0, false
 	}
 	return total, true

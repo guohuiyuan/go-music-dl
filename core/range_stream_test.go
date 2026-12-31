@@ -82,7 +82,7 @@ func TestRangeStreamBoundedAndCancelable(t *testing.T) {
 }
 
 func TestRangeProbeBoundaries(t *testing.T) {
-	for _, header := range []string{"bytes 0-3/0", "bytes 1-4/5", "bytes 0-3/2", "bytes 0-3/*", "garbage/100"} {
+	for _, header := range []string{"bytes 0-15/0", "bytes 1-16/50", "bytes 0-15/2", "bytes 0-15/*", "bytes 0-3/50", "garbage/100"} {
 		if _, ok := parseContentRangeTotal(header); ok {
 			t.Errorf("accepted %q", header)
 		}
