@@ -17,9 +17,9 @@ jobs:
     strategy:
       matrix:
         include:
-          - runner: macos-15-intel
+          - runner: macos-26-intel
             goarch: amd64
-          - runner: macos-15
+          - runner: macos-26-intel
             goarch: arm64
     steps:
       - name: Checkout
@@ -44,7 +44,12 @@ jobs:
       - name: Verify CLI binary
         run: |
           test -x ./dist/music-dl
-          ./dist/music-dl --help > /dev/null
+          if [[ "${{ matrix.goarch }}" == arm64 ]]; then
+            # Intel runners cannot execute an Apple Silicon binary.
+            lipo -verify_arch arm64 ./dist/music-dl
+          else
+            ./dist/music-dl --help > /dev/null
+          fi
 
       - name: Package CLI (macOS)
         run: |
@@ -147,13 +152,13 @@ jobs:
             cgo_enabled: 1
             binary_name: music-dl-desktop-go
             archive_name: music-dl-desktop-go_linux_amd64.tar.gz
-          - runner: macos-15-intel
+          - runner: macos-26-intel
             goos: darwin
             goarch: amd64
             cgo_enabled: 1
             binary_name: music-dl-desktop-go
             archive_name: music-dl-desktop-go_darwin_amd64.tar.gz
-          - runner: macos-15
+          - runner: macos-26-intel
             goos: darwin
             goarch: arm64
             cgo_enabled: 1
@@ -536,7 +541,7 @@ jobs:
 
   # 7. macOS desktop build
   build-macos:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     strategy:
       matrix:
         include:
