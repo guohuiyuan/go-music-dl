@@ -595,3 +595,30 @@ func TestLiveMiguHighestQualityDownload(t *testing.T) {
 		t.Fatalf("downloaded data is not a supported audio stream")
 	}
 }
+
+func TestSaveDownloadedSongTruncatesLongFilename(t *testing.T) {
+	song := &model.Song{Name: "合唱", Artist: strings.Repeat("歌手甲、", 80)}
+	outDir := t.TempDir()
+
+	for _, want := range []string{".flac", " (2).flac"} {
+		result := &DownloadedSong{Data: []byte("audio"), Filename: BuildDownloadFilename(song, "flac", "")}
+		saved, err := saveDownloadedSongToFileWithLyricSidecar(result, outDir, false)
+		if err != nil {
+			t.Fatalf("save long filename: %v", err)
+		}
+		if !strings.HasPrefix(saved.Filename, "歌手甲、") || !strings.HasSuffix(saved.Filename, want) {
+			t.Fatalf("saved filename = %q, want suffix %q", saved.Filename, want)
+		}
+	}
+
+	dir := BuildDownloadFilename(song, "mp3", "{artist}/{name}")
+	if _, err := saveDownloadedSongToFileWithLyricSidecar(&DownloadedSong{Data: []byte("audio"), Filename: dir}, outDir, false); err != nil {
+		t.Fatalf("save long directory name: %v", err)
+	}
+
+	// A name within the limit is not shortened.
+	short := strings.Repeat("a", 240)
+	if got := BuildDownloadFilename(&model.Song{Name: short}, "mp3", "{name}"); got != short+".mp3" {
+		t.Fatalf("BuildDownloadFilename() = %q, want it unchanged", got)
+	}
+}

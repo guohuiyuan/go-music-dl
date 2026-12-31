@@ -7,8 +7,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/guohuiyuan/go-music-dl/internal/safefetch"
@@ -401,7 +403,7 @@ func buildDownloadFilenameWithFallback(song *model.Song, ext string, filenameTem
 		if part == "" || part == "." || part == ".." {
 			continue
 		}
-		dirParts = append(dirParts, part)
+		dirParts = append(dirParts, truncatePathSegment(part, maxPathSegmentLen))
 	}
 
 	filePart := rawParts[len(rawParts)-1]
@@ -442,7 +444,36 @@ func buildDownloadFilenameWithFallback(song *model.Song, ext string, filenameTem
 		filePart = sanitizeDownloadPathSegment(fallback)
 	}
 
+	suffix := ""
+	if ext != "" && strings.HasSuffix(strings.ToLower(filePart), "."+strings.ToLower(ext)) {
+		suffix = filePart[len(filePart)-len(ext)-1:]
+	}
+	filePart = truncatePathSegment(strings.TrimSuffix(filePart, suffix), maxFileStemLen) + suffix
+
 	return filepath.Join(append(dirParts, filePart)...), usedFallback
+}
+
+// File systems limit each path segment to 255 bytes (255 UTF-16 units on
+// Windows). A file stem leaves room for " (10000)" and ".flac" or ".elrc".
+const (
+	maxPathSegmentLen = 255
+	maxFileStemLen    = maxPathSegmentLen - len(" (10000).flac")
+)
+
+// Songs with many credited artists can exceed the limit, which fails the save.
+func truncatePathSegment(segment string, limit int) string {
+	length := 0
+	for i, r := range segment {
+		if runtime.GOOS == "windows" {
+			length += utf16.RuneLen(r)
+		} else {
+			length += utf8.RuneLen(r)
+		}
+		if length > limit {
+			return strings.TrimRight(segment[:i], " .")
+		}
+	}
+	return segment
 }
 
 // Keep the original credit order and punctuation in names such as AC/DC
