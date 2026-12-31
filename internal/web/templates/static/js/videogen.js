@@ -772,7 +772,7 @@
             }
         }
         
-        runOfflineRender(window.renderData);
+        if (window.renderData) runOfflineRender(window.renderData);
         return; 
     }
 
@@ -1713,7 +1713,9 @@
             apiRoot: window.API_ROOT
         };
 
-        const renderWin = window.open(window.API_ROOT + '/render', '_blank');
+        const renderURL = window.API_ROOT + '/render';
+        if (window.musicDlOpenRender) return window.musicDlOpenRender(renderURL);
+        const renderWin = window.open(renderURL, '_blank');
         if (!renderWin) {
             alert("渲染页面被浏览器拦截，请允许弹出窗口！"); return;
         }

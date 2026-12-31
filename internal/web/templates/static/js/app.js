@@ -2372,6 +2372,7 @@ function withSaveLocalParam(url) {
 }
 
 async function requestLocalDownload(url) {
+  window.musicDlCheckDownloadAccess?.(webSettings, false);
   const response = await fetch(withSaveLocalParam(url), {
     method: "POST",
     headers: {
@@ -6785,6 +6786,7 @@ function createDownloadRequestID() {
 }
 
 async function enqueueDownloadURLs(urls, durations = []) {
+  window.musicDlCheckDownloadAccess?.(webSettings);
   const songs = urls.map((raw, index) => {
     const params = new URL(raw, window.location.href).searchParams;
     return Object.fromEntries(["id", "source", "name", "artist", "album", "cover", "extra"].map(key => [key, params.get(key) || ""]).concat([["duration", parsePositiveInt(durations[index] || params.get("duration"), 0)], ["embed", params.get("embed") === "1"]]));
@@ -6880,6 +6882,7 @@ async function loadDownloadQueue(page = downloadQueuePage) {
 
 async function downloadQueueAction(id, action) {
   try {
+    if (action === "retry") window.musicDlCheckDownloadAccess?.(webSettings);
     if (action === "sync" && !(await confirmAppAction({
       title: id === "all" ? "补传全部失败项" : "补传失败项",
       message: "将读取原始本地文件并上传到当前设置的 WebDAV 目录。已成功的音频不会重复上传。",
@@ -10961,6 +10964,7 @@ function syncLocalSongActionButtons(card, song) {
 function updateCardWithSong(card, song, options = {}) {
   if (!card || !song) return;
   const oldId = card.dataset.id;
+  const oldSource = card.dataset.source;
   const shouldInspect = options.inspect !== false;
   delete card.dataset.previewOnly;
 
@@ -11096,16 +11100,18 @@ function updateCardWithSong(card, song, options = {}) {
   if (shouldInspect) {
     queueInspectSong(card);
   }
-  if (!options.preservePlayback) syncSongToAPlayer(oldId, song);
+  if (!options.preservePlayback) syncSongToAPlayer(oldId, song, oldSource);
   if (currentPlayingId === song.id) {
     syncMediaSession();
   }
 }
 
-function syncSongToAPlayer(oldId, newSong) {
+function syncSongToAPlayer(oldId, newSong, oldSource) {
   if (!ap || !ap.list || !ap.list.audios) return;
   const index = ap.list.audios.findIndex(
-    (a) => a.custom_id === oldId || a.original_id === oldId,
+    (a) =>
+      (a.custom_id === oldId && (!oldSource || a.source === oldSource)) ||
+      (a.original_id === oldId && (!oldSource || (a.original_source || a.source) === oldSource)),
   );
   if (index !== -1) {
     const audio = ap.list.audios[index];
@@ -11127,9 +11133,12 @@ function syncSongToAPlayer(oldId, newSong) {
     audio.raw_lrc = lyricURLs.auto;
     audio.custom_id = newSong.id;
     audio.original_id = newSong.id;
+    audio.original_source = newSong.source;
     audio.source = newSong.source;
     audio.duration = newSong.duration || 0;
     audio.extra = serializeSongExtra(newSong.extra);
+    schedulePlaybackSessionSave();
+    window.musicDlSyncQueue?.();
 
     if (ap.list.index === index) {
       ap.list.switch(index);
@@ -12493,6 +12502,7 @@ async function downloadWholeCollection(button) {
   button.disabled = true;
   button.textContent = "正在获取完整曲目…";
   try {
+    window.musicDlCheckDownloadAccess?.(webSettings);
     const response = await fetch(`${API_ROOT}/api/downloads/queue/container`, {
       method: "POST",
       headers: {"Content-Type":"application/json", "X-Requested-With":"XMLHttpRequest"},

@@ -55,7 +55,7 @@ jobs:
           go test ./core ./internal/web -run '^TestIOS'
       - name: Test iOS web settings and playback
         run: |
-          node --test internal/web/testdata/ios_playback.test.cjs internal/web/testdata/ios_settings.test.cjs
+          node --test internal/web/testdata/ios_playback.test.cjs internal/web/testdata/ios_settings.test.cjs internal/web/testdata/mobile_bridge.test.cjs
       - name: Identify Xcode toolchain
         id: xcode
         run: echo "id=$(xcodebuild -version | shasum -a 256 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"

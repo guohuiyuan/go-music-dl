@@ -137,7 +137,7 @@ class MainActivity : Activity() {
             progress.visibility = View.GONE
             if (!local(Uri.parse(url))) return
             restoreTVFocus()
-            view.evaluateJavascript(androidUI, null)
+            view.evaluateJavascript("window.musicDlSharedStorageGranted = ${downloads.sharedAccess()};\n$androidUI", null)
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -176,7 +176,10 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
-        if (code == Downloads.STORAGE) downloads.settings()
+        if (code == Downloads.STORAGE) {
+            refreshStorageAccess()
+            downloads.settings()
+        }
     }
 
     internal fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
@@ -222,6 +225,18 @@ class MainActivity : Activity() {
 
     @Deprecated("Used on Android 12 and below")
     override fun onBackPressed() = back()
+
+    override fun onResume() {
+        super.onResume()
+        // Re-check when the user returns from Android's special access screen.
+        refreshStorageAccess()
+    }
+
+    private fun refreshStorageAccess() {
+        if (local(Uri.parse(web.url.orEmpty()))) {
+            web.evaluateJavascript("window.musicDlSharedStorageGranted = ${downloads.sharedAccess()};", null)
+        }
+    }
 
     override fun onStart() {
         super.onStart()

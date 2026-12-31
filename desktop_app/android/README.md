@@ -2,6 +2,8 @@
 
 ## 构建
 
+涉及 Android、Go 核心或 Web 端的 PR 和 main 推送会运行启动与播放同步测试，并构建 ARM64 精简调试包。正式发布仍构建内置 FFmpeg 的多架构安装包。
+
 使用 Android Studio 打开 `desktop_app/android`，或在**仓库根目录**使用下列脚本。Windows 64 位系统可直接运行 `package_app.bat`，脚本会在启动 Gradle 前检查环境并安装缺失的工具。
 
 - 优先使用已安装的 JDK 21、满足 `go.mod` 的 Go 和 Git。缺少时下载 Temurin JDK、Go 或 MinGit，校验 SHA-256 后解压到 `%LOCALAPPDATA%\MusicDL\toolchains`。后续构建复用缓存，不改系统环境变量。
@@ -43,7 +45,7 @@ Windows 脚本和 GitHub Actions 使用相同的 Gradle `exportDebugApks` / `exp
 
 默认打开 `http://127.0.0.1:37777/music/`；端口已占用时换用空闲端口。Activity 重建复用进程内 Go 服务，进程终止时服务也终止。
 
-- **保存到本地目录**：使用 Go 下载队列。默认映射至共享存储 `Music/MusicDL`，需要文件访问权限。可通过「打开目录」调用系统文件管理器。
+- **保存到本地目录**：使用 Go 下载队列。首次写入共享目录时，若没有权限，应用会提示你进入下载设置，授权后请重试下载。默认映射至共享存储 `Music/MusicDL`，需要文件访问权限。可通过「打开目录」调用系统文件管理器。
 - **浏览器下载**：暂存到应用缓存后，使用系统“另存为”选择器导出，不需要所有文件权限。
 - **共享目录**：在 Web 设置 → 下载 → Android 存储权限与 FFmpeg 中按需授权，再将本地下载目录改为 `/sdcard/Music` 并保存。Android 11+ 使用特殊的所有文件访问权限，仅供确实需要直接访问共享路径的用户使用。此模式适用于侧载，商店发行前需复核权限策略。
 - 打开同一设置页时，Go 在后台分别执行 `ffmpeg -version` 与 `ffprobe -version`。上游 ARM64 工具的 ELF LOAD 对齐为 4 KiB，16 KiB 页设备需实机确认；Go 库使用 16 KiB 对齐。

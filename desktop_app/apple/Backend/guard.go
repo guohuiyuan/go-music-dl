@@ -22,8 +22,6 @@ func restrictSettings(s *core.WebSettings, downloads string) {
 	if !filepath.IsLocal(s.DownloadDir) {
 		s.DownloadDir = downloads
 	}
-	s.EmbedDownload = false
-	s.VgExportVideo = false
 	s.LanControlEnabled = false
 	s.AutoCheckUpdate = false
 }
@@ -51,65 +49,24 @@ func guard(host, token, downloads string) func(http.Handler) http.Handler {
 				r.Header.Del("Cookie")
 			}
 			w.Header().Set("Content-Security-Policy", "script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'")
-			if strings.HasPrefix(path, "/videogen/") || path == "/render" || (path == "/download" && r.URL.Query().Get("embed") == "1") {
-				unsupported(w)
-				return
-			}
-			if r.Method == http.MethodPost {
-				switch path {
-				case "/settings":
-					var settings core.WebSettings
-					if !readBody(w, r, &settings) {
-						return
-					}
-					restrictSettings(&settings, downloads)
-					data, _ := json.Marshal(settings)
-					replaceBody(r, data)
-				case "/api/downloads/queue", "/api/downloads/queue/container":
-					var batch struct {
-						Embed bool `json:"embed"`
-						Songs []struct {
-							Embed bool `json:"embed"`
-						} `json:"songs"`
-					}
-					if !readBody(w, r, &batch) {
-						return
-					}
-					for _, song := range batch.Songs {
-						if song.Embed {
-							unsupported(w)
-							return
-						}
-					}
-					if batch.Embed {
-						unsupported(w)
-						return
-					}
+			if r.Method == http.MethodPost && path == "/settings" {
+				var settings core.WebSettings
+				defer r.Body.Close()
+				data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<20))
+				if err != nil || json.Unmarshal(data, &settings) != nil {
+					http.Error(w, "Invalid request", http.StatusBadRequest)
+					return
 				}
+				restrictSettings(&settings, downloads)
+				data, err = json.Marshal(settings)
+				if err != nil {
+					http.Error(w, "Invalid settings", http.StatusBadRequest)
+					return
+				}
+				r.Body = io.NopCloser(bytes.NewReader(data))
+				r.ContentLength = int64(len(data))
 			}
 			next.ServeHTTP(w, r)
 		})
 	}
-}
-
-func unsupported(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusNotImplemented)
-	_, _ = io.WriteString(w, `{"error":"iOS 不支持外部工具，请使用原始音频和「文件」App。"}`)
-}
-
-func readBody(w http.ResponseWriter, r *http.Request, value any) bool {
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<20))
-	_ = r.Body.Close()
-	if err != nil || json.Unmarshal(data, value) != nil {
-		http.Error(w, "Invalid request", http.StatusBadRequest)
-		return false
-	}
-	replaceBody(r, data)
-	return true
-}
-
-func replaceBody(r *http.Request, data []byte) {
-	r.Body = io.NopCloser(bytes.NewReader(data))
-	r.ContentLength = int64(len(data))
 }

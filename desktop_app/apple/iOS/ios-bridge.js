@@ -71,13 +71,18 @@
       scheduled = false;
       if (pending.queue) {
         urls = list.audios.map(t => t.url);
+        if (pending.queue !== 'edit') pending.index = list.index;
         pending.queue = list.audios;
-        pending.index = list.index;
       }
       send(pending);
       pending = {};
     }
 
+    // In-place edits don't fire list events. Leave the native cursor alone
+    // if a headset skip overtook the last WebView snapshot.
+    window.musicDlSyncQueue = () => {
+      if (!pending.queue) change({ queue: 'edit' });
+    };
     for (const event of ['listadd', 'listremove', 'listclear']) ap.on(event, () => change({}, true));
     ap.on('listswitch', ({ index }) => change({ index }, urls[index] !== list.audios[index]?.url));
     audio.addEventListener('volumechange', () => change({ volume: volume() }));
@@ -257,14 +262,32 @@
       label.nextElementSibling.textContent = '开启后，当前歌词将显示在系统媒体标题中，控制中心、锁屏和部分蓝牙设备均可看到。';
     }
 
-    for (const key of ['embed-download', 'vg-export-video', 'vg-change-cover',
-                       'vg-change-audio', 'vg-change-lyric']) {
-      document.getElementById('setting-' + key)?.closest('.cookie-item')?.remove();
-    }
     const style = document.createElement('style');
-    style.textContent = `#desktop-lan-settings-section, #auth-float-form,
-      #vg-feature-export-video { display:none !important; }
-      .song-card .cover-wrapper { pointer-events:none; }`;
+    style.textContent = '#desktop-lan-settings-section, #auth-float-form { display:none !important; }';
     document.head.appendChild(style);
   }, { once: true });
+
+  // WKWebView has no popup host. A same-origin frame retains the player,
+  // session cookie and any files selected for the render.
+  window.musicDlOpenRender = url => {
+    const dialog = document.createElement('dialog');
+    dialog.style.cssText = 'width:100%;height:100%;max-width:none;max-height:none;padding:0;border:0';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'btn-pill';
+    close.textContent = '返回播放器';
+    close.style.cssText = 'position:absolute;top:max(12px,env(safe-area-inset-top));left:12px';
+    close.onclick = () => dialog.close();
+    const frame = document.createElement('iframe');
+    frame.title = '视频导出';
+    frame.style.cssText = 'display:block;width:100%;height:100%;border:0';
+    frame.src = url;
+    dialog.append(frame, close);
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      delete window.__vgRenderData;
+    }, { once: true });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  };
 })();

@@ -114,7 +114,7 @@
             <div class="status-text">您的 1080P 超清视频已就绪</div>
             <a id="dl-link" class="btn" href="#"><i class="fa-solid fa-download"></i> 下载高清视频</a>
             <div style="margin-top: 25px;">
-                <button onclick="window.close()" style="background:transparent; border:none; color:#94a3b8; cursor:pointer; text-decoration:underline; font-size: 14px;">关闭本窗口</button>
+                <button onclick="closeRenderPage()" style="background:transparent; border:none; color:#94a3b8; cursor:pointer; text-decoration:underline; font-size: 14px;">关闭本窗口</button>
             </div>
         </div>
 
@@ -128,9 +128,14 @@
     <script>
         window.API_ROOT = "{{.Root}}";
         window.isRenderWorker = true;
+        const renderHost = window.parent !== window ? window.parent : window.opener;
+        function closeRenderPage() {
+            if (window.frameElement) window.frameElement.closest('dialog')?.close();
+            else window.close();
+        }
         try {
-            if (window.opener && window.opener.document) {
-                const srcRoot = window.opener.document.documentElement;
+            if (renderHost && renderHost.document) {
+                const srcRoot = renderHost.document.documentElement;
                 const dstRoot = document.documentElement;
                 if (srcRoot.dataset.theme) dstRoot.dataset.theme = srcRoot.dataset.theme;
                 ["--primary-color", "--primary-rgb", "--primary-gradient"].forEach((prop) => {
@@ -139,9 +144,8 @@
                 });
             }
         } catch (_) {}
-        // 从触发页面 (opener) 获取歌曲数据
-        if (window.opener && window.opener.__vgRenderData) {
-            window.renderData = window.opener.__vgRenderData;
+        if (renderHost?.__vgRenderData) {
+            window.renderData = renderHost.__vgRenderData;
             document.title = "渲染中 - " + window.renderData.name;
         } else {
             document.getElementById('loading-ui').style.display = 'none';

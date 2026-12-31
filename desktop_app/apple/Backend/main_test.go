@@ -25,10 +25,14 @@ import (
 func TestEmbeddedServer(t *testing.T) {
 	root := os.Getenv("MUSICDL_IOS_TEST_ROOT")
 	if root == "" {
-		cmd := exec.Command(os.Args[0], "-test.run=^TestEmbeddedServer$", "-test.timeout=40s")
-		cmd.Env = append(os.Environ(), "MUSICDL_IOS_TEST_ROOT="+t.TempDir())
-		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("%s: %s", err, output)
+		for _, mode := range []string{"fresh", "upgrade"} {
+			t.Run(mode, func(t *testing.T) {
+				cmd := exec.Command(os.Args[0], "-test.run=^TestEmbeddedServer$", "-test.timeout=40s")
+				cmd.Env = append(os.Environ(), "MUSICDL_IOS_TEST_ROOT="+t.TempDir(), "MUSICDL_IOS_TEST_MODE="+mode)
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("%s: %s", err, output)
+				}
+			})
 		}
 		return
 	}
@@ -40,6 +44,20 @@ func TestEmbeddedServer(t *testing.T) {
 	}
 	support := filepath.Join(root, "Library", "Application Support")
 	docs := filepath.Join(root, "Documents")
+	upgrade := os.Getenv("MUSICDL_IOS_TEST_MODE") == "upgrade"
+	if upgrade {
+		if err := os.MkdirAll(support, 0700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("MUSIC_DL_CONFIG_DB", filepath.Join(support, "settings.db"))
+		old := core.GetWebSettings()
+		old.DownloadDir = "Downloads/Albums"
+		old.EmbedDownload = true
+		old.VgExportVideo = true
+		if err := core.SaveWebSettings(old); err != nil {
+			t.Fatal(err)
+		}
+	}
 	boot := func() session {
 		s, err := start(support, filepath.Join(root, "Caches"), docs)
 		if err != nil {
@@ -58,7 +76,11 @@ func TestEmbeddedServer(t *testing.T) {
 	}
 	cfg := core.GetWebSettings()
 	downloads := filepath.Join(docs, "Downloads")
-	if !cfg.DownloadToLocal || cfg.EmbedDownload || cfg.DownloadDir != "Downloads" {
+	if upgrade {
+		if !cfg.EmbedDownload || !cfg.VgExportVideo || cfg.DownloadDir != "Downloads/Albums" {
+			t.Fatal("upgrade changed existing media preferences")
+		}
+	} else if !cfg.DownloadToLocal || !cfg.EmbedDownload || cfg.DownloadDir != "Downloads" {
 		t.Fatal("invalid defaults")
 	}
 	client := &http.Client{Timeout: 8 * time.Second}
@@ -107,14 +129,55 @@ func TestEmbeddedServer(t *testing.T) {
 	if !strings.Contains(request("", "", s.Token, "", "", 200), "/music/app.js") {
 		t.Fatal("missing embedded UI")
 	}
-	request("videogen/init", "{}", s.Token, "", "", 501)
-	request("api/downloads/queue", `{"songs":[{"embed":true}]}`, s.Token, "", "", 501)
+	request("render", "", "", "", "", 401)
+	request("render", "", s.Token, "", "", 200)
+	// Invalid payloads should reach normal validation without starting real downloads.
+	request("videogen/init", "{", s.Token, "", "", 400)
+	request("api/downloads/queue", `{"songs":[{"embed":true}]}`, s.Token, "", "", 400)
+	request("api/downloads/queue/container", `{"embed":true}`, s.Token, "", "", 400)
+	if upgrade {
+		return // The local range check below uses the fresh install's download path.
+	}
 	if err := os.WriteFile(filepath.Join(downloads, "sample.mp3"), []byte("0123456789"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	stream := "download?source=local&stream=1&id=" + base64.RawURLEncoding.EncodeToString([]byte("sample.mp3"))
 	if got := request(stream, "", s.Token, "", "bytes=2-5", 206); got != "2345" {
 		t.Fatal("incorrect range")
+	}
+}
+
+func TestMediaRequestsPassThrough(t *testing.T) {
+	for _, tc := range []struct{ path, body string }{
+		{"download?embed=1", ""},
+		{"api/downloads/queue", `{"songs":[{"embed":true}]}`},
+		{"api/downloads/queue/container", `{"embed":true}`},
+		{"videogen/init", "{}"}, {"videogen/frame", "frames"}, {"videogen/finish", "{}"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			method := http.MethodPost
+			if tc.body == "" {
+				method = http.MethodGet
+			}
+			req := httptest.NewRequest(method, "http://127.0.0.1:37777/music/"+tc.path, strings.NewReader(tc.body))
+			handler := guard(req.Host, "valid", "Downloads")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				data, err := io.ReadAll(r.Body)
+				if err != nil || string(data) != tc.body || r.Header.Get("Cookie") != "" {
+					t.Fatal("modified request body or forwarded session cookie")
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			for _, status := range []int{http.StatusUnauthorized, http.StatusNoContent} {
+				if status == http.StatusNoContent {
+					req.AddCookie(&http.Cookie{Name: sessionCookie, Value: "valid"})
+				}
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, req)
+				if rec.Code != status {
+					t.Fatalf("got %d, want %d", rec.Code, status)
+				}
+			}
+		})
 	}
 }
 
@@ -131,7 +194,7 @@ func TestRelativeDownloadDir(t *testing.T) {
 // Don't hit live music-provider quality probes in the settings response.
 func TestSettingsPolicy(t *testing.T) {
 	const dir = "Downloads"
-	req := httptest.NewRequest("POST", "http://127.0.0.1:37777/music/settings", strings.NewReader(`{"embedDownload":true,"lanControlEnabled":true,"downloadDir":"/tmp","bluetoothLyric":true}`))
+	req := httptest.NewRequest("POST", "http://127.0.0.1:37777/music/settings", strings.NewReader(`{"embedDownload":true,"vgExportVideo":true,"lanControlEnabled":true,"downloadDir":"/tmp","bluetoothLyric":true}`))
 	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: "valid"})
 	var saved core.WebSettings
 	handler := guard(req.Host, "valid", dir)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -143,7 +206,7 @@ func TestSettingsPolicy(t *testing.T) {
 		}
 	}))
 	handler.ServeHTTP(httptest.NewRecorder(), req)
-	if saved.EmbedDownload || saved.LanControlEnabled || !saved.BluetoothLyric || saved.DownloadDir != dir {
+	if !saved.EmbedDownload || !saved.VgExportVideo || saved.LanControlEnabled || !saved.BluetoothLyric || saved.DownloadDir != dir {
 		t.Fatal("invalid saved settings")
 	}
 }

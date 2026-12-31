@@ -21,7 +21,7 @@ import kotlin.concurrent.thread
 internal class Downloads(private val activity: MainActivity) {
     private var pending: File? = null
 
-    private fun sharedAccess() = if (Build.VERSION.SDK_INT >= 30) {
+    fun sharedAccess() = if (Build.VERSION.SDK_INT >= 30) {
         Environment.isExternalStorageManager()
     } else {
         activity.checkSelfPermission(WRITE_EXTERNAL_STORAGE) == PERMISSION_GRANTED

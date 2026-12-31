@@ -103,8 +103,12 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         if (entries != null) {
             val old = queue
             queue = next
-            // Pagination only appends tracks. Keep the active decoder and buffer intact.
-            if (old.isNotEmpty() && next.size >= old.size && old.indices.all { old[it].stream == next[it].stream }) {
+            // Keep the active decoder and buffer intact for in-place edits and pagination.
+            if (!command.has("index") && old.size == next.size && seek < 0) {
+                for (i in next.indices) {
+                    if (old[i].stream != next[i].stream) player.replaceMediaItem(i, next[i].item())
+                }
+            } else if (old.isNotEmpty() && next.size >= old.size && old.indices.all { old[it].stream == next[it].stream }) {
                 if (next.size > old.size) player.addMediaItems(next.drop(old.size).map { it.item() })
                 // Background pagination may have an out-of-date WebView index after a media key.
                 if (seek >= 0) player.seekTo(index, seek)

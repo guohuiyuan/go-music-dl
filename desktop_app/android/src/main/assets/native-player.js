@@ -69,13 +69,18 @@ function bindAPlayer(ap, send) {
     scheduled = false;
     if (pending.queue) {
       urls = list.audios.map(t => t.url);
+      if (pending.queue !== 'edit') pending.index = list.index;
       pending.queue = list.audios;
-      pending.index = list.index;
     }
     send(pending);
     pending = {};
   }
 
+  // In-place edits don't fire list events. Leave the native cursor alone
+  // if a headset skip overtook the last WebView snapshot.
+  window.musicDlSyncQueue = () => {
+    if (!pending.queue) change({ queue: 'edit' });
+  };
   for (const event of ['listadd', 'listremove', 'listclear']) ap.on(event, () => change({}, true));
   ap.on('listswitch', ({ index }) => change({ index }, urls[index] !== list.audios[index]?.url));
   audio.addEventListener('volumechange', () => change({ volume: volume() }));

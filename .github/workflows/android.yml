@@ -1,6 +1,19 @@
 name: Android APK
 
 on:
+  pull_request:
+    paths: &android_paths
+      - '.github/workflows/android.yml'
+      - 'desktop_app/android/**'
+      - 'core/**'
+      - 'internal/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'package_app.bat'
+      - 'winres/icon_256x256.png'
+  push:
+    branches: [main]
+    paths: *android_paths
   workflow_dispatch:
     inputs:
       abi:
@@ -41,8 +54,8 @@ jobs:
     timeout-minutes: 45
     environment: ${{ inputs.signed && 'release' || 'android-debug' }}
     env:
-      ABI: ${{ inputs.abi || 'all' }}
-      EDITION: ${{ inputs.edition || 'full' }}
+      ABI: ${{ inputs.abi || (inputs.signed && 'all' || 'arm64-v8a') }}
+      EDITION: ${{ inputs.edition || (inputs.signed && 'full' || 'lite') }}
       APK_OUTPUT_DIR: ${{ github.workspace }}/dist/android
     steps:
       - uses: actions/checkout@v4
@@ -52,6 +65,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Test Android server and mobile playback
+        run: |
+          go test ./desktop_app/android/backend
+          node --test internal/web/testdata/mobile_bridge.test.cjs
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
