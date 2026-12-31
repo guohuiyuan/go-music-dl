@@ -484,7 +484,13 @@ func renderIndex(c *gin.Context, songs []model.Song, playlists []model.Playlist,
 	if settings.FilterShortTracks {
 		songs = markPreviewSongs(songs)
 	}
+	beforeFilter := len(songs)
 	songs = filterSongsForDisplay(songs, settings)
+	// Count only tracks hidden locally, not missing provider metadata or other pages.
+	filteredSongCount := 0
+	if importCollection != nil || colID != "" {
+		filteredSongCount = beforeFilter - len(songs)
+	}
 	defaultPageSize := settings.WebPageSize
 	if defaultPageSize <= 0 {
 		defaultPageSize = core.DefaultWebPageSize
@@ -548,6 +554,7 @@ func renderIndex(c *gin.Context, songs []model.Song, playlists []model.Playlist,
 		"Page":                    page,
 		"PageSize":                pageSize,
 		"TotalCount":              totalCount,
+		"FilteredSongCount":       filteredSongCount,
 		"TotalPages":              totalPages,
 		"PageStart":               pageStartDisplay,
 		"PageEnd":                 pageEnd,

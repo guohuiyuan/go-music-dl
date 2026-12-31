@@ -25,6 +25,9 @@
                 </a>
             {{ end }}
             {{ end }}
+            {{ if .FilteredSongCount }}
+            <div class="page-summary">按当前设置已过滤 {{ .FilteredSongCount }} 首，可在「设置 → 下载与同步」调整过滤条件</div>
+            {{ end }}
             {{ if gt .TotalCount 0 }}
             <div class="page-summary">当前第 {{ .Page }} / {{ .TotalPages }} 页，显示 {{ .PageStart }} - {{ .PageEnd }} / {{ .TotalCount }}</div>
             {{ end }}
@@ -423,6 +426,10 @@
         </button>
     </div>
     {{ end }}
+{{ else if .FilteredSongCount }}
+    <div class="no-results">
+        <p>按当前设置已过滤 {{ .FilteredSongCount }} 首，没有可显示的歌曲。可在「设置 → 下载与同步」调整过滤条件。</p>
+    </div>
 {{ else if and .Keyword (not .Playlists) }}
     {{ if not .Error }}
     <div class="no-results">
