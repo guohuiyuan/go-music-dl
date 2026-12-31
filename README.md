@@ -62,6 +62,7 @@ xtool install ./music-dl-ios-unsigned.ipa
 ### 桌面端 / 移动端
 
 - Windows / Linux / macOS：从 Releases 下载 `music-dl-desktop-rust` 或 `music-dl-desktop-go` 对应平台包，解压后直接运行。
+- Linux Rust 桌面端在 Wayland 会话（含 XWayland）默认使用软件渲染。设置 `MUSIC_DL_WEBKIT_HARDWARE_ACCELERATION=1` 可恢复 WebKitGTK 默认策略，纯 X11 下遇到黑屏可设为 `0` 后重启。
 - Android：优先下载 `music-dl_arm64-v8a.apk`，已内置 FFmpeg，无需额外安装。
 - iOS 可按[使用 xtool 签名安装 iOS 应用](#使用-xtool-签名安装-ios-应用)中的步骤安装未签名 IPA。
 

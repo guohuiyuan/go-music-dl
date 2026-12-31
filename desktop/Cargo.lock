@@ -1555,6 +1555,7 @@ dependencies = [
  "image",
  "open",
  "tao",
+ "webkit2gtk",
  "windows",
  "winres",
  "wry",

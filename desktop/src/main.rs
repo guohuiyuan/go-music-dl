@@ -96,6 +96,15 @@ impl Drop for BackendProcess {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn use_software_rendering(preference: Option<&str>, wayland_session: bool) -> bool {
+    match preference {
+        Some("0") => true,
+        Some("1") => false,
+        _ => wayland_session,
+    }
+}
+
 fn main() -> wry::Result<()> {
     let app_data_dir = prepare_app_data_dir().expect("Failed to prepare app data directory");
 
@@ -196,6 +205,7 @@ fn main() -> wry::Result<()> {
             true
         });
 
+    #[cfg(not(target_os = "linux"))]
     let builder = match startup_content {
         StartupContent::ServerUrl(url) => builder.with_url(&url),
         StartupContent::ErrorHtml(html) => builder.with_html(html),
@@ -257,6 +267,28 @@ fn main() -> wry::Result<()> {
     };
 
     let webview = builder.build()?;
+
+    #[cfg(target_os = "linux")]
+    {
+        use webkit2gtk::{HardwareAccelerationPolicy, SettingsExt, WebViewExt};
+        use wry::WebViewExtUnix;
+
+        // XWayland may use GDK's X11 backend in a Wayland session. Set the
+        // policy on this view before navigation, without changing the backend.
+        let wayland = env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+            || env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland");
+        let preference = env::var("MUSIC_DL_WEBKIT_HARDWARE_ACCELERATION").ok();
+        let view = webview.webview();
+        if use_software_rendering(preference.as_deref(), wayland) {
+            if let Some(settings) = view.settings() {
+                settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::Never);
+            }
+        }
+        match startup_content {
+            StartupContent::ServerUrl(url) => webview.load_url(&url)?,
+            StartupContent::ErrorHtml(html) => view.load_html(&html, None),
+        }
+    }
 
     #[cfg(target_os = "windows")]
     {
@@ -877,6 +909,15 @@ fn home_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn wayland_uses_software_rendering_unless_overridden() {
+        assert!(use_software_rendering(None, true));
+        assert!(!use_software_rendering(None, false));
+        assert!(!use_software_rendering(Some("1"), true));
+        assert!(use_software_rendering(Some("0"), false));
+    }
 
     #[test]
     fn backend_binary_path_stays_stable_across_launches() {
