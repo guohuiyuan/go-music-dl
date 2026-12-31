@@ -2812,8 +2812,6 @@ body.karaoke-lyrics-active .aplayer .aplayer-lrc p.aplayer-lrc-current {
     /* 采用 GPU 硬件加速的裁剪遮罩，完美切口 */
     -webkit-clip-path: inset(0 calc(100% - var(--karaoke-progress)) 0 0);
     clip-path: inset(0 calc(100% - var(--karaoke-progress)) 0 0);
-    transition: clip-path 72ms linear, -webkit-clip-path 72ms linear;
-    will-change: clip-path;
 }
 
 /* 强制清除之前遗留的各种干扰 */

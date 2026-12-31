@@ -108,7 +108,9 @@ func (q *DownloadQueue) exportPlaylist(input DownloadTaskInput) (DownloadTaskRes
 		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		list.WriteString("./" + filepath.ToSlash(rel) + "\n")
+		list.WriteString("./")
+		list.WriteString(filepath.ToSlash(rel))
+		list.WriteByte('\n')
 		count++
 	}
 	if count == 0 {

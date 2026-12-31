@@ -1135,7 +1135,8 @@ func (m modelState) View() string {
 		s.WriteString(m.renderInputView())
 		return s.String()
 	}
-	s.WriteString(lipgloss.NewStyle().Foreground(primaryColor).Bold(true).Render("\n🎵 Go Music DL TUI") + "\n\n")
+	s.WriteString(lipgloss.NewStyle().Foreground(primaryColor).Bold(true).Render("\n🎵 Go Music DL TUI"))
+	s.WriteString("\n\n")
 
 	switch m.state {
 	case stateInput:
@@ -1179,13 +1180,15 @@ func (m modelState) View() string {
 		s.WriteString(statusStyle.Render("↑/↓: 移动 • PgUp/PgDn: 翻页 • Enter: 查看详情 • b: 返回 • q: 退出"))
 	case stateDownloading:
 		s.WriteString("\n")
-		s.WriteString(m.progress.View() + "\n\n")
+		s.WriteString(m.progress.View())
+		s.WriteString("\n\n")
 		s.WriteString(fmt.Sprintf("%s 成功: %d | 跳过: %d | 失败: %d  (共 %d)\n", m.spinner.View(), m.downloaded, m.skipped, m.failed, m.totalToDl))
 		if len(m.downloadQueue) > 0 {
 			current := m.downloadQueue[0]
 			s.WriteString(lipgloss.NewStyle().Foreground(yellowColor).Render(fmt.Sprintf("-> %s - %s", current.Name, current.Artist)))
 		}
-		s.WriteString("\n\n" + lipgloss.NewStyle().Foreground(subtleColor).Render(m.statusMsg))
+		s.WriteString("\n\n")
+		s.WriteString(lipgloss.NewStyle().Foreground(subtleColor).Render(m.statusMsg))
 	case stateConfirmDownload:
 		s.WriteString("\n")
 		s.WriteString(lipgloss.NewStyle().Foreground(yellowColor).Render("⚠ 下载确认\n\n"))
@@ -1193,7 +1196,8 @@ func (m modelState) View() string {
 		s.WriteString(lipgloss.NewStyle().Foreground(subtleColor).Render("Enter: 确认下载  •  Esc: 取消"))
 	case stateSwitching:
 		s.WriteString("\n")
-		s.WriteString(m.progress.View() + "\n\n")
+		s.WriteString(m.progress.View())
+		s.WriteString("\n\n")
 		s.WriteString(fmt.Sprintf("%s %s\n", m.spinner.View(), m.statusMsg))
 	}
 	return s.String()
@@ -1207,7 +1211,8 @@ func (m modelState) renderInputView() string {
 	s.WriteString(fmt.Sprintf("\n(当前模式: %s搜索)", searchTypeLabel(m.searchType)))
 	s.WriteString("\n(按 Enter 搜索/解析, Tab 切换单曲/歌单/专辑, w 每日推荐, F8 检查更新, Ctrl+C 退出)")
 	if m.updateMessage != "" {
-		s.WriteString("\n" + m.updateMessage)
+		s.WriteByte('\n')
+		s.WriteString(m.updateMessage)
 	}
 
 	cookies := core.CM.GetAll()
@@ -1250,9 +1255,11 @@ func (m modelState) renderTable() string {
 		headerStyle.Width(colBit).Render("码率"),
 		headerStyle.Width(colSrc).Render("来源"),
 	)
-	b.WriteString(header + "\n")
+	b.WriteString(header)
+	b.WriteByte('\n')
 	currentPage, totalPages := m.currentPageInfo(len(m.songs))
-	b.WriteString(lipgloss.NewStyle().Foreground(subtleColor).Render(fmt.Sprintf("第 %d/%d 页，每页 %d 条", currentPage, totalPages, m.currentPageSize())) + "\n")
+	b.WriteString(lipgloss.NewStyle().Foreground(subtleColor).Render(fmt.Sprintf("第 %d/%d 页，每页 %d 条", currentPage, totalPages, m.currentPageSize())))
+	b.WriteByte('\n')
 	start, end := m.calculatePagination()
 	for i := start; i < end; i++ {
 		song := m.songs[i]
@@ -1300,7 +1307,8 @@ func (m modelState) renderTable() string {
 			renderCell(bitrate, colBit, style),
 			renderCell(src, colSrc, style),
 		)
-		b.WriteString(row + "\n")
+		b.WriteString(row)
+		b.WriteByte('\n')
 	}
 	return b.String()
 }
@@ -1322,10 +1330,12 @@ func (m modelState) renderCollectionTable() string {
 		headerStyle.Width(colCreator).Render(collectionCreatorLabel(m.searchType)),
 		headerStyle.Width(colSrc).Render("来源"),
 	)
-	b.WriteString(header + "\n")
+	b.WriteString(header)
+	b.WriteByte('\n')
 
 	currentPage, totalPages := m.currentPageInfo(len(m.playlists))
-	b.WriteString(lipgloss.NewStyle().Foreground(subtleColor).Render(fmt.Sprintf("第 %d/%d 页，每页 %d 条", currentPage, totalPages, m.currentPageSize())) + "\n")
+	b.WriteString(lipgloss.NewStyle().Foreground(subtleColor).Render(fmt.Sprintf("第 %d/%d 页，每页 %d 条", currentPage, totalPages, m.currentPageSize())))
+	b.WriteByte('\n')
 
 	start, end := m.calculatePlaylistPagination()
 	for i := start; i < end; i++ {
@@ -1352,7 +1362,8 @@ func (m modelState) renderCollectionTable() string {
 			renderCell(creator, colCreator, style),
 			renderCell(src, colSrc, style),
 		)
-		b.WriteString(row + "\n")
+		b.WriteString(row)
+		b.WriteByte('\n')
 	}
 	return b.String()
 }

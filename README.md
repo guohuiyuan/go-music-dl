@@ -272,129 +272,43 @@ TUI 常用按键：
 
 本项目已配置 GitHub Actions 工作流。当推送代码并打上版本标签（如 `v1.0.0`）时，会自动触发 `.github/workflows/docker.yml`，构建跨平台镜像（支持 amd64 和 arm64）并推送到 DockerHub。
 
-### Android APK 构建
+### 移动端构建
 
-项目支持通过 Gio 打包 Android APK，输出文件为仓库根目录下的三个 APK：
+本地命令在仓库根目录执行。GitHub Actions 可以分别运行 **Android APK** 和 **iOS IPA**，不依赖桌面版或发布标签。推送 `v*` 标签时，`release.yml` 并行调用两个移动端工作流，待 GoReleaser 创建 Release 后分别附加成功构建的移动端产物。形如 `v1.2.3` 的标签会设置移动端版本 `1.2.3`，构建号默认使用 Git 提交数。
 
-* `music-dl_arm64-v8a.apk`（推荐，大多数 Android 设备）
-* `music-dl_x86_64.apk`（x86_64 设备/模拟器）
-* `music-dl.apk`（无分片兼容包，极个别设备无法使用分片包时再下载）
+#### Android
 
-安装 Android APK 后，建议在 Web 右上角“设置”中把“本地下载目录”改为 `/sdcard/Music`，这样下载文件会直接进入系统音乐目录。
-
-#### 1. 本地构建 APK（Windows）
-
-前置条件：
-
-* Go 已安装并可用（建议 1.25+）
-* JDK（推荐 17）
-* Android SDK 已安装，默认路径 `C:\Android`
-* 可用的 NDK（脚本会自动尝试安装 `27.0.12077973`）
-
-执行命令：
+Windows 下运行 `package_app.bat` 会先检查 JDK、Go、Git 和 Android SDK，缺少时自动下载。首次安装可能需要按提示确认 Android SDK 许可。详见 [Android 构建说明](desktop_app/android/README.md)。
 
 ```bat
-cd go-music-dl
-package_app.bat
+:: Windows：单架构调试包，或带签名的正式发布包
+package_app.bat debug arm64-v8a full
+package_app.bat release all full
 ```
-
-脚本会自动：
-
-* 读取当前 Java 环境（`JAVA_HOME` / `java`）
-* 检测/安装 Android NDK
-* 安装 `gogio`
-* 构建 `music-dl_arm64-v8a.apk`、`music-dl_x86_64.apk`、`music-dl.apk`
-
-若检测到 adb，会打印安装命令，例如：
-
-```bat
-adb install -r music-dl.apk
-```
-
-#### 2. Release 流程自动构建 APK
-
-`.github/workflows/release.yml` 中新增了 `build-android-apk` 任务。发布时会在 `windows-latest` 环境中：
-
-* 安装 Go、JDK 17、Android SDK
-* 安装 `platform-tools`、`platforms;android-33`、`build-tools;34.0.0`、`ndk;27.0.12077973`
-* 下载 Android `arm` / `arm64` / `x86` / `x86_64` 的 `ffmpeg` 与 `ffprobe`
-* 执行 `package_app.bat`
-* 构建 APK 后注入 `assets/ffmpeg/<abi>/ffmpeg` 与 `assets/ffmpeg/<abi>/ffprobe`，重新 `zipalign` 并用发布 keystore 签名
-* 校验三个 APK 都包含对应 ABI 的 `ffmpeg/ffprobe`，不包含旧的 `libffmpeg.so/libffprobe.so` 条目，且签名有效
-* 上传 `music-dl_arm64-v8a.apk`、`music-dl_x86_64.apk`、`music-dl.apk` 到 Actions Artifacts 和 GitHub Release
-
-发布后可在 [Releases](https://github.com/guohuiyuan/go-music-dl/releases) 下载三个 APK，推荐优先使用 `music-dl_arm64-v8a.apk`；极个别设备若无法安装/运行，再下载 `music-dl.apk`（无分片兼容包）。
-
-#### 3. Java 17 与 Build-Tools 版本说明（重点）
-
-高版本（`34.0.0` 及以上）的 Android Build-Tools 已修复旧版 `d8.bat` 脚本兼容性问题，可正常配合 Java 17 使用。
-
-如果本地仍有 `33.0.0`，建议升级并清理旧版本：
-
-```cmd
-"C:\Android\cmdline-tools\latest\bin\sdkmanager.bat" "build-tools;34.0.0"
-```
-
-如果你使用 Android Studio，也可以在 SDK Manager -> SDK Tools 中勾选 Show Package Details，然后安装 `34.0.0` 及以上版本。
-
-非常关键：请到 `C:\Android\build-tools\` 目录下，删除或重命名 `33.0.0` 旧目录，避免 `gogio` 优先命中旧版 `d8`。
-
-完成后再次执行：
-
-```bat
-cd go-music-dl
-package_app.bat
-```
-
-### iOS App 构建
-
-项目已提供 iOS 打包脚本：`package_ios.sh`。
-
-#### 1. 构建环境
-
-* macOS 和包含 iOS SDK 的 Xcode
-* Go 已安装并可用
-* 构建已签名 IPA 时需要可用的 iOS provisioning profile 与对应签名证书
-
-#### 2. 执行构建
 
 ```bash
-cd go-music-dl
-chmod +x package_ios.sh
-export IOS_APP_ID=com.guohuiyuan.musicdl
-export IOS_PROVISION_PROFILE=/path/to/profile.mobileprovision
-./package_ios.sh
-
-# 只生成给用户自行签名的包
-IOS_UNSIGNED_ONLY=1 ./package_ios.sh
+# Linux / macOS / Git Bash
+bash desktop_app/android/gradlew -p desktop_app/android -Pabi=x86_64 -PwithFFmpeg=false exportDebugApks
+bash desktop_app/android/gradlew -p desktop_app/android -Pabi=all -PwithFFmpeg=true exportReleaseApks
 ```
 
-脚本会自动：
+`all full` 输出 `music-dl.apk`（四种 ABI）、`music-dl_arm64-v8a.apk` 和 `music-dl_x86_64.apk`。默认内置 FFmpeg 和 FFprobe；`lite` 精简版单独命名。正式签名需要 `ANDROID_KEYSTORE_FILE` 和 `ANDROID_KEYSTORE_PASSWORD`。GitHub 单独手动构建只生成调试包，正式发布使用 `release` 环境的 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`。 缺少签名文件或密码时，CI 会发布带 `-debug.apk` 后缀的调试包，包名以 `.debug` 结尾，不能覆盖正式版。
 
-* 编译仓库内的 `tools/gio-cmd/gogio`，校验应用版本和后台音频声明
-* 使用 provisioning profile 打包为真机 IPA（输出 `music-dl-ios.ipa`）
-* 或使用 `IOS_UNSIGNED_ONLY=1` 生成真机架构的待签名包（输出 `music-dl-ios-unsigned.ipa`）
+#### iOS / iPadOS
 
-#### 3. 产物说明
+**Windows**：在 GitHub Actions 的 **iOS IPA** 工作流中选择分支和构建目标，完成后下载 `music-dl-ios` 产物。也可执行 `gh workflow run ios.yml --ref main -f target=all`。
 
-* `music-dl-ios.ipa`：已签名真机安装包，需要 `IOS_PROVISION_PROFILE` 指向匹配 `IOS_APP_ID` 的 `.mobileprovision`
-* `music-dl-ios-unsigned.ipa`：真机架构待签名包，仅用于用户自行重签，不能直接安装
+**Mac 本地**：安装 Xcode、XcodeGen 和 Go 后执行：
 
-发布后可在 [Releases](https://github.com/guohuiyuan/go-music-dl/releases) 下载 `music-dl-ios-unsigned.ipa`；配置签名 secrets 后也会上传 `music-dl-ios.ipa`。
+```bash
+bash package_ios.sh device      # 真机未签名 IPA
+bash package_ios.sh simulator   # 模拟器 .app 压缩包
+bash package_ios.sh archive     # 本机使用自己的证书签名导出
+```
 
-> 未签名包可按[上方 xtool 教程](#使用-xtool-签名安装-ios-应用)签名安装。如果需要 GitHub Actions 自动发布已签名 iOS 包，需要配置 `IOS_PROVISION_PROFILE_BASE64`、`IOS_CERTIFICATE_P12_BASE64` 和 `IOS_CERTIFICATE_PASSWORD`。
+本地构建保留 `desktop_app/apple/build/` 下的产物，并将 IPA、对应的 SHA-256 校验文件或模拟器 ZIP 复制到仓库根目录。GitHub 发布的 `music-dl-ios-unsigned.ipa` **需要签名后才能安装**。本地签名参数及各模式见 [iOS 构建说明](desktop_app/apple/README.md)。
 
-#### 4. iOS 白屏或启动后终止排查
-
-发布页同时提供对应 IPA 的 `.sha256` 文件，先确认下载和重签的不是损坏包。网页播放器、图标和 Sakana 组件均已内置到 IPA，不再依赖 jsDelivr；iOS 包还启用了本地网络和 WebView HTTP 兼容配置。如果启动页连续 5 次仍未收到 WebView 桥接确认，会显示包含目标地址、运行环境和最后状态的诊断页，不再无限重载。
-
-LiveContainer 提示 “App returned from its main function with code 0” 时，请按以下顺序排除：
-
-1. 用 SideStore、AltStore 或其他签名工具把**同一个已重签 IPA**直接安装并启动。
-2. 如果直接侧载提示 “This app is in an invalid format”，优先检查 IPA 是否完整、重签证书和 provisioning profile 是否匹配，而不是排查页面代码。
-3. 如果直接侧载正常、只有 LiveContainer 终止，请附上 LiveContainer 版本、iOS 版本，以及“设置 → 隐私与安全 → 分析与改进 → 分析数据”中对应应用的崩溃报告。
-
-LiveContainer 的官方排查说明见 [App crashes](https://livecontainer.github.io/docs/faq/app-crashes)。仅凭“启动即终止”且没有崩溃报告，无法判断是重签包还是容器兼容问题。
+### Docker 镜像发布
 
 **如果你 Fork 了本仓库并希望使用自己的构建流：**
 
@@ -574,14 +488,13 @@ go-music-dl/
 │       └── videogen.go    # 视频生成后端支持
 ├── desktop/               # 桌面应用 (Rust + Tao/Wry)
 ├── desktop_go/            # 桌面应用 (Go + webview2 )
-├── desktop_app/           # 移动应用 (Go + Gio )
+├── desktop_app/           # 移动应用 (Kotlin / Swift + Go)
 ├── data/                  # 数据目录，Docker 首次启动时自动创建
 │   ├── downloads/         # 下载的音乐文件
 │   ├── video_output/      # 生成的视频文件
 │   ├── cookies.json       # Cookie 配置文件
 │   └── settings.db        # 统一 SQLite 数据库（设置 / Cookie / 自制歌单）
 ├── .github/workflows/     # GitHub Actions 工作流
-├── .github/scripts/       # GitHub Actions 辅助脚本（Android FFmpeg 下载、注入与校验）
 ├── screenshots/           # 截图资源
 ├── docker-compose.yml     # Docker 生产环境配置 (直接拉取镜像)
 ├── docker-compose.dev.yml # Docker 开发环境配置 (本地构建)
@@ -591,7 +504,7 @@ go-music-dl/
 ├── package.bat            # 构建Rust桌面程序脚本
 ├── package_go.bat         # 构建Go桌面程序脚本
 ├── package_app.bat        # 构建Android移动应用脚本
-├── package_ios.sh         # 构建 iOS 移动应用脚本
+├── package_ios.sh         # macOS 和 CI 共用的 iOS 构建入口
 ├── run.bat                # Go Music DL - 启动脚本 (Windows)
 └── run.sh                 # Go Music DL - 启动脚本 (Linux/macOS)
 ```

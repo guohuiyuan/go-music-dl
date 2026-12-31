@@ -1,1 +1,5 @@
+/package_app.bat text eol=crlf
+/package_ios.sh text eol=lf
+/desktop_app/android/gradlew text eol=lf
+/desktop_app/android/gradlew.bat text eol=crlf
 docker-entrypoint.sh text eol=lf

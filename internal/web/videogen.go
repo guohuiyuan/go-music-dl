@@ -9,7 +9,6 @@ import (
 	"mime/multipart"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -94,14 +93,7 @@ func startRenderEncoder(videoDir, audioPath string) (string, string, io.WriteClo
 	// Multiple server processes may share videoDir. Keep the public URL independent of the session ID.
 	outName := "render_" + rand.Text() + ".mp4"
 	outPath := filepath.Join(absVideoDir, outName)
-	output := &bytes.Buffer{}
-
-	ffmpegPath, err := core.ResolveFFmpegPath()
-	if err != nil {
-		return "", "", nil, nil, nil, err
-	}
-
-	cmd := exec.Command(ffmpegPath,
+	stdin, done, output, err := core.StartFFmpegInput(
 		"-y",
 		"-hide_banner",
 		"-loglevel", "error",
@@ -118,24 +110,9 @@ func startRenderEncoder(videoDir, audioPath string) (string, string, io.WriteClo
 		"-shortest",
 		outPath,
 	)
-	cmd.Stdout = output
-	cmd.Stderr = output
-
-	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return "", "", nil, nil, nil, err
 	}
-
-	if err := cmd.Start(); err != nil {
-		_ = stdin.Close()
-		return "", "", nil, nil, nil, err
-	}
-
-	done := make(chan error, 1)
-	go func() {
-		done <- cmd.Wait()
-	}()
-
 	return outName, outPath, stdin, done, output, nil
 }
 

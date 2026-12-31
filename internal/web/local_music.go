@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -1342,14 +1341,7 @@ func probeLocalMusicTrack(track *localMusicTrack) (*localProbeResult, error) {
 	if track == nil || strings.TrimSpace(track.absPath) == "" {
 		return nil, errors.New("empty local music track")
 	}
-	ffprobePath, err := core.ResolveFFprobePath()
-	if err != nil {
-		return nil, err
-	}
-
-	cmd := exec.Command(ffprobePath, "-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", track.absPath)
-	core.HideCommandWindow(cmd)
-	out, err := cmd.Output()
+	out, err := core.RunFFprobe("-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", track.absPath)
 	if err != nil {
 		return nil, err
 	}

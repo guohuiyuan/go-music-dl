@@ -1,0 +1,125 @@
+name: Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      abi:
+        description: Android 架构（all 生成通用、ARM64、x86_64 三个 APK）
+        type: choice
+        options: [arm64-v8a, x86_64, all]
+        default: arm64-v8a
+      edition:
+        description: full 内置 FFmpeg；lite 不内置
+        type: choice
+        options: [full, lite]
+        default: full
+      full_apk_url:
+        description: 精简版可选的同签名完整 APK HTTPS 地址
+        type: string
+        required: false
+  workflow_call:
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      ANDROID_KEY_PASSWORD:
+        required: false
+    inputs:
+      signed:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: ${{ inputs.signed && 'release' || 'android-debug' }}
+    env:
+      ABI: ${{ inputs.abi || 'all' }}
+      EDITION: ${{ inputs.edition || 'full' }}
+      APK_OUTPUT_DIR: ${{ github.workspace }}/dist/android
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            desktop_app/android/*.gradle.kts
+            desktop_app/android/gradle/wrapper/gradle-wrapper.properties
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;36.0.0 ndk;28.2.13676358'
+      - uses: actions/cache@v4
+        if: env.EDITION == 'full'
+        with:
+          path: desktop_app/android/build/ffmpeg/sourceforge/*.zip
+          key: android-ffmpeg-sourceforge-${{ env.ABI }}-${{ hashFiles('desktop_app/android/build.gradle.kts') }}
+      - name: Set app version from release tag
+        shell: bash
+        run: |
+          if [[ $GITHUB_REF =~ ^refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)([-+].*)?$ ]]; then
+            echo "APP_VERSION=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
+          fi
+      - name: Export debug APKs
+        if: ${{ !inputs.signed }}
+        env:
+          FULL_APK_URL: ${{ inputs.full_apk_url }}
+        working-directory: desktop_app/android
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$EDITION" in
+            full) ffmpeg=true ;;
+            lite) ffmpeg=false ;;
+            *) echo "Invalid edition: $EDITION" >&2; exit 2 ;;
+          esac
+          bash gradlew --no-daemon "-Pabi=$ABI" "-PwithFFmpeg=$ffmpeg" exportDebugApks
+      - name: Export release APKs with debug fallback
+        if: inputs.signed
+        working-directory: desktop_app/android
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${ANDROID_KEYSTORE_PASSWORD:-}" && ! -f "${ANDROID_KEYSTORE_FILE:-}" && -n "${ANDROID_KEYSTORE_BASE64:-}" ]]; then
+            ANDROID_KEYSTORE_FILE=$(mktemp "$RUNNER_TEMP/musicdl.XXXXXX")
+            export ANDROID_KEYSTORE_FILE
+            trap 'rm -f -- "$ANDROID_KEYSTORE_FILE"' EXIT
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$ANDROID_KEYSTORE_FILE"
+          fi
+          unset ANDROID_KEYSTORE_BASE64
+          if [[ -f "${ANDROID_KEYSTORE_FILE:-}" && -n "${ANDROID_KEYSTORE_PASSWORD:-}" ]]; then
+            bash gradlew --no-daemon -Pabi=all -PwithFFmpeg=true exportReleaseApks
+          else
+            echo "::warning::Release keystore or password missing. Building debug-signed APKs."
+            unset ANDROID_KEYSTORE_FILE ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD
+            bash gradlew --no-daemon -Pabi=all -PwithFFmpeg=true exportDebugApks
+            # Keep debug builds out of the production update feed.
+            for apk in "$APK_OUTPUT_DIR"/*.apk; do
+              mv -- "$apk" "${apk%.apk}-debug.apk"
+            done
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: music-dl-android-apk
+          path: dist/android/*.apk
+          if-no-files-found: error
+          compression-level: 0
