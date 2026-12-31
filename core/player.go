@@ -68,10 +68,14 @@ func PlaybackArgs(song *model.Song, urlStr string) []string {
 
 	var headers strings.Builder
 	if referer := playbackReferer(source); referer != "" {
-		headers.WriteString("Referer: " + referer + "\r\n")
+		headers.WriteString("Referer: ")
+		headers.WriteString(referer)
+		headers.WriteString("\r\n")
 	}
 	if cookie := CM.Get(source); cookie != "" {
-		headers.WriteString("Cookie: " + cookie + "\r\n")
+		headers.WriteString("Cookie: ")
+		headers.WriteString(cookie)
+		headers.WriteString("\r\n")
 	}
 	if headers.Len() > 0 {
 		args = append(args, "-headers", headers.String())

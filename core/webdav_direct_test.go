@@ -83,7 +83,9 @@ func newWebDAVProbeServer(t *testing.T, existing []string) *webdavProbeServer {
 			}
 			var entries strings.Builder
 			for _, name := range files {
-				entries.WriteString(`<D:response><D:href>` + path.Join(req.URL.Path, name) + `</D:href><D:propstat><D:prop></D:prop></D:propstat></D:response>`)
+				entries.WriteString(`<D:response><D:href>`)
+				entries.WriteString(path.Join(req.URL.Path, name))
+				entries.WriteString(`</D:href><D:propstat><D:prop></D:prop></D:propstat></D:response>`)
 			}
 			w.Header().Set("Content-Type", "application/xml")
 			w.WriteHeader(http.StatusMultiStatus)
