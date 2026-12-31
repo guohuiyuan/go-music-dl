@@ -52,3 +52,14 @@ bash package_ios.sh archive
 - 在设置中开启“播放时统一音量”后，AVPlayer 的音轨处理回调会分析每首歌约 5 秒的非静音音频，用 1 秒平滑调整增益，再保持不变。内存中最多缓存 500 首，命中时直接应用。未提供可处理 PCM 的音源沿用原音量。验证时可保持音量不变，交替播放较响和较轻的曲目，再切回第一首并关闭开关对比。
 - 播放时支持后台音频、系统媒体键、蓝牙、控制中心和锁屏。开启“锁屏 / 蓝牙歌词”后，以 AVPlayer 时间同步 LRC，当前行显示为媒体标题。暂停、应用挂起或被终止后不保证下载继续执行。
 - 默认下载到 `Documents/Downloads`，可设置其他相对目录。“打开已保存的下载目录”和本地歌曲定位使用系统文件选择器，无法弹出时显示文件路径。支持原始音频、独立 LRC 和封面；不下载或启动外部 FFmpeg，不支持外部命令转码、嵌入元数据和生成视频。
+
+## FFmpeg on iOS
+
+Xcode resolves the pinned FFmpeg-Kit Swift package on the first build. Run the
+usual package_ios.sh script on macOS with network access. The app target links
+MediaRunner.m alongside MusicDLCore. The archive alone does not implement
+musicDLRunMedia. No ffmpeg or ffprobe executable paths are required on iOS.
+
+On device, check metadata and cover art after downloading, rescan the file
+for duration and tags, then export a short video with audio. The video path
+uses a private pipe and VideoToolbox H.264 at 5 Mbps.

@@ -1304,11 +1304,6 @@ func EmbedSongMetadata(audioData []byte, song *model.Song, lyric string, coverDa
 }
 
 func embedAudioMetadataByFFmpeg(audioData []byte, ext, title, artist, album, year, lyric string, coverData []byte, coverMime string) ([]byte, error) {
-	ffmpegPath, err := ResolveFFmpegPath()
-	if err != nil {
-		return nil, ErrFFmpegNotFound
-	}
-
 	inFile, err := os.CreateTemp("", "gomusicdl-in-*"+"."+ext)
 	if err != nil {
 		return nil, err
@@ -1398,8 +1393,10 @@ func embedAudioMetadataByFFmpeg(audioData []byte, ext, title, artist, album, yea
 
 	args = append(args, outPath)
 
-	cmd := exec.Command(ffmpegPath, args...)
-	out, err := cmd.CombinedOutput()
+	out, err := RunFFmpeg(args...)
+	if errors.Is(err, ErrFFmpegNotFound) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, fmt.Errorf("ffmpeg metadata embed failed: %v, output: %s", err, strings.TrimSpace(string(out)))
 	}
