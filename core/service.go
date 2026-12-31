@@ -962,7 +962,7 @@ func fetchBytesSingle(urlStr string, source string) ([]byte, string, error) {
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+	if resp.StatusCode != http.StatusOK {
 		return nil, "", fmt.Errorf("unexpected status: %d", resp.StatusCode)
 	}
 
