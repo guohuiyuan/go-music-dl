@@ -444,6 +444,9 @@ func detectRawAudioExtBySignature(data []byte) string {
 	if len(data) >= 16 && bytes.Equal(data[:16], []byte{0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11, 0xA6, 0xD9, 0x00, 0xAA, 0x00, 0x62, 0xCE, 0x6C}) {
 		return "wma"
 	}
+	if len(data) >= 12 && bytes.Equal(data[:4], []byte{'R', 'I', 'F', 'F'}) && bytes.Equal(data[8:12], []byte{'W', 'A', 'V', 'E'}) {
+		return "wav"
+	}
 	if len(data) >= 4 && bytes.Equal(data[:4], []byte{'f', 'L', 'a', 'C'}) {
 		return "flac"
 	}
@@ -489,6 +492,8 @@ func DetectAudioExtByContentType(contentType string) string {
 	switch contentType {
 	case "audio/flac", "audio/x-flac":
 		return "flac"
+	case "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave":
+		return "wav"
 	case "audio/x-ms-wma", "audio/wma", "video/x-ms-asf", "application/vnd.ms-asf":
 		return "wma"
 	case "audio/mpeg", "audio/mp3", "audio/x-mp3":
@@ -508,6 +513,8 @@ func AudioMimeByExt(ext string) string {
 		return "audio/x-ms-wma"
 	case "flac":
 		return "audio/flac"
+	case "wav":
+		return "audio/wav"
 	case "ogg":
 		return "audio/ogg"
 	case "m4a":

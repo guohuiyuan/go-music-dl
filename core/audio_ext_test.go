@@ -19,6 +19,9 @@ func TestDetectAudioExtBySignature(t *testing.T) {
 		want string
 	}{
 		{name: "flac", data: []byte{'f', 'L', 'a', 'C', 0x00}, want: "flac"},
+		{name: "wav", data: []byte{'R', 'I', 'F', 'F', 0x24, 0x00, 0x00, 0x00, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' '}, want: "wav"},
+		{name: "riff webp is not wav", data: []byte{'R', 'I', 'F', 'F', 0x24, 0x00, 0x00, 0x00, 'W', 'E', 'B', 'P'}, want: ""},
+		{name: "truncated riff is not wav", data: []byte{'R', 'I', 'F', 'F', 0x24, 0x00, 0x00, 0x00}, want: ""},
 		{name: "id3 mp3", data: []byte{'I', 'D', '3', 0x04}, want: "mp3"},
 		{name: "id3 tagged mp3", data: id3Mp3, want: "mp3"},
 		{name: "id3 tagged flac", data: id3Flac, want: "flac"},
@@ -36,6 +39,30 @@ func TestDetectAudioExtBySignature(t *testing.T) {
 				t.Fatalf("DetectAudioExtBySignature() = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestDetectAudioExtWAVContentTypeAndMime(t *testing.T) {
+	wavHeader := []byte{'R', 'I', 'F', 'F', 0x24, 0x00, 0x00, 0x00, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' '}
+	if got := DetectAudioExt(wavHeader); got != "wav" {
+		t.Fatalf("DetectAudioExt(wav) = %q, want %q", got, "wav")
+	}
+
+	for _, contentType := range []string{
+		"audio/wav",
+		"audio/x-wav; charset=binary",
+		"audio/wave",
+		"audio/vnd.wave",
+	} {
+		if got := DetectAudioExtByContentType(contentType); got != "wav" {
+			t.Fatalf("DetectAudioExtByContentType(%q) = %q, want %q", contentType, got, "wav")
+		}
+	}
+
+	for _, ext := range []string{"wav", "WAV"} {
+		if got := AudioMimeByExt(ext); got != "audio/wav" {
+			t.Fatalf("AudioMimeByExt(%q) = %q, want %q", ext, got, "audio/wav")
+		}
 	}
 }
 
