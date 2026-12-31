@@ -35,7 +35,7 @@ func runMediaIOS(probe C.int, args []string) ([]byte, error) {
 	defer C.free(unsafe.Pointer(output))
 	logs := []byte(C.GoString(output))
 	if code != 0 {
-		return logs, fmt.Errorf("FFmpegKit exited with code %d", code)
+		return logs, fmt.Errorf("FFmpegKitNext exited with code %d", code)
 	}
 	return logs, nil
 }

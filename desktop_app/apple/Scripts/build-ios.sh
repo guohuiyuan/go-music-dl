@@ -29,6 +29,7 @@ fi
   echo 'Expected positive BUILD_NUMBER and numeric APP_VERSION (e.g. 1.2.0)' >&2; exit 2;
 }
 export GOWORK=off
+bash Scripts/ffmpeg-ios.sh build
 bash Scripts/build-core.sh "$slices"
 xcodegen generate --spec project.yml
 if [[ $mode == generate ]]; then exit 0; fi

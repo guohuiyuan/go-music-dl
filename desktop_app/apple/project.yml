@@ -13,9 +13,8 @@ settings:
     MARKETING_VERSION: '1.0.0'
     CURRENT_PROJECT_VERSION: '1'
 packages:
-  ffmpeg-kit-spm:
-    url: https://github.com/tylerjonesio/ffmpeg-kit-spm.git
-    revision: 41ebacfeb8556abe49e8a81512d09e506f0062f4 # min.v5.1.2.6
+  ffmpeg-kit:
+    path: build/ffmpeg-kit
 targets:
   MusicDL:
     platform: iOS
@@ -37,8 +36,8 @@ targets:
         ENABLE_DEBUG_DYLIB: NO
         CODE_SIGN_STYLE: Automatic
     dependencies:
-      - package: ffmpeg-kit-spm
-        product: FFmpeg-Kit
+      - package: ffmpeg-kit
+        product: ffmpeg-kit
       - framework: build/MusicDLCore.xcframework
         embed: false
       - sdk: AVFoundation.framework
