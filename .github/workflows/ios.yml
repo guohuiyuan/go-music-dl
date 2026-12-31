@@ -40,11 +40,13 @@ jobs:
       TARGET: ${{ inputs.target || 'device' }}
       IOS_APP_ID: ${{ vars.IOS_APP_ID || 'com.guohuiyuan.musicdl' }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out source
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - name: Set up Go
+        uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
       - name: Test embedded server, listener recovery and storage
@@ -63,19 +65,28 @@ jobs:
         with:
           path: desktop_app/apple/build/ffmpeg-kit
           key: ios-ffmpeg-${{ runner.arch }}-${{ steps.xcode.outputs.id }}-${{ hashFiles('desktop_app/apple/Scripts/ffmpeg-ios.sh') }}
-      - name: Install build tools and compile FFmpegKitNext
-        if: steps.ffmpeg.outputs.cache-hit != 'true'
+      - name: Install build tools
         run: |
-          bash package_ios.sh ffmpeg tools
-          bash package_ios.sh ffmpeg build
-      - name: Install XcodeGen on cache hit
-        if: steps.ffmpeg.outputs.cache-hit == 'true'
-        run: brew list --versions xcodegen || brew install xcodegen
-      - name: Build iOS package
+          if [[ "${{ steps.ffmpeg.outputs.cache-hit }}" == true ]]; then
+            brew list --versions xcodegen || brew install xcodegen
+          else
+            bash package_ios.sh ffmpeg tools
+          fi
+      - name: Download and verify FFmpegKitNext source
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        run: bash package_ios.sh ffmpeg download
+      - name: Build or reuse FFmpegKitNext XCFrameworks
+        run: bash package_ios.sh ffmpeg build
+      - name: Compile Go backend for iOS
+        run: bash desktop_app/apple/Scripts/build-core.sh "$TARGET"
+      - name: Generate Xcode project
+        working-directory: desktop_app/apple
+        run: xcodegen generate --spec project.yml
+      - name: Compile iOS app
         shell: bash
         run: |
           log="$RUNNER_TEMP/ios-build.log"
-          bash package_ios.sh "$TARGET" 2>&1 | tee "$log" || {
+          bash desktop_app/apple/Scripts/build-ios.sh "$TARGET" compile 2>&1 | tee "$log" || {
             # Surface Xcode diagnostics in the PR checks, including linker failures.
             awk '/error:|Undefined symbols|undefined symbol|^ld:|^  "_/ && !/could not build module/ && !seen[$0]++ && ++n <= 10 {
               gsub(/%/, "%25")
@@ -83,7 +94,12 @@ jobs:
             }' "$log"
             exit 1
           }
-      - uses: actions/upload-artifact@v4
+      - name: Package iOS app
+        run: bash desktop_app/apple/Scripts/build-ios.sh "$TARGET" package
+      - name: Verify bundle metadata and checksums
+        run: bash desktop_app/apple/Scripts/build-ios.sh "$TARGET" verify
+      - name: Upload iOS artifacts
+        uses: actions/upload-artifact@v4
         with:
           name: music-dl-ios
           if-no-files-found: error

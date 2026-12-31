@@ -2,6 +2,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mode=${1:-device}
+phase=${2:-full}
+case "$phase" in
+  full|compile|package|verify) ;;
+  *) echo "Unknown phase: $phase" >&2; exit 2 ;;
+esac
 IOS_APP_ID=${IOS_APP_ID:-${BUNDLE_ID:-com.guohuiyuan.musicdl}}
 case "$mode" in
   generate) slices=all ;;
@@ -29,9 +34,11 @@ fi
   echo 'Expected positive BUILD_NUMBER and numeric APP_VERSION (e.g. 1.2.0)' >&2; exit 2;
 }
 export GOWORK=off
-bash Scripts/ffmpeg-ios.sh build
-bash Scripts/build-core.sh "$slices"
-xcodegen generate --spec project.yml
+if [[ $phase == full ]]; then
+  bash Scripts/ffmpeg-ios.sh build
+  bash Scripts/build-core.sh "$slices"
+  xcodegen generate --spec project.yml
+fi
 if [[ $mode == generate ]]; then exit 0; fi
 out="$PWD/build"
 root=$(cd ../.. && pwd)
@@ -75,28 +82,46 @@ if [[ $mode == archive ]]; then
   done
   exit 0
 fi
-stage=$(mktemp -d "$out/package.XXXXXX")
-trap 'rm -rf -- "$stage"' EXIT
+if [[ $phase == full ]]; then
+  stage=$(mktemp -d "$out/package.XXXXXX")
+  trap 'rm -rf -- "$stage"' EXIT
+else
+  # CI steps share the same workspace until verification publishes the files.
+  stage="$out/staging"
+  mkdir -p "$stage"
+fi
 if [[ $mode == simulator || $mode == all ]]; then
-  xcodebuild "${args[@]}" -configuration Debug -destination 'generic/platform=iOS Simulator' \
-    ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
-  ditto -c -k --keepParent "$out/DerivedData/Build/Products/Debug-iphonesimulator/MusicDL.app" \
-    "$stage/music-dl-ios-simulator.zip"
-  verify_package "$stage/music-dl-ios-simulator.zip" MusicDL.app/
-  mv -f "$stage/music-dl-ios-simulator.zip" "$out/"
-  copy_packages "$out/music-dl-ios-simulator.zip"
-  echo "Simulator: $out/music-dl-ios-simulator.zip"
+  if [[ $phase == full || $phase == compile ]]; then
+    xcodebuild "${args[@]}" -configuration Debug -destination 'generic/platform=iOS Simulator' \
+      ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+  fi
+  if [[ $phase == full || $phase == package ]]; then
+    ditto -c -k --keepParent "$out/DerivedData/Build/Products/Debug-iphonesimulator/MusicDL.app" \
+      "$stage/music-dl-ios-simulator.zip"
+  fi
+  if [[ $phase == full || $phase == verify ]]; then
+    verify_package "$stage/music-dl-ios-simulator.zip" MusicDL.app/
+    mv -f "$stage/music-dl-ios-simulator.zip" "$out/"
+    copy_packages "$out/music-dl-ios-simulator.zip"
+    echo "Simulator: $out/music-dl-ios-simulator.zip"
+  fi
 fi
 if [[ $mode == device || $mode == all ]]; then
-  xcodebuild "${args[@]}" -configuration Release -destination 'generic/platform=iOS' \
-    CODE_SIGNING_ALLOWED=NO build
-  mkdir "$stage/Payload"
-  ditto "$out/DerivedData/Build/Products/Release-iphoneos/MusicDL.app" "$stage/Payload/MusicDL.app"
-  ditto -c -k --norsrc --keepParent "$stage/Payload" "$stage/music-dl-ios-unsigned.ipa"
-  verify_package "$stage/music-dl-ios-unsigned.ipa" Payload/MusicDL.app/
-  (cd "$stage" && shasum -a 256 music-dl-ios-unsigned.ipa > music-dl-ios-unsigned.ipa.sha256)
-  mv -f "$stage/music-dl-ios-unsigned.ipa" "$stage/music-dl-ios-unsigned.ipa.sha256" "$out/"
-  copy_packages "$out/music-dl-ios-unsigned.ipa" "$out/music-dl-ios-unsigned.ipa.sha256"
-  (cd "$root" && shasum -a 256 -c music-dl-ios-unsigned.ipa.sha256)
-  echo "Unsigned device package (requires signing): $out/music-dl-ios-unsigned.ipa"
+  if [[ $phase == full || $phase == compile ]]; then
+    xcodebuild "${args[@]}" -configuration Release -destination 'generic/platform=iOS' \
+      CODE_SIGNING_ALLOWED=NO build
+  fi
+  if [[ $phase == full || $phase == package ]]; then
+    mkdir "$stage/Payload"
+    ditto "$out/DerivedData/Build/Products/Release-iphoneos/MusicDL.app" "$stage/Payload/MusicDL.app"
+    ditto -c -k --norsrc --keepParent "$stage/Payload" "$stage/music-dl-ios-unsigned.ipa"
+  fi
+  if [[ $phase == full || $phase == verify ]]; then
+    verify_package "$stage/music-dl-ios-unsigned.ipa" Payload/MusicDL.app/
+    (cd "$stage" && shasum -a 256 music-dl-ios-unsigned.ipa > music-dl-ios-unsigned.ipa.sha256)
+    mv -f "$stage/music-dl-ios-unsigned.ipa" "$stage/music-dl-ios-unsigned.ipa.sha256" "$out/"
+    copy_packages "$out/music-dl-ios-unsigned.ipa" "$out/music-dl-ios-unsigned.ipa.sha256"
+    (cd "$root" && shasum -a 256 -c music-dl-ios-unsigned.ipa.sha256)
+    echo "Unsigned device package (requires signing): $out/music-dl-ios-unsigned.ipa"
+  fi
 fi
