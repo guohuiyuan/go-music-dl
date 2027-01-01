@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -350,6 +351,7 @@ func buildDownloadFilenameWithFallback(song *model.Song, ext string, filenameTem
 	artist := "Unknown"
 	albumArtist := "Unknown"
 	album := ""
+	track := ""
 	source := ""
 	id := ""
 	if song != nil {
@@ -372,6 +374,7 @@ func buildDownloadFilenameWithFallback(song *model.Song, ext string, filenameTem
 			albumArtist = joinDownloadArtists(albumArtist, sep)
 		}
 		album = strings.TrimSpace(song.Album)
+		track = DownloadTrackNumber(song)
 		source = strings.TrimSpace(song.Source)
 		id = strings.TrimSpace(song.ID)
 	}
@@ -379,15 +382,20 @@ func buildDownloadFilenameWithFallback(song *model.Song, ext string, filenameTem
 	artist = sanitizeDownloadTemplateValue(artist, "Unknown")
 	albumArtist = sanitizeDownloadTemplateValue(albumArtist, "Unknown")
 	album = sanitizeDownloadTemplateValue(album, "")
+	track = sanitizeDownloadTemplateValue(track, "")
 	source = sanitizeDownloadTemplateValue(source, "")
 	id = sanitizeDownloadTemplateValue(id, "")
 
+	if track == "" && strings.Contains(template, "{track}") {
+		template = stripEmptyTrackToken(template)
+	}
 	hasExtToken := strings.Contains(template, "{ext}")
 	replacer := strings.NewReplacer(
 		"{name}", name,
 		"{artist}", artist,
 		"{album_artist}", albumArtist,
 		"{album}", album,
+		"{track}", track,
 		"{source}", source,
 		"{id}", id,
 		"{ext}", ext,
@@ -494,6 +502,133 @@ func downloadAlbumArtist(song *model.Song) string {
 		}
 	}
 	return strings.TrimSpace(song.Artist)
+}
+
+// DownloadTrackNumber returns the formatted track number (zero-padded to at
+// least two digits) from song.Extra, or "" when no valid positive track number
+// is present.
+func DownloadTrackNumber(song *model.Song) string {
+	if song == nil {
+		return ""
+	}
+	for _, key := range []string{
+		"track",
+		"track_number",
+		"trackNumber",
+		"tracknumber",
+		"track-number",
+		"track number",
+		"track_no",
+		"trackNo",
+	} {
+		if formatted := formatDownloadTrackNumber(song.Extra[key]); formatted != "" {
+			return formatted
+		}
+	}
+	return ""
+}
+
+func formatDownloadTrackNumber(raw string) string {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return ""
+	}
+	if slash := strings.IndexByte(value, '/'); slash >= 0 {
+		value = strings.TrimSpace(value[:slash])
+	}
+	if value == "" {
+		return ""
+	}
+	for i := 0; i < len(value); i++ {
+		if value[i] < '0' || value[i] > '9' {
+			return ""
+		}
+	}
+	num, err := strconv.Atoi(value)
+	if err != nil || num <= 0 {
+		return ""
+	}
+	width := 2
+	if len(value) > width && len(value) <= 6 {
+		width = len(value)
+	}
+	return fmt.Sprintf("%0*d", width, num)
+}
+
+// stripEmptyTrackToken removes "{track}" together with its adjacent separator
+// inside each path segment when track metadata is unavailable, preventing
+// stray leading/duplicate punctuation like "- Song.flac" or "Artist -  - Song.flac".
+func stripEmptyTrackToken(template string) string {
+	normalized := strings.ReplaceAll(template, "\\", "/")
+	parts := strings.Split(normalized, "/")
+	for i, part := range parts {
+		if strings.Contains(part, "{track}") {
+			parts[i] = stripEmptyTrackSegment(part)
+		}
+	}
+	return strings.Join(parts, "/")
+}
+
+func stripEmptyTrackSegment(segment string) string {
+	extSuffix := ""
+	if strings.HasSuffix(segment, ".{ext}") {
+		extSuffix = ".{ext}"
+		segment = segment[:len(segment)-len(".{ext}")]
+	}
+	for {
+		idx := strings.Index(segment, "{track}")
+		if idx < 0 {
+			break
+		}
+		before := segment[:idx]
+		after := segment[idx+len("{track}"):]
+		if trimmedAfter, ok := trimTrackSeparatorPrefix(after); ok && (trimmedAfter != "" || strings.TrimSpace(before) == "") {
+			segment = before + trimmedAfter
+			continue
+		}
+		if trimmedBefore, ok := trimTrackSeparatorSuffix(before); ok && (trimmedBefore != "" || strings.TrimSpace(after) == "") {
+			segment = trimmedBefore + after
+			continue
+		}
+		segment = before + after
+	}
+	return segment + extSuffix
+}
+
+func trimTrackSeparatorPrefix(s string) (string, bool) {
+	i := 0
+	for i < len(s) && s[i] == ' ' {
+		i++
+	}
+	if i < len(s) && (s[i] == '-' || s[i] == '_' || s[i] == '.') {
+		i++
+		for i < len(s) && s[i] == ' ' {
+			i++
+		}
+		return s[i:], true
+	}
+	if i > 0 {
+		return s[i:], true
+	}
+	return s, false
+}
+
+func trimTrackSeparatorSuffix(s string) (string, bool) {
+	i := len(s)
+	for i > 0 && s[i-1] == ' ' {
+		i--
+	}
+	if i > 0 && (s[i-1] == '-' || s[i-1] == '_' || s[i-1] == '.') {
+		i--
+		for i > 0 && s[i-1] == ' ' {
+			i--
+		}
+		return s[:i], true
+	}
+	if i < len(s) {
+		return s[:i], true
+	}
+	return s, false
 }
 
 func sanitizeDownloadRelativePath(name string) string {

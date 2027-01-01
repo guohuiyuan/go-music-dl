@@ -138,6 +138,126 @@ func TestBuildDownloadFilenameAlbumArtistFallsBackToArtist(t *testing.T) {
 	}
 }
 
+func TestBuildDownloadFilenameTrackNumber(t *testing.T) {
+	baseSong := func(extra map[string]string) *model.Song {
+		return &model.Song{
+			ID:     "12345",
+			Source: "netease",
+			Name:   "没地址的信",
+			Artist: "阮俊霖",
+			Album:  "专辑/测试",
+			Extra:  extra,
+		}
+	}
+
+	tests := []struct {
+		name     string
+		extra    map[string]string
+		template string
+		want     string
+	}{
+		{
+			name:     "pads single digit track number",
+			extra:    map[string]string{"track": "1"},
+			template: "{track} - {artist} - {name}",
+			want:     "01 - 阮俊霖 - 没地址的信.flac",
+		},
+		{
+			name:     "supports track in album subdirectory template",
+			extra:    map[string]string{"album_artist": "群星/合辑", "track": "12"},
+			template: "{album_artist}/{album}/{track}. {name}",
+			want:     filepath.Join("群星_合辑", "专辑_测试", "12. 没地址的信.flac"),
+		},
+		{
+			name:     "parses slash total format",
+			extra:    map[string]string{"track": "3/12"},
+			template: "{track} - {name}.{ext}",
+			want:     "03 - 没地址的信.flac",
+		},
+		{
+			name:     "preserves explicit three-digit padding",
+			extra:    map[string]string{"track": "003"},
+			template: "{track} - {name}",
+			want:     "003 - 没地址的信.flac",
+		},
+		{
+			name:     "caps excessive leading zeros",
+			extra:    map[string]string{"track": "0000007"},
+			template: "{track} - {name}",
+			want:     "07 - 没地址的信.flac",
+		},
+		{
+			name:     "reads alias extra keys",
+			extra:    map[string]string{"track_number": "5"},
+			template: "{track}_{name}",
+			want:     "05_没地址的信.flac",
+		},
+		{
+			name:     "omits leading track and dash separator when unavailable",
+			extra:    nil,
+			template: "{track} - {artist} - {name}",
+			want:     "阮俊霖 - 没地址的信.flac",
+		},
+		{
+			name:     "omits leading track and dot separator when unavailable",
+			extra:    map[string]string{"track": "0"},
+			template: "{track}. {name}",
+			want:     "没地址的信.flac",
+		},
+		{
+			name:     "omits leading track and underscore separator when unavailable",
+			extra:    map[string]string{"track": "abc"},
+			template: "{track}_{name}",
+			want:     "没地址的信.flac",
+		},
+		{
+			name:     "omits middle track without double separators",
+			extra:    nil,
+			template: "{artist} - {track} - {name}",
+			want:     "阮俊霖 - 没地址的信.flac",
+		},
+		{
+			name:     "omits trailing track before extension token",
+			extra:    nil,
+			template: "{name} - {track}.{ext}",
+			want:     "没地址的信.flac",
+		},
+		{
+			name:     "omits track inside subdirectory filename when unavailable",
+			extra:    map[string]string{"album_artist": "群星/合辑"},
+			template: "{album_artist}/{album}/{track} - {name}.{ext}",
+			want:     filepath.Join("群星_合辑", "专辑_测试", "没地址的信.flac"),
+		},
+		{
+			name:     "track-only template with ext falls back to default",
+			extra:    nil,
+			template: "{track}.{ext}",
+			want:     "阮俊霖 - 没地址的信.flac",
+		},
+		{
+			name:     "track-only template falls back to default",
+			extra:    nil,
+			template: "{track} - ",
+			want:     "阮俊霖 - 没地址的信.flac",
+		},
+		{
+			name:     "empty track directory segment is skipped",
+			extra:    nil,
+			template: "{track}/{name}",
+			want:     "没地址的信.flac",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			song := baseSong(tt.extra)
+			if got := BuildDownloadFilename(song, "flac", tt.template); got != tt.want {
+				t.Fatalf("BuildDownloadFilename() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestBuildDownloadFilenameEmptyFinalSegmentFallback(t *testing.T) {
 	song := &model.Song{
 		Name:   "没地址的信",

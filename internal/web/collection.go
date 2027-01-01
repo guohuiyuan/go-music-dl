@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -427,14 +428,14 @@ func fetchImportedCollectionSongs(collection *Collection) ([]model.Song, error) 
 		if externalID != "" {
 			if fn := albumDetailFuncProvider(source); fn != nil {
 				if songs, err := fn(externalID); err == nil && len(songs) > 0 {
-					return ensureCollectionAlbumArtist(ensureSongSource(songs, source), collection.Creator), nil
+					return ensureCollectionTrackNumbers(ensureCollectionAlbumArtist(ensureSongSource(songs, source), collection.Creator)), nil
 				}
 			}
 		}
 		if link != "" {
 			if fn := parseAlbumFuncProvider(source); fn != nil {
 				if _, songs, err := fn(link); err == nil {
-					return ensureCollectionAlbumArtist(ensureSongSource(songs, source), collection.Creator), nil
+					return ensureCollectionTrackNumbers(ensureCollectionAlbumArtist(ensureSongSource(songs, source), collection.Creator)), nil
 				}
 			}
 		}
@@ -482,6 +483,30 @@ func ensureCollectionAlbumArtist(songs []model.Song, albumArtist string) []model
 		songs[i].Extra["album_artist"] = albumArtist
 	}
 	return songs
+}
+
+func ensureCollectionTrackNumbers(songs []model.Song) []model.Song {
+	if len(songs) == 0 {
+		return songs
+	}
+	width := 2
+	if len(songs) >= 100 {
+		width = len(strconv.Itoa(len(songs)))
+	}
+	out := make([]model.Song, len(songs))
+	copy(out, songs)
+	for i := range out {
+		if core.DownloadTrackNumber(&out[i]) != "" {
+			continue
+		}
+		extra := maps.Clone(out[i].Extra)
+		if extra == nil {
+			extra = make(map[string]string, 1)
+		}
+		extra["track"] = fmt.Sprintf("%0*d", width, i+1)
+		out[i].Extra = extra
+	}
+	return out
 }
 
 func decodeSongExtraMap(raw string) map[string]string {

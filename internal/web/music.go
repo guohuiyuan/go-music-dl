@@ -928,7 +928,7 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 							if searchType == "album" {
 								allPlaylists = append(allPlaylists, *album)
 							} else {
-								allSongs = append(allSongs, songs...)
+								allSongs = append(allSongs, ensureCollectionTrackNumbers(songs)...)
 								searchType = "song"
 								if album != nil {
 									albumLink := strings.TrimSpace(album.Link)
@@ -1014,7 +1014,7 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 			renderIndex(c, nil, nil, "", nil, "缺少参数", "album", "", "", "", false, "", nil)
 			return
 		}
-		fn := core.GetAlbumDetailFunc(src)
+		fn := albumDetailFuncProvider(src)
 		if fn == nil {
 			renderIndex(c, nil, nil, "", nil, "该源不支持查看专辑详情", "album", "", "", "", false, "", nil)
 			return
@@ -1023,6 +1023,8 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 		errMsg := ""
 		if err != nil {
 			errMsg = fmt.Sprintf("获取专辑失败: %v", err)
+		} else {
+			songs = ensureCollectionTrackNumbers(songs)
 		}
 		albumLink := core.GetOriginalLink(src, id, "album")
 		importCollection := importCollectionFromQuery(c, collectionContentAlbum, src, id, albumLink, len(songs))
