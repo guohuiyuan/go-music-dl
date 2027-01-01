@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -201,6 +203,113 @@ func TestDownloadWholeAlbumCarriesCreatorAsAlbumArtist(t *testing.T) {
 	}
 	if got["Track 2"] != "Explicit Album Artist" {
 		t.Fatalf("Track 2 should preserve explicit album artist, got %q", got["Track 2"])
+	}
+}
+
+func TestDownloadWholeAlbumAssignsTrackNumbersAndPlaylistsDoNot(t *testing.T) {
+	r, q := setupContainerTests(t)
+	origAlbum, origPlaylist := albumDetailFuncProvider, playlistDetailFuncProvider
+	t.Cleanup(func() {
+		albumDetailFuncProvider = origAlbum
+		playlistDetailFuncProvider = origPlaylist
+	})
+	albumDetailFuncProvider = func(string) func(string) ([]model.Song, error) {
+		return func(id string) ([]model.Song, error) {
+			return []model.Song{
+				{ID: id + "-1", Source: "qq", Name: "Track 1", Artist: "Singer"},
+				{ID: id + "-2", Source: "qq", Name: "Track 2", Artist: "Singer", Extra: map[string]string{"track_number": "9"}},
+				{ID: id + "-3", Source: "qq", Name: "Track 3", Artist: "Singer"},
+			}, nil
+		}
+	}
+	playlistDetailFuncProvider = func(string) func(string) ([]model.Song, error) {
+		return func(id string) ([]model.Song, error) {
+			return []model.Song{
+				{ID: id + "-1", Source: "qq", Name: "Playlist Track 1", Artist: "Singer"},
+			}, nil
+		}
+	}
+
+	if w := containerRequest(r, "/api/downloads/queue/container", downloadContainerRequest{
+		RequestID: "album-tracks",
+		Kind:      collectionContentAlbum,
+		ID:        "album-tracks-1",
+		Source:    "qq",
+	}); w.Code != http.StatusAccepted {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := containerRequest(r, "/api/downloads/queue/container", downloadContainerRequest{
+		RequestID: "playlist-tracks",
+		Kind:      collectionContentPlaylist,
+		ID:        "playlist-tracks-1",
+		Source:    "qq",
+	}); w.Code != http.StatusAccepted {
+		t.Fatal(w.Code, w.Body.String())
+	}
+
+	tasks, _, _, err := q.List(1, 50, "")
+	if err != nil || len(tasks) != 4 {
+		t.Fatalf("tasks=%#v err=%v", tasks, err)
+	}
+	gotTrack := make(map[string]string, len(tasks))
+	for _, task := range tasks {
+		var input core.DownloadTaskInput
+		if err := json.Unmarshal([]byte(task.Payload), &input); err != nil {
+			t.Fatalf("decode task payload: %v", err)
+		}
+		gotTrack[input.Song.Name] = core.DownloadTrackNumber(&input.Song)
+	}
+	if gotTrack["Track 1"] != "01" || gotTrack["Track 2"] != "09" || gotTrack["Track 3"] != "03" {
+		t.Fatalf("unexpected album tracks: %#v", gotTrack)
+	}
+	if gotTrack["Playlist Track 1"] != "" {
+		t.Fatalf("playlist track should not get synthetic album track number, got %q", gotTrack["Playlist Track 1"])
+	}
+
+	large := make([]model.Song, 100)
+	sharedExtra := map[string]string{"album_id": "alb-100"}
+	for i := range large {
+		large[i] = model.Song{ID: fmt.Sprintf("s-%d", i+1), Source: "qq", Extra: sharedExtra}
+	}
+	numbered := ensureCollectionTrackNumbers(large)
+	if numbered[0].Extra["track"] != "001" || numbered[99].Extra["track"] != "100" {
+		t.Fatalf("large album padding mismatch: first=%q last=%q", numbered[0].Extra["track"], numbered[99].Extra["track"])
+	}
+	if _, mutated := sharedExtra["track"]; mutated {
+		t.Fatalf("ensureCollectionTrackNumbers mutated caller's shared Extra map: %#v", sharedExtra)
+	}
+}
+
+func TestAlbumPageRendersTrackNumbersInSongExtra(t *testing.T) {
+	origAlbum := albumDetailFuncProvider
+	t.Cleanup(func() { albumDetailFuncProvider = origAlbum })
+	albumDetailFuncProvider = func(string) func(string) ([]model.Song, error) {
+		return func(id string) ([]model.Song, error) {
+			return []model.Song{
+				{ID: id + "-1", Source: "qq", Name: "Opening", Artist: "Band", Album: "Debut"},
+				{ID: id + "-2", Source: "qq", Name: "Second", Artist: "Band", Album: "Debut"},
+			}, nil
+		}
+	}
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.SetHTMLTemplate(newTestTemplate(t))
+	group := router.Group(RoutePrefix)
+	RegisterMusicRoutes(group, group)
+
+	req := httptest.NewRequest(http.MethodGet, RoutePrefix+"/album?id=alb-1&source=qq", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body=%s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	body := html.UnescapeString(rec.Body.String())
+	for _, want := range []string{`"track":"01"`, `"track":"02"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("album page response missing %s", want)
+		}
 	}
 }
 func TestDownloadManualCollectionSkipsLocalAudioAndIncludesAllPages(t *testing.T) {

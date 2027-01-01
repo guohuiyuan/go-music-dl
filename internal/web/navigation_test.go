@@ -487,6 +487,7 @@ func TestSettingsModalIncludesDownloadDirPresets(t *testing.T) {
 		`setting-link-chevron`,
 		`{album}`,
 		`{album_artist}`,
+		`{track}`,
 		`{source}`,
 		`{ext}`,
 		`PC 默认：data/downloads`,

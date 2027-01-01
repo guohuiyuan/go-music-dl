@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path"
@@ -175,6 +176,14 @@ func processQueuedDownload(input core.DownloadTaskInput) (core.DownloadTaskResul
 	input.Song.Name, input.Song.Artist = original.Name, original.Artist
 	if original.Album != "" {
 		input.Song.Album = original.Album
+	}
+	if track := core.DownloadTrackNumber(&original); track != "" && core.DownloadTrackNumber(&input.Song) == "" {
+		extra := maps.Clone(input.Song.Extra)
+		if extra == nil {
+			extra = make(map[string]string, 1)
+		}
+		extra["track"] = track
+		input.Song.Extra = extra
 	}
 	result, secondErr := downloadFromSource(input)
 	result.ActualSource = alternate.Source
