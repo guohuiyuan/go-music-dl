@@ -3192,6 +3192,20 @@ body.karaoke-lyrics-active .aplayer .aplayer-lrc p.aplayer-lrc-current {
 .batch-download-confirm::backdrop { background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(5px); }
 
 /* Download manager: durable task queue, distinct from historical outcomes. */
+.video-limit { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:13px; margin-top:12px; }
+.video-limit input[type=number] { width:72px; padding:6px 8px; border-radius:8px; color:inherit; background:var(--primary-faint); border:1px solid #94a3b880; }
+#download-video-panel[hidden] { display:none; }
+#video-queue-list .queue-task-main { flex:1; }
+#video-queue-list progress { width:100%; height:7px; accent-color:var(--primary-color); }
+#video-queue-list .video-error { color:#dc4848; white-space:pre-wrap; max-height:9em; overflow:auto; user-select:text; }
+#video-queue-list .queue-task-buttons { flex-wrap:wrap; justify-content:flex-end; }
+#video-queue-list .queue-task { flex-wrap:wrap; }
+#video-queue-list .queue-task-main { min-width:min(180px,100%); }
+#video-queue-list .queue-task-action { margin-left:auto; }
+@media(max-width:480px) {
+    .download-records-modal .queue-tabs { gap:12px; justify-content:space-between; }
+    .download-records-modal .queue-tabs button { font-size:12px; white-space:nowrap; }
+}
 .queue-tabs { display:flex; gap:20px; border-bottom:1px solid #e2e8f0; margin-bottom:16px; }
 .queue-tabs button { border:0; background:none; padding:10px 2px; color:#64748b; cursor:pointer; border-bottom:2px solid transparent; font-weight:700; }
 .queue-tabs button[aria-selected="true"] { color:var(--primary-deep); border-bottom-color:var(--primary-color); }
@@ -3466,12 +3480,14 @@ html[data-theme="dark"] .scheduled-playback-fields input[type="time"] {
     overflow: hidden;
 }
 .download-records-modal .queue-tabs { flex: 0 0 auto; }
+.download-records-modal #download-video-panel,
 .download-records-modal #download-queue-panel,
 .download-records-modal #download-history-panel {
     min-height: 0;
     flex: 1 1 auto;
     flex-direction: column;
 }
+.download-records-modal #download-video-panel:not([hidden]),
 .download-records-modal #download-queue-panel:not([hidden]),
 .download-records-modal #download-history-panel:not([hidden]) {
     display: flex;

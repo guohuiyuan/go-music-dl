@@ -332,7 +332,10 @@
                         <span class="setting-switch" aria-hidden="true"></span>
                         <span class="setting-toggle-text">显示“导出视频”按钮</span>
                     </label>
-                    <p class="setting-hint">控制视频生成弹窗中的导出视频入口，默认隐藏。</p>
+                    <label class="video-limit" for="setting-vg-concurrency">同时渲染任务数
+                        <input type="number" min="1" max="8" step="1" value="1" id="setting-vg-concurrency" inputmode="numeric">
+                    </label>
+                    <p class="setting-hint">默认 1，可设为 1–8。并发越高，占用的内存和处理器资源越多。</p>
                 </div>
             </section>
 
@@ -763,6 +766,7 @@
         <div class="modal-body">
             <div class="queue-tabs" role="tablist" aria-label="下载管理">
                 <button type="button" role="tab" data-download-tab="queue" aria-selected="true" onclick="switchDownloadManagerTab('queue')">下载队列</button>
+                <button type="button" role="tab" data-download-tab="video" aria-selected="false" onclick="switchDownloadManagerTab('video')">视频导出<span id="video-task-count"></span></button>
                 <button type="button" role="tab" data-download-tab="history" aria-selected="false" onclick="switchDownloadManagerTab('history')">历史记录</button>
             </div>
             <section id="download-queue-panel">
@@ -782,6 +786,11 @@
                 <p id="download-queue-error" role="status"></p>
                 <div id="download-queue-list" class="utility-modal-list"></div>
                 <nav id="download-queue-pagination" class="utility-modal-pagination" aria-label="下载队列分页"></nav>
+            </section>
+            <section id="download-video-panel" hidden>
+                <div id="video-queue-summary" class="utility-modal-count" aria-live="polite"></div>
+                <p class="queue-note">停止会保留当前进度。导出成功后自动删除视频缓存，再次导出需重新渲染。</p>
+                <div id="video-queue-list" class="utility-modal-list"></div>
             </section>
             <section id="download-history-panel" hidden>
             <div class="utility-modal-toolbar download-records-toolbar">

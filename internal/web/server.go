@@ -727,6 +727,7 @@ func startWithOptions(port string, opts StartOptions, listener net.Listener, wra
 	api.GET("/icon.png", func(c *gin.Context) { c.FileFromFS("templates/static/images/icon.png", http.FS(templateFS)) })
 	api.GET("/style.css", func(c *gin.Context) { c.FileFromFS("templates/static/css/style.css", http.FS(templateFS)) })
 	api.GET("/videogen.css", func(c *gin.Context) { c.FileFromFS("templates/static/css/videogen.css", http.FS(templateFS)) })
+	api.GET("/video-queue.js", func(c *gin.Context) { c.FileFromFS("templates/static/js/video-queue.js", http.FS(templateFS)) })
 	api.GET("/videogen.js", func(c *gin.Context) { c.FileFromFS("templates/static/js/videogen.js", http.FS(templateFS)) })
 	api.GET("/library.js", func(c *gin.Context) { c.FileFromFS("templates/static/js/library.js", http.FS(templateFS)) })
 	api.GET("/app.js", func(c *gin.Context) { c.FileFromFS("templates/static/js/app.js", http.FS(templateFS)) })
@@ -737,14 +738,6 @@ func startWithOptions(port string, opts StartOptions, listener net.Listener, wra
 	}
 	api.StaticFS("/vendor", http.FS(vendorAssets))
 	configAPI := bindAuthMiddleware(api, opts)
-	api.Static("/videos", videoDir)
-
-	api.GET("/render", func(c *gin.Context) {
-		c.HTML(200, "render.html", gin.H{
-			"Root": RoutePrefix,
-		})
-	})
-
 	configAPI.HEAD("/cookies", func(c *gin.Context) { c.Status(http.StatusNoContent) })
 	configAPI.GET("/cookies", func(c *gin.Context) { c.JSON(200, core.CM.GetAll()) })
 	configAPI.POST("/cookies", func(c *gin.Context) {

@@ -267,27 +267,5 @@
     document.head.appendChild(style);
   }, { once: true });
 
-  // WKWebView has no popup host. A same-origin frame retains the player,
-  // session cookie and any files selected for the render.
-  window.musicDlOpenRender = url => {
-    const dialog = document.createElement('dialog');
-    dialog.style.cssText = 'width:100%;height:100%;max-width:none;max-height:none;padding:0;border:0';
-    const close = document.createElement('button');
-    close.type = 'button';
-    close.className = 'btn-pill';
-    close.textContent = '返回播放器';
-    close.style.cssText = 'position:absolute;top:max(12px,env(safe-area-inset-top));left:12px';
-    close.onclick = () => dialog.close();
-    const frame = document.createElement('iframe');
-    frame.title = '视频导出';
-    frame.style.cssText = 'display:block;width:100%;height:100%;border:0';
-    frame.src = url;
-    dialog.append(frame, close);
-    dialog.addEventListener('close', () => {
-      dialog.remove();
-      delete window.__vgRenderData;
-    }, { once: true });
-    document.body.appendChild(dialog);
-    dialog.showModal();
-  };
+  window.musicDlExternal = url => window.webkit.messageHandlers.musicdl.postMessage({id, external: url});
 })();

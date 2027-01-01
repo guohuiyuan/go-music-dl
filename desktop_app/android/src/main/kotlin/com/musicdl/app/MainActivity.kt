@@ -77,6 +77,8 @@ class MainActivity : Activity() {
         startServer()
     }
 
+    private var rendererGone = false
+
     private fun startServer() {
         progress.visibility = View.VISIBLE
         Backend.start(this) { result ->
@@ -107,6 +109,10 @@ class MainActivity : Activity() {
             if (local(uri)) {
                 // Catch explicit exports before WebView requests the file, otherwise
                 // DownloadListener would fetch and process the same song a second time.
+                if (uri.path?.startsWith("/music/videos/render_") == true && uri.path?.endsWith(".mp4") == true) {
+                    downloads.save(uri.toString())
+                    return true
+                }
                 if (uri.lastPathSegment in setOf("download", "download_lrc", "download_cover") &&
                     uri.getQueryParameter("stream") != "1" && uri.getQueryParameter("save_local") != "1") {
                     downloads.save(uri.toString())
@@ -138,6 +144,17 @@ class MainActivity : Activity() {
             if (!local(Uri.parse(url))) return
             restoreTVFocus()
             view.evaluateJavascript("window.musicDlSharedStorageGranted = ${downloads.sharedAccess()};\n$androidUI", null)
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            rendererGone = true
+            (view.parent as? FrameLayout)?.removeView(view)
+            if (!isFinishing && !isDestroyed) recreate()
+            return true
+        }
+
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            if (request.isForMainFrame && local(request.url)) showError("本地页面加载失败，HTTP ${response.statusCode}")
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -182,6 +199,13 @@ class MainActivity : Activity() {
         }
     }
 
+    internal fun videoSaved(name: String?, error: String?) {
+        if (name == null || rendererGone || isDestroyed || isFinishing || !local(Uri.parse(web.url.orEmpty()))) return
+        val file = org.json.JSONObject.quote(name)
+        val message = org.json.JSONObject.quote(error.orEmpty())
+        web.evaluateJavascript("window.VideoQueue?.saved($file, $message)", null)
+    }
+
     internal fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
     private fun restoreTVFocus() {
@@ -190,7 +214,9 @@ class MainActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && ::web.isInitialized) restoreTVFocus()
+        if (hasFocus && ::web.isInitialized) {
+            restoreTVFocus()
+        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -230,6 +256,12 @@ class MainActivity : Activity() {
         super.onResume()
         // Re-check when the user returns from Android's special access screen.
         refreshStorageAccess()
+        val page = web.url ?: return
+        if (rendererGone || !local(Uri.parse(page))) return
+        web.evaluateJavascript("!!document.body?.childElementCount") { alive ->
+            if (!isDestroyed && !isFinishing && !rendererGone && web.url == page &&
+                web.progress == 100 && alive == "false") startServer()
+        }
     }
 
     private fun refreshStorageAccess() {
@@ -252,7 +284,7 @@ class MainActivity : Activity() {
         bridge.close()
         chooser?.onReceiveValue(null)
         downloads.cancel()
-        web.stopLoading()
+        if (!rendererGone) web.stopLoading()
         (web.parent as? FrameLayout)?.removeView(web)
         web.destroy()
         super.onDestroy()

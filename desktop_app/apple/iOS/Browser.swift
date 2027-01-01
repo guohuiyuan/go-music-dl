@@ -135,13 +135,26 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
         return false
     }
 
+    func videoSaved(_ download: WKDownload, error: String = "") {
+        guard let url = download.originalRequest?.url, server.contains(url),
+              url.path.hasPrefix("/music/videos/") else { return }
+        web.callAsyncJavaScript("window.VideoQueue?.saved(name, error)",
+            arguments: ["name": url.lastPathComponent, "error": error], in: nil, in: .page, completionHandler: nil)
+    }
+
     fileprivate func receive(_ message: WKScriptMessage) {
         let origin = message.frameInfo.securityOrigin
         guard message.webView === web, message.frameInfo.isMainFrame, origin.protocol == "http",
               origin.host == "127.0.0.1", origin.port == server.home.port,
               let url = web.url, server.contains(url),
-              let envelope = message.body as? [String: String], let id = envelope["id"],
-              let text = envelope["text"], text.utf8.count <= 8 * 1024 * 1024,
+              let envelope = message.body as? JSON, let id = envelope["id"] as? String else { return }
+        if let raw = envelope["external"] as? String,
+           let target = URL(string: raw), target.scheme == "https", target.host != nil,
+           target.user == nil, target.password == nil {
+            UIApplication.shared.open(target)
+            return
+        }
+        guard let text = envelope["text"] as? String, text.utf8.count <= 8 * 1024 * 1024,
               let delta = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? JSON else { return }
         if delta["ready"] as? Bool == true {
             page = id
@@ -168,7 +181,7 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
                  decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
         if server.contains(url) {
-            if ["/music/download", "/music/download_cover", "/music/download_lrc"].contains(url.path) || action.shouldPerformDownload {
+            if ["/music/download", "/music/download_cover", "/music/download_lrc"].contains(url.path) || action.shouldPerformDownload || url.path.hasPrefix("/music/videos/") {
                 decisionHandler(.download)
             } else if action.targetFrame == nil {
                 decisionHandler(.cancel)

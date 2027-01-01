@@ -6,7 +6,9 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"mime"
 	"mime/multipart"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -181,16 +183,135 @@ func CleanupOldRenderSessions(maxIdle time.Duration) {
 	}
 }
 
+type videoResult struct {
+	sync.Mutex
+	path, filename string
+}
+
 func RegisterVideogenRoutes(api *gin.RouterGroup, videoDir string) {
+	var results sync.Map
 	go func() {
 		for {
 			time.Sleep(10 * time.Minute)
-			CleanupOldFiles(videoDir, 10*time.Minute)
+			results.Range(func(key, value any) bool {
+				result := value.(*videoResult)
+				if _, err := os.Stat(result.path); os.IsNotExist(err) {
+					results.Delete(key)
+				}
+				return true
+			})
+			CleanupOldFiles(videoDir, 24*time.Hour)
 			CleanupOldRenderSessions(renderSessionMaxIdle)
 		}
 	}()
 
+	// Each completed video is addressed by its random output name, never a client path.
 	videoApi := api.Group("/videogen")
+	videoApi.POST("/keep", func(c *gin.Context) {
+		var req struct {
+			IDs   []string `json:"sessions"`
+			Names []string `json:"names"`
+		}
+		if c.ShouldBindJSON(&req) != nil {
+			c.Status(400)
+			return
+		}
+		for _, name := range req.Names {
+			if v, ok := results.Load(name); ok {
+				now := time.Now()
+				_ = os.Chtimes(v.(*videoResult).path, now, now)
+			}
+		}
+		for _, id := range req.IDs {
+			sessMu.Lock()
+			session := sessions[id]
+			sessMu.Unlock()
+			if session != nil {
+				session.Mutex.Lock()
+				session.LastActive = time.Now()
+				session.Mutex.Unlock()
+			}
+		}
+		c.Status(204)
+	})
+	videoApi.POST("/release", func(c *gin.Context) {
+		var req struct {
+			Name string `json:"name"`
+		}
+		if c.ShouldBindJSON(&req) != nil || req.Name == "" {
+			c.Status(400)
+			return
+		}
+		if value, ok := results.Load(req.Name); ok {
+			result := value.(*videoResult)
+			result.Lock()
+			defer result.Unlock()
+			if err := os.Remove(result.path); err != nil && !os.IsNotExist(err) {
+				c.JSON(500, gin.H{"error": "清理视频缓存失败"})
+				return
+			}
+			results.Delete(req.Name)
+		}
+		c.Status(204)
+	})
+	serveVideo := func(c *gin.Context) {
+		key := c.Param("name")
+		value, ok := results.Load(key)
+		if !ok {
+			c.Status(404)
+			return
+		}
+		result := value.(*videoResult)
+		result.Lock()
+		defer result.Unlock()
+		file, err := os.Open(result.path)
+		if err != nil {
+			results.Delete(key)
+			c.Status(404)
+			return
+		}
+		defer file.Close()
+		info, err := file.Stat()
+		if err != nil {
+			c.Status(500)
+			return
+		}
+		c.Header("Cache-Control", "no-store")
+		c.Header("Content-Type", "video/mp4")
+		c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": result.filename}))
+		c.Header("Content-Length", strconv.FormatInt(info.Size(), 10))
+		if c.Request.Method == http.MethodHead {
+			c.Status(200)
+			return
+		}
+		n, err := io.Copy(c.Writer, file)
+		file.Close()
+		// Native save dialogs explicitly acknowledge the final write, including cancellation.
+		if err == nil && n == info.Size() && c.Request.Context().Err() == nil && c.Query("native") != "1" {
+			if os.Remove(result.path) == nil {
+				results.Delete(key)
+			}
+		}
+	}
+	api.GET("/videos/:name", serveVideo)
+	api.HEAD("/videos/:name", serveVideo)
+	videoApi.POST("/cancel", func(c *gin.Context) {
+		var req struct {
+			SessionID string `json:"session_id"`
+		}
+		if c.ShouldBindJSON(&req) != nil || req.SessionID == "" {
+			c.JSON(400, gin.H{"error": "Missing session"})
+			return
+		}
+		sessMu.Lock()
+		sess := sessions[req.SessionID]
+		delete(sessions, req.SessionID)
+		sessMu.Unlock()
+		if sess != nil {
+			abortRenderSession(sess)
+		}
+		c.Status(204)
+	})
 	videoApi.POST("/init", func(c *gin.Context) {
 		var id, source string
 		var hasCustomAudio bool
@@ -247,6 +368,10 @@ func RegisterVideogenRoutes(api *gin.RouterGroup, videoDir string) {
 			proxyAudioUrl = fmt.Sprintf("%s/download?id=%s&source=%s", RoutePrefix, url.QueryEscape(id), url.QueryEscape(source))
 		}
 
+		if c.Request.Context().Err() != nil {
+			os.RemoveAll(tempDir)
+			return
+		}
 		outName, outPath, frameWriter, encoderDone, encoderOutput, err := startRenderEncoder(videoDir, audioPath)
 		if err != nil {
 			os.RemoveAll(tempDir)
@@ -393,6 +518,10 @@ func RegisterVideogenRoutes(api *gin.RouterGroup, videoDir string) {
 		err := <-done
 		os.RemoveAll(sess.Dir)
 
+		if c.Request.Context().Err() != nil {
+			os.Remove(outPath)
+			return
+		}
 		if err != nil {
 			outputText := ""
 			if output != nil {
@@ -410,6 +539,19 @@ func RegisterVideogenRoutes(api *gin.RouterGroup, videoDir string) {
 			return
 		}
 
+		filename := strings.Map(func(r rune) rune {
+			if r < 32 || strings.ContainsRune(`<>:"/\|?*`, r) {
+				return '_'
+			}
+			return r
+		}, strings.TrimSpace(req.Name))
+		if filename == "" {
+			filename = "MusicDL"
+		}
+		if len([]rune(filename)) > 60 {
+			filename = string([]rune(filename)[:60])
+		}
+		results.Store(outName, &videoResult{path: outPath, filename: filename + ".mp4"})
 		c.JSON(200, gin.H{"url": "/videos/" + outName})
 	})
 }

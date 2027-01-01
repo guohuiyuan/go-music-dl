@@ -75,9 +75,9 @@
     }
 
     // =================================================================
-    // 独立新窗口渲染线程 (Worker 环境)
+    // Queue jobs render directly into independent offscreen canvases.
     // =================================================================
-    if (window.isRenderWorker) {
+    {
         const fallbackLineDurationWorker = 1200;
 
         function lyricProgressWorker(nowMs, start, end) {
@@ -196,24 +196,31 @@
             })));
         }
 
-        async function runOfflineRender(data) {
+        async function runOfflineRender(task) {
+            const data = task.data;
             const apiRoot = data.apiRoot;
-            const statusText = document.getElementById("status-text");
-            const progressFill = document.getElementById("progress-fill");
-            const titleEl = document.getElementById("title");
-            const previewCanvas = document.getElementById("preview-canvas");
-            
-            const setStatus = (title, desc, pct) => {
-                if(title) titleEl.textContent = title;
-                if(desc) statusText.textContent = desc;
-                if(pct !== undefined) progressFill.style.width = pct + "%";
+            const fft = Object.create(FFT);
+            const setStatus = (...args) => task.update(...args);
+            const signal = task.controller.signal;
+            let audioCtx, bgMedia;
+            const request = async (url, options = {}) => {
+                const response = await fetch(url, { ...options, signal });
+                if (!response.ok) {
+                    const body = await response.json().catch(() => ({}));
+                    throw new Error(body.error || "HTTP " + response.status);
+                }
+                return response;
             };
-
             try {
                 let initRes;
                 let audioBuffer;
-                const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
+                const registerSession = result => {
+                    if (result.error || !result.session_id) throw new Error(result.error || "未能初始化编码器");
+                    task.session = result.session_id;
+                    return result;
+                };
                 if (data.customAudioFile) {
                     setStatus("正在初始化...", "正在向服务器投递您的本地音乐...", 5);
                     const fd = new FormData();
@@ -221,32 +228,30 @@
                     fd.append("source", data.source);
                     fd.append("audio_file", data.customAudioFile);
 
-                    initRes = await fetch(`${apiRoot}/videogen/init`, {
+                    initRes = await request(`${apiRoot}/videogen/init`, {
                         method: "POST",
                         body: fd
-                    }).then(r => r.json());
-                    if (initRes.error) throw new Error(initRes.error);
+                    }).then(r => r.json()).then(registerSession);
+                    await task.checkpoint();
 
                     setStatus("解码音频...", "解析本地高清音频数据...", 15);
                     const arr = await data.customAudioFile.arrayBuffer();
                     audioBuffer = await audioCtx.decodeAudioData(arr);
                 } else {
-                    setStatus("正在初始化...", "下载音频与初始化并行中...", 5);
+                    setStatus("正在初始化...", "准备音频和编码器...", 5);
                     const audioDownloadUrl = `${apiRoot}/download?id=${encodeURIComponent(data.id)}&source=${encodeURIComponent(data.source)}`;
-                    const [initResult, audioArr] = await Promise.all([
-                        fetch(`${apiRoot}/videogen/init`, {
-                            method: "POST", headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ id: data.id, source: data.source }),
-                        }).then(r => r.json()),
-                        fetch(audioDownloadUrl).then(r => r.arrayBuffer())
-                    ]);
-                    initRes = initResult;
-                    if (initRes.error) throw new Error(initRes.error);
-
+                    initRes = await request(`${apiRoot}/videogen/init`, {
+                        method: "POST", headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ id: data.id, source: data.source }),
+                    }).then(r => r.json()).then(registerSession);
+                    await task.checkpoint();
+                    const audioArr = await request(audioDownloadUrl).then(r => r.arrayBuffer());
                     setStatus("解码音频...", "解析音频数据...", 15);
                     audioBuffer = await audioCtx.decodeAudioData(audioArr);
                 }
                     
+                await audioCtx.close();
+                await task.checkpoint();
                 setStatus("加载视觉资源...", "准备 1080P 超清渲染画板", 25);
                 
                 const logicalW = 1280, logicalH = 720, scaleFactor = 1.5; 
@@ -256,10 +261,6 @@
                 canvas.width = width; canvas.height = height;
                 const ctx = canvas.getContext("2d");
                 
-                previewCanvas.width = width; previewCanvas.height = height;
-                const previewCtx = previewCanvas.getContext("2d");
-
-                let bgMedia = null;
                 if (data.isVideoBg) {
                     bgMedia = document.createElement("video");
                     bgMedia.src = data.rawCover; bgMedia.muted = true; bgMedia.loop = true;
@@ -270,7 +271,15 @@
                     let coverSrc = data.rawCover;
                     if (!data.rawCover.startsWith("data:")) coverSrc = `${apiRoot}/download_cover?url=${encodeURIComponent(data.rawCover)}&name=render&artist=render`;
                     await Promise.race([
-                        new Promise(r => { bgMedia.onload = r; bgMedia.onerror = () => { bgMedia.src = "https://via.placeholder.com/600"; setTimeout(r, 1000); }; bgMedia.src = coverSrc; }),
+                        new Promise(r => { bgMedia.onload = r; bgMedia.onerror = () => {
+                            // Keep local exports usable offline, including songs without artwork.
+                            bgMedia = document.createElement("canvas");
+                            bgMedia.width = bgMedia.height = 600;
+                            const background = bgMedia.getContext("2d");
+                            background.fillStyle = "#253247";
+                            background.fillRect(0, 0, 600, 600);
+                            r();
+                        }; bgMedia.src = coverSrc; }),
                         new Promise((_, r) => setTimeout(() => r(new Error("资源加载超时")), 15000))
                     ]);
                 }
@@ -286,7 +295,7 @@
                     : createLineOnlyGroupsWorker(data.lyricRaw);
                 const renderKaraoke = data.lyricMode === 'karaoke' && lyricGroups.length > 0;
                  
-                FFT.reset();
+                if (!totalFrames) throw new Error("音频时长不足一帧");
                 setStatus("超清渲染中", "0%", 30);
                 
                 const canvasToJpegBlob = (targetCanvas, quality) => new Promise((resolve, reject) => {
@@ -319,7 +328,7 @@
                         form.append("frames", blob, `frame_${frameNum}.jpg`);
                     });
 
-                    const res = await fetch(`${apiRoot}/videogen/frame`, {
+                    const res = await request(`${apiRoot}/videogen/frame`, {
                         method: "POST",
                         body: form
                     });
@@ -670,7 +679,7 @@
                         padded.set(pcmSlice); pcmSlice = padded;
                     }
                     
-                    const freqData = FFT.getFrequencyData(pcmSlice, fftSize, 0.65);
+                    const freqData = fft.getFrequencyData(pcmSlice, fftSize, 0.65);
                     const visResult = processVisualizerBars(freqData);
           
                     ctx.clearRect(0, 0, width, height); 
@@ -722,25 +731,21 @@
                     
                     ctx.restore(); 
                     
-                    if (frameIdx % 10 === 0 || frameIdx === totalFrames - 1) {
-                        previewCtx.clearRect(0,0,width,height);
-                        previewCtx.drawImage(canvas, 0, 0);
-                    }
                 };
-                
+
                 let frameIdx = 0;
-                let uploadPromise = Promise.resolve();
                 const renderStartTime = performance.now();
                 while (frameIdx < totalFrames) {
                   let framesBuffer = [];
                   const batchStartIdx = frameIdx;
                   for (let i = 0; i < batchSize && frameIdx < totalFrames; i++) {
+                    await task.checkpoint();
                     await drawFrame(frameIdx);
                     framesBuffer.push(await canvasToJpegBlob(canvas, 0.92));
                     frameIdx++;
                   }
-                  await uploadPromise;
-                  uploadPromise = uploadBatch(framesBuffer, batchStartIdx);
+                  await task.checkpoint();
+                  await uploadBatch(framesBuffer, batchStartIdx);
                   const pct = Math.round((frameIdx / totalFrames) * 100);
                   const elapsed = (performance.now() - renderStartTime) / 1000;
                   const eta = frameIdx > 0 ? Math.round(elapsed / frameIdx * (totalFrames - frameIdx)) : 0;
@@ -749,36 +754,33 @@
                   const etaStr = etaMin > 0 ? `${etaMin}分${etaSec}秒` : `${etaSec}秒`;
                   setStatus("超清帧渲染中...", `已完成 ${pct}%  (${frameIdx}/${totalFrames} 帧)  预计剩余 ${etaStr}`, 30 + pct * 0.65);
                 }
-                await uploadPromise;
+                await task.checkpoint();
+                task.finishing = true;
                 
                 setStatus("正在合成最终视频...", "合并无损音频与画面帧", 98);
-                const finalRes = await fetch(`${apiRoot}/videogen/finish`, {
+                const finalRes = await request(`${apiRoot}/videogen/finish`, {
                   method: "POST", headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({ session_id: initRes.session_id, name: `${data.name} - ${data.artist}` }),
                 }).then(r => r.json());
         
                 if (finalRes.error) throw new Error(finalRes.error);
                 
-                document.getElementById('loading-ui').style.display = 'none';
-                document.getElementById('success-ui').style.display = 'block';
-                document.getElementById("dl-link").href = apiRoot + finalRes.url;
-                document.getElementById("dl-link").download = `${data.name}.mp4`;
-                
-            } catch(e) {
-                console.error(e);
-                document.getElementById('loading-ui').style.display = 'none';
-                document.getElementById('error-ui').style.display = 'block';
-                document.getElementById('error-text').textContent = e.message;
+                if (!finalRes.url) throw new Error("未收到导出文件地址");
+                task.session = "";
+                return finalRes.url;
+            } finally {
+                if (audioCtx && audioCtx.state !== "closed") await audioCtx.close().catch(() => {});
+                if (bgMedia?.tagName === "VIDEO") {
+                    bgMedia.pause();
+                    bgMedia.removeAttribute("src");
+                    bgMedia.load();
+                }
             }
         }
-        
-        if (window.renderData) runOfflineRender(window.renderData);
-        return; 
+
+        if (typeof installVideoQueue === "function") installVideoQueue(runOfflineRender);
     }
 
-    // =================================================================
-    // 网页主播放界面
-    // =================================================================
     const lyricTimeRe = /\[(\d+):(\d+)(?:[.:](\d{1,3}))?\]/g;
     const fallbackLineDuration = 1200;
 
@@ -1697,28 +1699,21 @@
   
       startRendering: function () {
         if (!this.data) return;
-        
-        // 【关键改动】附加上你本地选择的文件 Blob，给到新开的渲染页面
-        window.__vgRenderData = {
+        // Capture the current song and the user-selected files before playback changes.
+        window.VideoQueue.add({
             id: this.data.id,
             source: this.data.source,
             name: this.data.name,
             artist: this.data.artist,
             rawCover: this.customVisual || this.data.cover || "https://via.placeholder.com/600",
             isVideoBg: this.isVideoBg,
-            lyricRaw: this.lyricRaw,
-            lyricGroups: this.lyricGroups,
+            lyricRaw: JSON.parse(JSON.stringify(this.lyricRaw || [])),
+            lyricGroups: JSON.parse(JSON.stringify(this.lyricGroups || [])),
             lyricMode: this.lyricMode,
             customAudioFile: this.isLocalAudio ? this._currentLocalAudioFile : null,
             apiRoot: window.API_ROOT
-        };
-
-        const renderURL = window.API_ROOT + '/render';
-        if (window.musicDlOpenRender) return window.musicDlOpenRender(renderURL);
-        const renderWin = window.open(renderURL, '_blank');
-        if (!renderWin) {
-            alert("渲染页面被浏览器拦截，请允许弹出窗口！"); return;
-        }
+        });
+        showToast("视频导出", "已加入下载管理中的视频导出队列", "success");
       },
   
             // === 新增：上一首 / 下一首 ===

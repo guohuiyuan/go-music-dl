@@ -11,12 +11,20 @@ extension Browser: WKDownloadDelegate {
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let url = http.url, playback.server.contains(url),
               let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            videoSaved(download, error: "无法获取视频文件，请重试")
             completionHandler(nil)
             return
         }
         let directory = documents.appendingPathComponent("Downloads", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            videoSaved(download, error: error.localizedDescription)
+            completionHandler(nil)
+            return
+        }
         let name = (suggestedFilename as NSString).lastPathComponent
-        guard !name.isEmpty, !name.hasPrefix("."), name != "/" else { completionHandler(nil); return }
+        guard !name.isEmpty, !name.hasPrefix("."), name != "/" else { videoSaved(download, error: "文件名无效"); completionHandler(nil); return }
         var target = directory.appendingPathComponent(name)
         var number = 1
         while FileManager.default.fileExists(atPath: target.path) || destinations.values.contains(target) {
@@ -28,6 +36,7 @@ extension Browser: WKDownloadDelegate {
     }
 
     func downloadDidFinish(_ download: WKDownload) {
+        videoSaved(download)
         guard let file = destinations.removeValue(forKey: ObjectIdentifier(download)),
               presentedViewController == nil, view.window != nil else { return }
         let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
@@ -37,6 +46,7 @@ extension Browser: WKDownloadDelegate {
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        videoSaved(download, error: error.localizedDescription)
         destinations.removeValue(forKey: ObjectIdentifier(download))
         guard presentedViewController == nil else { return }
         let alert = UIAlertController(title: "下载失败", message: error.localizedDescription, preferredStyle: .alert)

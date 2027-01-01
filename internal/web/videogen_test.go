@@ -255,3 +255,34 @@ func TestVideogenInitConcurrentSessions(t *testing.T) {
 		}
 	}
 }
+
+func TestCancelVideoRemovesOnlyActiveRender(t *testing.T) {
+	router := gin.New()
+	videoDir := t.TempDir()
+	RegisterVideogenRoutes(router.Group(RoutePrefix), videoDir)
+	output := filepath.Join(videoDir, "partial.mp4")
+	if err := os.WriteFile(output, []byte("partial"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	stream := &bufferWriteCloser{}
+	sessMu.Lock()
+	sessions["cancel-test"] = &RenderSession{ID: "cancel-test", Dir: dir, OutPath: output, FrameWriter: stream}
+	sessMu.Unlock()
+	for attempt := 0; attempt < 2; attempt++ {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest("POST", RoutePrefix+"/videogen/cancel",
+			strings.NewReader(`{"session_id":"cancel-test"}`)))
+		if rec.Code != 204 {
+			t.Fatal(rec.Code)
+		}
+	}
+	if !stream.closed {
+		t.Fatal("encoder pipe still open")
+	}
+	for _, path := range []string{dir, output} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("leftover %s: %v", path, err)
+		}
+	}
+}

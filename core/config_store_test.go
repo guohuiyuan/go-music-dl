@@ -174,6 +174,9 @@ func TestWebSettingsDefaultAndPersist(t *testing.T) {
 	if defaults.VgChangeLyric {
 		t.Fatalf("default VgChangeLyric should be false")
 	}
+	if defaults.VgConcurrency != 1 {
+		t.Fatalf("default video concurrency = %d", defaults.VgConcurrency)
+	}
 	if defaults.VgExportVideo {
 		t.Fatalf("default VgExportVideo should be false")
 	}
@@ -226,6 +229,7 @@ func TestWebSettingsDefaultAndPersist(t *testing.T) {
 		VgChangeAudio:            true,
 		VgChangeLyric:            true,
 		VgExportVideo:            true,
+		VgConcurrency:            3,
 		ShortcutPlayPause:        DefaultShortcutPlayPause,
 		ShortcutPrevious:         "Ctrl+ArrowLeft",
 		ShortcutNext:             "Ctrl+ArrowRight",
@@ -272,6 +276,7 @@ func TestWebSettingsDefaultAndPersist(t *testing.T) {
 		VgChangeAudio:            true,
 		VgChangeLyric:            true,
 		VgExportVideo:            true,
+		VgConcurrency:            3,
 		ShortcutPlayPause:        DefaultShortcutPlayPause,
 		ShortcutPrevious:         "Ctrl+ArrowLeft",
 		ShortcutNext:             "Ctrl+ArrowRight",
