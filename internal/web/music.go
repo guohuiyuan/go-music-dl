@@ -1332,7 +1332,13 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 		}
 
 		if source == "soda" {
-			info, err := core.ResolveSodaDownloadInfo(tempSong, "")
+			var info *soda.DownloadInfo
+			var err error
+			if streamPlayback {
+				info, err = core.ResolveSodaDownloadInfo(tempSong, "")
+			} else {
+				info, err = core.ResolveSodaDownloadInfoForDownload(tempSong, "")
+			}
 			if err != nil {
 				c.String(502, "Soda info error")
 				return
@@ -1374,7 +1380,12 @@ func RegisterMusicRoutes(api, configAPI *gin.RouterGroup) {
 			return
 		}
 
-		dlFunc := core.GetDownloadFunc(source)
+		var dlFunc func(*model.Song) (string, error)
+		if streamPlayback {
+			dlFunc = core.GetDownloadFunc(source)
+		} else {
+			dlFunc = core.GetDownloadFuncForDownload(source)
+		}
 		if dlFunc == nil {
 			c.String(400, "Unknown source")
 			return

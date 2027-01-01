@@ -72,6 +72,9 @@ type WebSettings struct {
 	DownloadTipDuration      int               `json:"downloadTipDuration"`
 	DefaultAudioQuality      string            `json:"defaultAudioQuality"`
 	AudioQualityDefaults     map[string]string `json:"audioQualityDefaults,omitempty"`
+	// StrictDownloadQuality 为新增开关（默认 false）：开启后下载不再向下回退音质，
+	// 单曲缺少所选非自动音质时直接报错，不影响在线播放。
+	StrictDownloadQuality    bool              `json:"strictDownloadQuality"`
 	WebDAVEnabled            bool              `json:"webdavEnabled"`
 	WebDAVURL                string            `json:"webdavUrl"`
 	WebDAVUsername           string            `json:"webdavUsername"`
@@ -150,15 +153,15 @@ func ConfigDBPath() string {
 // CloseConfigDB closes the shared settings database connection. Tests and
 // graceful shutdown use this to release the SQLite file handle.
 func CloseConfigDB() error {
-	if configDB == nil {
-		return nil
+	var closeErr error
+	if configDB != nil {
+		sqlDB, err := configDB.DB()
+		if err != nil {
+			return err
+		}
+		closeErr = sqlDB.Close()
+		configDB = nil
 	}
-	sqlDB, err := configDB.DB()
-	if err != nil {
-		return err
-	}
-	closeErr := sqlDB.Close()
-	configDB = nil
 	configInitErr = nil
 	configInit = sync.Once{}
 	return closeErr
@@ -256,6 +259,7 @@ func defaultWebSettings() WebSettings {
 		DownloadFilenameTemplate: DefaultDownloadFilenameTemplate,
 		DefaultAudioQuality:      DefaultAudioQuality,
 		AudioQualityDefaults:     defaultAudioQualityDefaults(),
+		StrictDownloadQuality:    false,
 		DisableFloatingLyrics:    false,
 		BluetoothLyric:           false,
 		WebPageSize:              DefaultWebPageSize,

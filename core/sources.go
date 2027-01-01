@@ -293,15 +293,28 @@ func GetDownloadFunc(source string) func(*model.Song) (string, error) {
 	return GetDownloadFuncWithQuality(source, "")
 }
 
+// GetDownloadFuncForDownload returns a download resolver for saving files.
+// When StrictDownloadQuality is enabled, non-auto tiers do not fall back to
+// lower qualities; online playback callers continue using GetDownloadFunc.
+func GetDownloadFuncForDownload(source string) func(*model.Song) (string, error) {
+	return GetDownloadFuncWithQualityAndFallback(source, "", !GetWebSettings().StrictDownloadQuality)
+}
+
 // GetDownloadFuncWithQuality returns a download resolver that applies an
 // explicit quality when provided, a per-song quality override when present, or
 // the configured default quality. If that tier is unavailable for the song,
 // playback falls back through lower tiers in the source's declared order.
 func GetDownloadFuncWithQuality(source, requestedQuality string) func(*model.Song) (string, error) {
+	return GetDownloadFuncWithQualityAndFallback(source, requestedQuality, true)
+}
+
+// GetDownloadFuncWithQualityAndFallback resolves the download URL using the
+// requested/configured quality, optionally disabling downward fallback.
+func GetDownloadFuncWithQualityAndFallback(source, requestedQuality string, allowFallback bool) func(*model.Song) (string, error) {
 	c := CM.Get(source)
 	if provider, ok := audioQualityProviderForSource(source, c); ok {
 		return func(song *model.Song) (string, error) {
-			return downloadURLWithQualityFallback(provider, song, requestedQuality)
+			return downloadURLWithQualityPolicy(provider, song, requestedQuality, allowFallback)
 		}
 	}
 	return nil

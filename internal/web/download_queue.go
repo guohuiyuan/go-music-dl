@@ -186,6 +186,9 @@ func processQueuedDownload(input core.DownloadTaskInput) (core.DownloadTaskResul
 
 // Only retry resolution failures. Never repeat local writes or failed WebDAV requests here.
 func canSwitchDownload(err error) bool {
+	if errors.Is(err, core.ErrStrictAudioQualityUnavailable) {
+		return false
+	}
 	msg := strings.ToLower(err.Error())
 	for _, s := range []string{"webdav", "401", "403", "429", "unauthorized", "forbidden", "vip required", "requires cookie", "版权", "登录", "会员", "timeout", "rate limit"} {
 		if strings.Contains(msg, s) {

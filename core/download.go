@@ -536,11 +536,22 @@ func sanitizeDownloadPathSegment(value string) string {
 // ResolveSodaDownloadInfo applies the configured or requested quality and
 // falls back through lower Soda tiers when the requested stream is missing.
 func ResolveSodaDownloadInfo(song *model.Song, requestedQuality string) (*soda.DownloadInfo, error) {
+	return resolveSodaDownloadInfoWithFallback(song, requestedQuality, true)
+}
+
+// ResolveSodaDownloadInfoForDownload applies StrictDownloadQuality when
+// resolving Soda downloads.
+func ResolveSodaDownloadInfoForDownload(song *model.Song, requestedQuality string) (*soda.DownloadInfo, error) {
+	return resolveSodaDownloadInfoWithFallback(song, requestedQuality, !GetWebSettings().StrictDownloadQuality)
+}
+
+func resolveSodaDownloadInfoWithFallback(song *model.Song, requestedQuality string, allowFallback bool) (*soda.DownloadInfo, error) {
 	cookie := CM.Get("soda")
 	sodaInst := NewSodaClient(cookie)
-	return resolveWithAudioQualityFallback(
+	return resolveWithAudioQualityPolicy(
 		song,
 		requestedQuality,
+		allowFallback,
 		func(quality string) (*soda.DownloadInfo, error) {
 			return sodaInst.GetDownloadInfoWithQuality(song, quality)
 		},
@@ -552,7 +563,11 @@ func ResolveSodaDownloadInfo(song *model.Song, requestedQuality string) (*soda.D
 
 // FetchDecryptedSodaAudio 下载并解密 soda（汽水）加密音频流，返回明文音频字节。
 func FetchDecryptedSodaAudio(song *model.Song) ([]byte, error) {
-	info, err := ResolveSodaDownloadInfo(song, "")
+	return fetchDecryptedSodaAudioWithFallback(song, true)
+}
+
+func fetchDecryptedSodaAudioWithFallback(song *model.Song, allowFallback bool) ([]byte, error) {
+	info, err := resolveSodaDownloadInfoWithFallback(song, "", allowFallback)
 	if err != nil {
 		return nil, err
 	}
@@ -572,10 +587,15 @@ func FetchDecryptedSodaAudio(song *model.Song) ([]byte, error) {
 // ResolveMiguDownloadInfo applies the configured or requested quality and
 // falls back through lower Migu tiers when the requested stream is missing.
 func ResolveMiguDownloadInfo(song *model.Song, requestedQuality string) (*migu.DownloadInfo, error) {
+	return resolveMiguDownloadInfoWithFallback(song, requestedQuality, true)
+}
+
+func resolveMiguDownloadInfoWithFallback(song *model.Song, requestedQuality string, allowFallback bool) (*migu.DownloadInfo, error) {
 	miguInst := migu.New(CM.Get("migu"))
-	return resolveWithAudioQualityFallback(
+	return resolveWithAudioQualityPolicy(
 		song,
 		requestedQuality,
+		allowFallback,
 		func(quality string) (*migu.DownloadInfo, error) {
 			return miguInst.GetDownloadInfoWithQuality(song, quality)
 		},
@@ -587,7 +607,11 @@ func ResolveMiguDownloadInfo(song *model.Song, requestedQuality string) (*migu.D
 
 // FetchDecryptedMiguAudio downloads a Migu stream and decrypts Z3D output.
 func FetchDecryptedMiguAudio(song *model.Song) ([]byte, error) {
-	info, err := ResolveMiguDownloadInfo(song, "")
+	return fetchDecryptedMiguAudioWithFallback(song, true)
+}
+
+func fetchDecryptedMiguAudioWithFallback(song *model.Song, allowFallback bool) ([]byte, error) {
+	info, err := resolveMiguDownloadInfoWithFallback(song, "", allowFallback)
 	if err != nil {
 		return nil, err
 	}
@@ -609,22 +633,23 @@ func fetchMiguAudio(info *migu.DownloadInfo) ([]byte, error) {
 }
 
 func fetchSongAudio(song *model.Song) ([]byte, string, error) {
+	allowFallback := !GetWebSettings().StrictDownloadQuality
 	if song.Source == "soda" {
-		finalData, err := FetchDecryptedSodaAudio(song)
+		finalData, err := fetchDecryptedSodaAudioWithFallback(song, allowFallback)
 		if err != nil {
 			return nil, "", err
 		}
 		return finalData, "", nil
 	}
 	if song.Source == "migu" {
-		finalData, err := FetchDecryptedMiguAudio(song)
+		finalData, err := fetchDecryptedMiguAudioWithFallback(song, allowFallback)
 		if err != nil {
 			return nil, "", err
 		}
 		return finalData, "", nil
 	}
 
-	dlFunc := GetDownloadFunc(song.Source)
+	dlFunc := GetDownloadFuncWithQualityAndFallback(song.Source, "", allowFallback)
 	if dlFunc == nil {
 		return nil, "", fmt.Errorf("unsupported source: %s", song.Source)
 	}

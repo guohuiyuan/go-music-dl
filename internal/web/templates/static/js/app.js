@@ -130,6 +130,7 @@ let webSettings = {
   downloadTipDuration: DEFAULT_DOWNLOAD_TIP_DURATION,
   defaultAudioQuality: DEFAULT_AUDIO_QUALITY,
   audioQualityDefaults: {},
+  strictDownloadQuality: false,
   webdavEnabled: false,
   webdavUrl: "",
   webdavUsername: "",
@@ -196,6 +197,7 @@ function normalizeWebSettings(raw) {
     downloadTipDuration: DEFAULT_DOWNLOAD_TIP_DURATION,
     defaultAudioQuality: DEFAULT_AUDIO_QUALITY,
     audioQualityDefaults: {},
+    strictDownloadQuality: false,
     webdavEnabled: false,
     webdavUrl: "",
     webdavUsername: "",
@@ -284,6 +286,9 @@ function normalizeWebSettings(raw) {
     next.audioQualityDefaults = normalizeAudioQualityDefaults(
       raw.audioQualityDefaults,
     );
+  }
+  if (typeof raw.strictDownloadQuality === "boolean") {
+    next.strictDownloadQuality = raw.strictDownloadQuality;
   }
   if (typeof raw.requireAuth === "boolean") {
     next.requireAuth = raw.requireAuth;
@@ -1591,6 +1596,12 @@ function applyWebSettings(settings, { keepQualityForm = false } = {}) {
   );
   if (downloadLyricsToggle) {
     downloadLyricsToggle.checked = webSettings.downloadLyricsToLocal;
+  }
+  const strictQualityToggle = document.getElementById(
+    "setting-strict-download-quality",
+  );
+  if (strictQualityToggle) {
+    strictQualityToggle.checked = webSettings.strictDownloadQuality;
   }
   if (!keepQualityForm) {
     // A fresh local read may belong to a different account than the last modal.
@@ -7821,6 +7832,9 @@ async function saveCookies() {
         ...webSettings.audioQualityDefaults,
         ...readAudioQualityDefaultsFromForm(),
       },
+      strictDownloadQuality: document.getElementById(
+        "setting-strict-download-quality",
+      )?.checked ?? webSettings.strictDownloadQuality,
       webdavEnabled: !!document.getElementById("setting-webdav-enabled")
         ?.checked,
       webdavUrl: document.getElementById("setting-webdav-url")?.value || "",

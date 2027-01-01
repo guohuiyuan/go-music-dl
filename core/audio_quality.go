@@ -2,12 +2,18 @@ package core
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
 
 	"github.com/guohuiyuan/music-lib/model"
 )
+
+// ErrStrictAudioQualityUnavailable indicates that the explicitly requested
+// non-auto audio quality tier was unavailable while downward fallback was
+// disabled.
+var ErrStrictAudioQualityUnavailable = errors.New("requested audio quality unavailable")
 
 type audioQualityCacheEntry struct {
 	options []model.AudioQualityOption
@@ -256,6 +262,10 @@ func availableAudioQuality(source string, requested model.AudioQuality, options 
 }
 
 func audioQualityFallbackOrder(song *model.Song, requestedQuality string) ([]model.AudioQuality, error) {
+	return audioQualityResolutionOrder(song, requestedQuality, true)
+}
+
+func audioQualityResolutionOrder(song *model.Song, requestedQuality string, allowFallback bool) ([]model.AudioQuality, error) {
 	quality := ResolveSongAudioQuality(song, requestedQuality)
 	normalized, ok := model.NormalizeAudioQuality(quality)
 	if !ok {
@@ -279,6 +289,9 @@ func audioQualityFallbackOrder(song *model.Song, requestedQuality string) ([]mod
 	for index, option := range choices {
 		if option.Value != normalized {
 			continue
+		}
+		if !allowFallback {
+			return []model.AudioQuality{normalized}, nil
 		}
 		order := make([]model.AudioQuality, 0, len(choices)-index)
 		for _, fallback := range choices[index:] {
@@ -356,8 +369,18 @@ func resolveWithAudioQualityFallback[T any](
 	resolve func(string) (T, error),
 	valid func(T) bool,
 ) (T, error) {
+	return resolveWithAudioQualityPolicy(song, requestedQuality, true, resolve, valid)
+}
+
+func resolveWithAudioQualityPolicy[T any](
+	song *model.Song,
+	requestedQuality string,
+	allowFallback bool,
+	resolve func(string) (T, error),
+	valid func(T) bool,
+) (T, error) {
 	var zero T
-	order, err := audioQualityFallbackOrder(song, requestedQuality)
+	order, err := audioQualityResolutionOrder(song, requestedQuality, allowFallback)
 	if err != nil {
 		return zero, err
 	}
@@ -377,6 +400,14 @@ func resolveWithAudioQualityFallback[T any](
 	if lastErr == nil {
 		lastErr = fmt.Errorf("no playable quality was found")
 	}
+	if !allowFallback && len(order) == 1 && order[0] != model.AudioQualityAuto {
+		return zero, fmt.Errorf(
+			"%w (%s): %w",
+			ErrStrictAudioQualityUnavailable,
+			order[0],
+			lastErr,
+		)
+	}
 	return zero, fmt.Errorf(
 		"audio unavailable from quality %s downward: %w",
 		order[0],
@@ -389,9 +420,19 @@ func downloadURLWithQualityFallback(
 	song *model.Song,
 	requestedQuality string,
 ) (string, error) {
-	return resolveWithAudioQualityFallback(
+	return downloadURLWithQualityPolicy(provider, song, requestedQuality, true)
+}
+
+func downloadURLWithQualityPolicy(
+	provider accountAudioQualityProvider,
+	song *model.Song,
+	requestedQuality string,
+	allowFallback bool,
+) (string, error) {
+	return resolveWithAudioQualityPolicy(
 		song,
 		requestedQuality,
+		allowFallback,
 		func(quality string) (string, error) {
 			return provider.GetDownloadURLWithQuality(song, quality)
 		},

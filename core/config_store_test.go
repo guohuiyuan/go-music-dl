@@ -111,6 +111,9 @@ func TestWebSettingsDefaultAndPersist(t *testing.T) {
 	if defaults.DefaultAudioQuality != DefaultAudioQuality {
 		t.Fatalf("default DefaultAudioQuality mismatch: got %q want %q", defaults.DefaultAudioQuality, DefaultAudioQuality)
 	}
+	if defaults.StrictDownloadQuality {
+		t.Fatal("default StrictDownloadQuality should be false")
+	}
 	if defaults.WebDAVEnabled {
 		t.Fatalf("default WebDAVEnabled should be false")
 	}
@@ -212,6 +215,7 @@ func TestWebSettingsDefaultAndPersist(t *testing.T) {
 		DownloadConcurrency:      5,
 		DownloadTipDuration:      15,
 		DefaultAudioQuality:      "MASTER",
+		StrictDownloadQuality:    true,
 		AutoCheckUpdate:          false,
 		AutoSwitchInvalidSources: false,
 		AutoCacheOnPlay:          true,
@@ -258,6 +262,7 @@ func TestWebSettingsDefaultAndPersist(t *testing.T) {
 		DownloadTipDuration:      15,
 		DefaultAudioQuality:      "master",
 		AudioQualityDefaults:     defaultAudioQualityDefaults(),
+		StrictDownloadQuality:    true,
 		AutoCheckUpdate:          false,
 		AutoSwitchInvalidSources: false,
 		AutoCacheOnPlay:          true,

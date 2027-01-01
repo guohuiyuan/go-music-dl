@@ -350,7 +350,15 @@
                     <div id="setting-audio-quality-sources" class="audio-quality-source-list"
                          data-source-order="{{range $index, $source := .AllSources}}{{if $index}},{{end}}{{$source}}{{end}}"
                          aria-describedby="setting-default-audio-quality-hint"></div>
-                    <p id="setting-default-audio-quality-hint" class="setting-hint" style="margin-left: 0;">全部音质档位始终显示；灰色档位表示当前 Cookie 不可用。单曲缺少所选档位时会自动向下回退到可播放档位。</p>
+                    <p id="setting-default-audio-quality-hint" class="setting-hint" style="margin-left: 0;">全部音质档位始终显示；灰色档位表示当前 Cookie 不可用。单曲缺少所选档位时默认会自动向下回退到可播放档位。</p>
+                </div>
+                <div class="cookie-item setting-item">
+                    <label class="setting-toggle" for="setting-strict-download-quality">
+                        <input type="checkbox" id="setting-strict-download-quality" aria-describedby="setting-strict-download-quality-hint">
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">下载时严格按指定音质，不降级下载其他格式</span>
+                    </label>
+                    <p class="setting-hint" id="setting-strict-download-quality-hint">开启后，若单曲缺少所选非「自动」音质，下载会直接失败而不再向下回退到较低音质；在线播放不受影响。</p>
                 </div>
                 <div class="cookie-item setting-item">
                     <label class="setting-toggle" for="setting-download-lyrics-to-local">
