@@ -270,7 +270,20 @@ func RegisterVideogenRoutes(api *gin.RouterGroup, videoDir string) {
 			c.Status(404)
 			return
 		}
-		defer file.Close()
+		consume := false
+		defer func() {
+			if err := file.Close(); err != nil {
+				_ = c.Error(err)
+				return
+			}
+			if consume {
+				if err := os.Remove(result.path); err != nil && !os.IsNotExist(err) {
+					_ = c.Error(err)
+					return
+				}
+				results.Delete(key)
+			}
+		}()
 		info, err := file.Stat()
 		if err != nil {
 			c.Status(500)
@@ -285,13 +298,8 @@ func RegisterVideogenRoutes(api *gin.RouterGroup, videoDir string) {
 			return
 		}
 		n, err := io.Copy(c.Writer, file)
-		file.Close()
 		// Native save dialogs explicitly acknowledge the final write, including cancellation.
-		if err == nil && n == info.Size() && c.Request.Context().Err() == nil && c.Query("native") != "1" {
-			if os.Remove(result.path) == nil {
-				results.Delete(key)
-			}
-		}
+		consume = err == nil && n == info.Size() && c.Request.Context().Err() == nil && c.Query("native") != "1"
 	}
 	api.GET("/videos/:name", serveVideo)
 	api.HEAD("/videos/:name", serveVideo)
@@ -369,7 +377,9 @@ func RegisterVideogenRoutes(api *gin.RouterGroup, videoDir string) {
 		}
 
 		if c.Request.Context().Err() != nil {
-			os.RemoveAll(tempDir)
+			if err := os.RemoveAll(tempDir); err != nil && !os.IsNotExist(err) {
+				_ = c.Error(err)
+			}
 			return
 		}
 		outName, outPath, frameWriter, encoderDone, encoderOutput, err := startRenderEncoder(videoDir, audioPath)
@@ -519,7 +529,9 @@ func RegisterVideogenRoutes(api *gin.RouterGroup, videoDir string) {
 		os.RemoveAll(sess.Dir)
 
 		if c.Request.Context().Err() != nil {
-			os.Remove(outPath)
+			if err := os.Remove(outPath); err != nil && !os.IsNotExist(err) {
+				_ = c.Error(err)
+			}
 			return
 		}
 		if err != nil {
