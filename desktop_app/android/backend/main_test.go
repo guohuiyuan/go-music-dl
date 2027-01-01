@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -57,15 +58,26 @@ func TestAndroidStartup(t *testing.T) {
 		t.Fatalf("restart: %q %v", again, err)
 	}
 	client := &http.Client{Timeout: 10 * time.Second}
-	for _, endpoint := range []string{"healthz", "app.js", "settings", ""} {
+	// Match the initial WebView read. Full quality probes depend on remote providers.
+	const settings = "settings?local=1"
+	for _, endpoint := range []string{"healthz", "app.js", settings, ""} {
 		resp, err := client.Get(target + endpoint)
 		if err != nil {
 			t.Fatal(err)
 		}
 		body, err := io.ReadAll(resp.Body)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		if err != nil || resp.StatusCode != http.StatusOK || len(body) == 0 {
 			t.Fatalf("%s: %s %v", endpoint, resp.Status, err)
+		}
+		if endpoint == settings {
+			var payload core.WebSettings
+			if err := json.Unmarshal(body, &payload); err != nil {
+				t.Fatalf("decode Android settings: %v", err)
+			}
+			if !payload.DownloadToLocal {
+				t.Fatal("settings response disabled Android local downloads")
+			}
 		}
 	}
 }

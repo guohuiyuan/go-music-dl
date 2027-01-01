@@ -7010,7 +7010,28 @@ async function deleteDownloadQueue(url) {
   } catch (error) { showToast("队列操作失败", error.message, "error", downloadNoticeDuration()); }
 }
 
-window.setInterval(() => {
+// Only for view refreshes. Playback commands, lyric sync and scheduled wakes
+// must keep their own lifetimes even when the Android WebView is hidden.
+function startViewRefresh(refresh, interval) {
+  if (!window.MusicDLNative) {
+    window.setInterval(refresh, interval);
+    return;
+  }
+  let timer = null;
+  function syncVisibility() {
+    if (document.hidden) {
+      if (timer !== null) window.clearInterval(timer);
+      timer = null;
+    } else if (timer === null) {
+      timer = window.setInterval(refresh, interval);
+      refresh();
+    }
+  }
+  document.addEventListener("visibilitychange", syncVisibility);
+  if (!document.hidden) timer = window.setInterval(refresh, interval);
+}
+
+startViewRefresh(() => {
   if (document.hidden) return;
   const modal = document.getElementById("downloadRecordsModal");
   if ((modal && modal.style.display === "flex" && downloadManagerTab === "queue") || Date.now() - downloadQueueLastPoll >= 10000) void loadDownloadQueue();
@@ -9169,7 +9190,7 @@ window.ap = ap;
 
 let scheduledPlayback = null;
 let scheduledPlaybackTimer = null;
-let scheduledPlaybackTicker = null;
+let scheduledPlaybackRefreshStarted = false;
 let scheduledPlaybackTriggering = false;
 let scheduledPlaybackPresetNextAt = 0;
 let scheduledPlaybackEditingPresetMinutes = 0;
@@ -9605,8 +9626,9 @@ function initializeScheduledPlayback() {
   scheduledPlayback = readScheduledPlayback();
   scheduleScheduledPlaybackWake();
   updateScheduledPlaybackUI();
-  if (!scheduledPlaybackTicker) {
-    scheduledPlaybackTicker = window.setInterval(updateScheduledPlaybackUI, 1000);
+  if (!scheduledPlaybackRefreshStarted) {
+    scheduledPlaybackRefreshStarted = true;
+    startViewRefresh(updateScheduledPlaybackUI, 1000);
   }
 
   document
@@ -10327,8 +10349,10 @@ setInterval(publishAIPlayerState, 2000);
 connectAIPlayerEvents();
 publishAIPlayerState();
 
-setInterval(syncPlayerTrackControls, 500);
-setInterval(syncTaskbarPlaybackState, 500);
+startViewRefresh(syncPlayerTrackControls, 500);
+if (!window.MusicDLNative || window.musicDlTaskbarState) {
+  setInterval(syncTaskbarPlaybackState, 500);
+}
 syncPlayerTrackControls();
 syncTaskbarPlaybackState();
 

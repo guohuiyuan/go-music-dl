@@ -90,3 +90,31 @@ test("Android prompts only for shared downloads, and rechecks after authorizatio
   check({downloadDir: "data/downloads"});
   assert.equal(prompts, 3);
 });
+
+test("Android suspends only view timers and refreshes once on return", () => {
+  const source = app.slice(app.indexOf("function startViewRefresh("), app.indexOf("startViewRefresh(() =>"));
+  for (const hidden of [false, true]) {
+    const document = Object.assign(new EventTarget(), {hidden});
+    const timers = new Map();
+    let id = 0, updates = 0;
+    const window = {
+      MusicDLNative: {},
+      setInterval(fn) { timers.set(++id, fn); return id; },
+      clearInterval(key) { timers.delete(key); },
+    };
+    const start = vm.runInNewContext(source + "\nstartViewRefresh", {window, document});
+    const playback = window.setInterval(() => {}, 500);
+    start(() => updates++, 500);
+    assert.equal(timers.size, hidden ? 1 : 2);
+    for (let cycle = 1; cycle <= 3; cycle++) {
+      document.hidden = true;
+      document.dispatchEvent(new Event("visibilitychange"));
+      assert.deepEqual([...timers.keys()], [playback]);
+      document.hidden = false;
+      document.dispatchEvent(new Event("visibilitychange"));
+      document.dispatchEvent(new Event("visibilitychange"));
+      assert.equal(updates, cycle);
+      assert.equal(timers.size, 2);
+    }
+  }
+});
