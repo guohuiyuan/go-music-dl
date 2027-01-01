@@ -768,6 +768,7 @@ func startWithOptions(port string, opts StartOptions, listener net.Listener, wra
 			GenerateAlbumM3U8:       previous.GenerateAlbumM3U8,
 			LyricSaveFormat:         previous.LyricSaveFormat,
 			WordLyricExtension:      previous.WordLyricExtension,
+			StrictDownloadQuality:   previous.StrictDownloadQuality,
 			DownloadArtistSeparator: previous.DownloadArtistSeparator,
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
