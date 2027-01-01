@@ -226,7 +226,16 @@ for (variant in listOf("Debug", "Release")) {
     val release = variant == "Release"
     val type = variant.lowercase()
     val inputDir = layout.buildDirectory.dir("outputs/apk/$type")
+    // Incremental APK updates can leave large gaps when native libraries grow.
+    // Recreate only the APK containers on export, before Gradle checks package outputs.
+    val resetApks = tasks.register<Delete>("reset${variant}ApkContainers") {
+        delete(inputDir.map { it.asFileTree.matching { include("MusicDL-*.apk", "MusicDL-*.apk.idsig") } })
+    }
+    tasks.matching { it.name == "package$variant" }.configureEach {
+        mustRunAfter(resetApks)
+    }
     tasks.register("export${variant}Apks") {
+        dependsOn(resetApks)
         group = "distribution"
         dependsOn("assemble$variant")
         doLast {
