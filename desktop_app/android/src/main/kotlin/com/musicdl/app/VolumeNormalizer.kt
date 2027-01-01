@@ -1,5 +1,6 @@
 package com.musicdl.app
 
+import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.BaseAudioProcessor
@@ -15,6 +16,7 @@ internal class VolumeNormalizer : BaseAudioProcessor() {
     @Volatile var track: String? = null
     private val cache = LinkedHashMap<String, Float>()
     private var current: String? = null
+    private var bypassTrack: String? = null
     private var meter = GainMeter(1)
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat =
@@ -23,18 +25,37 @@ internal class VolumeNormalizer : BaseAudioProcessor() {
     override fun onFlush() { current = null }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
+        // Media3 may share EMPTY_BUFFER between the input and output.
+        if (!inputBuffer.hasRemaining()) return
         val output = replaceOutputBuffer(inputBuffer.remaining())
         val key = if (enabled) track else null
-        if (key == null) {
+        if (key != bypassTrack) bypassTrack = null
+        if (key == null || key == bypassTrack) {
             current = null
-            output.put(inputBuffer).flip()
-            return
+        } else {
+            val start = inputBuffer.position()
+            try {
+                normalize(key, inputBuffer, output)
+            } catch (error: RuntimeException) {
+                // Discard partial output and replay the entire original PCM block.
+                inputBuffer.position(start)
+                output.clear()
+                current = null
+                bypassTrack = key
+                cache.remove(key)
+                Log.w("VolumeNormalizer", "Bypassing normalization for this track", error)
+            }
         }
+        output.put(inputBuffer).flip()
+    }
+
+    private fun normalize(key: String, inputBuffer: ByteBuffer, output: ByteBuffer) {
+        val channels = inputAudioFormat.channelCount
+        require(channels > 0 && inputAudioFormat.sampleRate > 0)
         if (current != key) {
             current = key
             meter = GainMeter(inputAudioFormat.sampleRate, cache[key])
         }
-        val channels = inputAudioFormat.channelCount
         while (inputBuffer.remaining() >= channels * 2) {
             var energy = 0f
             repeat(channels) {
@@ -47,7 +68,6 @@ internal class VolumeNormalizer : BaseAudioProcessor() {
                 cache[key] = meter.target
             }
         }
-        output.put(inputBuffer).flip()
     }
 }
 

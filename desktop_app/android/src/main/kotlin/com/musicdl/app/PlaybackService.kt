@@ -30,6 +30,60 @@ class PlaybackService : MediaSessionService(), Player.Listener {
     private val normalizer = VolumeNormalizer()
     private lateinit var player: ExoPlayer
     private lateinit var session: MediaSession
+    private val saved by lazy { getSharedPreferences("playback", MODE_PRIVATE) }
+    private val cursor by lazy { getSharedPreferences("playback-cursor", MODE_PRIVATE) }
+    private var restored = false
+    private var restoring = false
+    private val tick = object : Runnable {
+        override fun run() {
+            checkpoint()
+            if (player.isPlaying) main.postDelayed(this, 5000)
+        }
+    }
+
+    internal fun restore(origin: String) {
+        if (restored) return
+        restored = true
+        val raw = saved.getString("queue", null) ?: return
+        restoring = true
+        try {
+            val entries = JSONArray(raw)
+            val tracks = List(entries.length()) { index ->
+                val entry = entries.getJSONObject(index)
+                for (key in listOf("url", "lrc", "cover")) {
+                    val uri = android.net.Uri.parse(entry.optString(key))
+                    if (uri.host == "127.0.0.1" && uri.encodedPath?.startsWith("/music/") == true) {
+                        entry.put(key, uri.buildUpon().scheme(null).authority(null).build().toString())
+                    }
+                }
+                Track(entry, origin)
+            }
+            if (tracks.isEmpty()) return
+            queue = tracks
+            player.setMediaItems(tracks.map { it.item() }, cursor.getInt("index", 0).coerceIn(tracks.indices),
+                cursor.getLong("position", 0).coerceAtLeast(0))
+        } catch (error: Exception) {
+            queue = emptyList()
+            saved.edit().clear().apply()
+            android.util.Log.w("MusicDL", "Cannot restore playback queue", error)
+        } finally { restoring = false }
+    }
+
+    internal fun checkpoint(includeQueue: Boolean = false) {
+        if (!restored || restoring) return
+        if (queue.isEmpty()) {
+            if (includeQueue) {
+                saved.edit().clear().apply()
+                cursor.edit().clear().apply()
+            }
+            return
+        }
+        val edit = cursor.edit().putInt("index", player.currentMediaItemIndex)
+            .putLong("position", player.currentPosition)
+        if (includeQueue) saved.edit().putString("queue", JSONArray(queue.map { it.entry }).toString()).apply()
+        edit.apply()
+    }
+
     private var queue = emptyList<Track>()
     private val main = Handler(Looper.getMainLooper())
     private val lyricWorker = Executors.newFixedThreadPool(2)
@@ -95,6 +149,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
                 player.pause()
                 player.stop()
                 player.clearMediaItems()
+                checkpoint(true)
                 stopSelf()
             }
             return
@@ -120,6 +175,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         } else if (seek >= 0 || index != player.currentMediaItemIndex) {
             player.seekTo(index, seek.coerceAtLeast(0))
         }
+        if (entries != null) checkpoint(true)
         if (command.optBoolean("play")) {
             if (player.playbackState == Player.STATE_IDLE) player.prepare()
             if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
@@ -137,7 +193,19 @@ class PlaybackService : MediaSessionService(), Player.Listener {
         put("playing", player.isPlaying)
         put("speed", player.playbackParameters.speed.toDouble())
         put("buffered", player.bufferedPosition.coerceAtLeast(0))
-        put("error", player.playerError?.errorCodeName.orEmpty())
+        put("error", player.playerError?.let { error ->
+            val hint = when (error.errorCode) {
+                1004 -> "播放器状态异常，请重试"
+                2001, 2002 -> "网络连接失败或超时"
+                2004 -> "音源服务器返回错误"
+                2005 -> "找不到音频文件"
+                in 3000..3999 -> "无法解析音频格式"
+                in 4000..4999 -> "音频解码失败"
+                in 5000..5999 -> "音频输出失败"
+                else -> "无法播放该音源"
+            }
+            "$hint (${error.errorCodeName})"
+        }.orEmpty())
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -145,7 +213,15 @@ class PlaybackService : MediaSessionService(), Player.Listener {
     }
 
     override fun onEvents(player: Player, events: Player.Events) {
-        if (events.contains(Player.EVENT_PLAYER_ERROR) && player.playerError != null) player.pause()
+        if (events.contains(Player.EVENT_PLAYER_ERROR)) player.playerError?.let {
+            android.util.Log.e("MusicDL", it.errorCodeName, it)
+            player.pause()
+        }
+        if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_POSITION_DISCONTINUITY,
+                Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+            main.removeCallbacks(tick)
+            tick.run()
+        }
         scheduleTitle()
         observer?.invoke()
     }
@@ -217,6 +293,7 @@ class PlaybackService : MediaSessionService(), Player.Listener {
     }
 
     override fun onDestroy() {
+        checkpoint()
         observer = null
         ++lyricGeneration
         lyricWorker.shutdownNow()

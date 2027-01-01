@@ -157,6 +157,7 @@ let webSettings = {
   vgChangeAudio: false,
   vgChangeLyric: false,
   vgExportVideo: false,
+  vgConcurrency: 1,
   shortcutPlayPause: DEFAULT_SHORTCUT_PLAY_PAUSE,
   shortcutPrevious: "",
   shortcutNext: "",
@@ -223,6 +224,7 @@ function normalizeWebSettings(raw) {
     vgChangeAudio: false,
     vgChangeLyric: false,
     vgExportVideo: false,
+    vgConcurrency: 1,
     shortcutPlayPause: DEFAULT_SHORTCUT_PLAY_PAUSE,
     shortcutPrevious: "",
     shortcutNext: "",
@@ -382,6 +384,7 @@ function normalizeWebSettings(raw) {
   if (typeof raw.vgChangeLyric === "boolean") {
     next.vgChangeLyric = raw.vgChangeLyric;
   }
+  next.vgConcurrency = Math.min(8, Math.max(1, Math.trunc(Number(raw.vgConcurrency)) || 1));
   if (typeof raw.vgExportVideo === "boolean") {
     next.vgExportVideo = raw.vgExportVideo;
   }
@@ -1824,6 +1827,9 @@ function applyWebSettings(settings, { keepQualityForm = false } = {}) {
     vgChangeLyricToggle.checked = webSettings.vgChangeLyric;
   }
 
+  const concurrency = document.getElementById("setting-vg-concurrency");
+  if (concurrency) concurrency.value = webSettings.vgConcurrency;
+  window.VideoQueue?.setLimit(webSettings.vgConcurrency);
   const vgExportVideoToggle = document.getElementById(
     "setting-vg-export-video",
   );
@@ -6804,12 +6810,18 @@ async function enqueueDownloadURLs(urls, durations = []) {
 
 async function switchDownloadManagerTab(tab) {
   downloadManagerTab = tab;
+  document.getElementById("download-video-panel").hidden = tab !== "video";
+  const subtitle = document.querySelector(".download-records-subtitle");
+  if (subtitle) subtitle.textContent = tab === "video"
+    ? "视频任务保留在当前页面。导出前请勿刷新或关闭应用。"
+    : "任务自动保存，重启后继续；中断歌曲会重新下载。";
   document.getElementById("download-queue-panel").hidden = tab !== "queue";
   document.getElementById("download-history-panel").hidden = tab !== "history";
   document.querySelectorAll("[data-download-tab]").forEach(button => {
     button.setAttribute("aria-selected", String(button.dataset.downloadTab === tab));
   });
-  if (tab === "queue") await loadDownloadQueue();
+  if (tab === "video") window.VideoQueue?.refresh();
+  else if (tab === "queue") await loadDownloadQueue();
   else await loadDownloadRecordsPage(1);
 }
 
@@ -6998,7 +7010,28 @@ async function deleteDownloadQueue(url) {
   } catch (error) { showToast("队列操作失败", error.message, "error", downloadNoticeDuration()); }
 }
 
-window.setInterval(() => {
+// Only for view refreshes. Playback commands, lyric sync and scheduled wakes
+// must keep their own lifetimes even when the Android WebView is hidden.
+function startViewRefresh(refresh, interval) {
+  if (!window.MusicDLNative) {
+    window.setInterval(refresh, interval);
+    return;
+  }
+  let timer = null;
+  function syncVisibility() {
+    if (document.hidden) {
+      if (timer !== null) window.clearInterval(timer);
+      timer = null;
+    } else if (timer === null) {
+      timer = window.setInterval(refresh, interval);
+      refresh();
+    }
+  }
+  document.addEventListener("visibilitychange", syncVisibility);
+  if (!document.hidden) timer = window.setInterval(refresh, interval);
+}
+
+startViewRefresh(() => {
   if (document.hidden) return;
   const modal = document.getElementById("downloadRecordsModal");
   if ((modal && modal.style.display === "flex" && downloadManagerTab === "queue") || Date.now() - downloadQueueLastPoll >= 10000) void loadDownloadQueue();
@@ -7015,13 +7048,13 @@ function renderUtilityModalPagination(page, totalPages, onPageChange) {
     <button type="button" class="utility-modal-page-button" onclick="${onPageChange}(${page + 1})" ${page >= totalPages ? "disabled" : ""} aria-label="下一页"><i class="fa-solid fa-chevron-right"></i></button>${renderPageJump(page, totalPages, onPageChange)}`;
 }
 
-async function openDownloadRecordsModal() {
+async function openDownloadRecordsModal(tab = "queue") {
   const modal = document.getElementById("downloadRecordsModal");
   if (!modal) return;
   setDownloadRecordsButtonState("idle");
   modal.style.display = "flex";
 
-  await switchDownloadManagerTab("queue");
+  await switchDownloadManagerTab(tab);
 }
 
 function setDownloadRecordsButtonState(state = "idle") {
@@ -7455,6 +7488,10 @@ function desktopExternalOpenCallback() {
 }
 
 function openClientExternalURL(url, popup = null) {
+  if (window.musicDlExternal) {
+    window.musicDlExternal(url);
+    return true;
+  }
   const callback = desktopExternalOpenCallback();
   if (callback) {
     callback(url);
@@ -7487,7 +7524,7 @@ async function openLatestUpdatePage(target = "download") {
   const proxyEnabled = !!webSettings.githubProxyEnabled;
   const proxyURL = webSettings.githubProxyUrl || DEFAULT_GITHUB_PROXY_URL;
   const callback = desktopExternalOpenCallback();
-  const popup = callback ? null : window.open("about:blank", "_blank");
+  const popup = callback || window.musicDlExternal ? null : window.open("about:blank", "_blank");
 
   let downloadURL = modal?.dataset.rawDownloadUrl || "";
   let releaseURL = modal?.dataset.releaseUrl || "";
@@ -7875,6 +7912,7 @@ async function saveCookies() {
         ?.checked,
       vgChangeLyric: !!document.getElementById("setting-vg-change-lyric")
         ?.checked,
+      vgConcurrency: Math.min(8, Math.max(1, Math.trunc(Number(document.getElementById("setting-vg-concurrency")?.value ?? webSettings.vgConcurrency)) || 1)),
       vgExportVideo: !!document.getElementById("setting-vg-export-video")
         ?.checked,
       ...readPlaybackShortcutSettingsFromForm(),
@@ -9152,7 +9190,7 @@ window.ap = ap;
 
 let scheduledPlayback = null;
 let scheduledPlaybackTimer = null;
-let scheduledPlaybackTicker = null;
+let scheduledPlaybackRefreshStarted = false;
 let scheduledPlaybackTriggering = false;
 let scheduledPlaybackPresetNextAt = 0;
 let scheduledPlaybackEditingPresetMinutes = 0;
@@ -9588,8 +9626,9 @@ function initializeScheduledPlayback() {
   scheduledPlayback = readScheduledPlayback();
   scheduleScheduledPlaybackWake();
   updateScheduledPlaybackUI();
-  if (!scheduledPlaybackTicker) {
-    scheduledPlaybackTicker = window.setInterval(updateScheduledPlaybackUI, 1000);
+  if (!scheduledPlaybackRefreshStarted) {
+    scheduledPlaybackRefreshStarted = true;
+    startViewRefresh(updateScheduledPlaybackUI, 1000);
   }
 
   document
@@ -10310,8 +10349,10 @@ setInterval(publishAIPlayerState, 2000);
 connectAIPlayerEvents();
 publishAIPlayerState();
 
-setInterval(syncPlayerTrackControls, 500);
-setInterval(syncTaskbarPlaybackState, 500);
+startViewRefresh(syncPlayerTrackControls, 500);
+if (!window.MusicDLNative || window.musicDlTaskbarState) {
+  setInterval(syncTaskbarPlaybackState, 500);
+}
 syncPlayerTrackControls();
 syncTaskbarPlaybackState();
 

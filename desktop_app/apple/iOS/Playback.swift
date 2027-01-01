@@ -21,6 +21,7 @@ final class Playback: NSObject {
     private var tracks: [Track] = []
     private var index = 0
     private var current: Track? { tracks.indices.contains(index) ? tracks[index] : nil }
+    private var history: [Int] = []
     private var mode = 0
     private var speed: Float = 1
     private var wantsPlay = false
@@ -103,7 +104,7 @@ final class Playback: NSObject {
             if let item = player.currentItem { configureMix(item) }
         }
         if let value = delta["lyrics"] as? Bool { showLyrics = value }
-        if let value = delta["mode"] as? Int { mode = value }
+        if let value = delta["mode"] as? Int, value != mode { mode = value; history.removeAll() }
         if let value = delta["volume"] as? NSNumber { player.volume = min(1, max(0, value.floatValue)) }
         if let value = delta["speed"] as? NSNumber { speed = min(3, max(0.5, value.floatValue)) }
         let previous = current?.stream
@@ -111,8 +112,14 @@ final class Playback: NSObject {
             // A paginated append can carry a stale page index after a Bluetooth skip.
             if target == nil, delta["play"] == nil, !tracks.isEmpty, next.count >= tracks.count,
                zip(tracks, next).allSatisfy({ $0.0.stream == $0.1.stream }) { selected = index }
+            if next.count < tracks.count || !zip(tracks, next).allSatisfy({ $0.0.stream == $0.1.stream }) {
+                history.removeAll()
+            }
             tracks = next
             store.save(tracks)
+        }
+        if mode == 1, selected != index, !next.isEmpty, next.indices.contains(index), next[index].stream == previous {
+            rememberIndex()
         }
         index = next.isEmpty ? 0 : selected
         let switched = current?.stream != previous
@@ -215,11 +222,24 @@ final class Playback: NSObject {
         }
     }
 
+    private func rememberIndex() {
+        history.append(index)
+        if history.count > 500 { history.removeFirst() }
+    }
+
     private func step(_ direction: Int, automatic: Bool = false) {
         guard !tracks.isEmpty else { return }
         if !(automatic && mode == 2) {
-            let advance = mode == 1 && tracks.count > 1 ? Int.random(in: 1..<tracks.count) : direction
-            index = (index + advance + tracks.count) % tracks.count
+            if mode == 1 && tracks.count > 1 {
+                if direction < 0 {
+                    index = history.popLast() ?? (index + tracks.count - 1) % tracks.count
+                } else {
+                    rememberIndex()
+                    index = (index + Int.random(in: 1..<tracks.count)) % tracks.count
+                }
+            } else {
+                index = (index + direction + tracks.count) % tracks.count
+            }
         }
         pendingSeek = nil
         replaceItem()

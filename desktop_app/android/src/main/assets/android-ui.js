@@ -100,6 +100,13 @@
 
   const panel = document.getElementById('settings-panel-download');
   if (!panel || document.getElementById('android-downloads')) return;
+  const presets = document.getElementById('setting-download-dir-preset');
+  for (const option of Array.from(presets?.options || [])) {
+    if (/^(PC |Docker )/.test(option.textContent)) option.remove();
+  }
+  panel.querySelector('[onclick="pickDownloadFolder()"]')?.remove();
+  const hint = document.getElementById('setting-download-dir-hint');
+  if (hint) hint.textContent = '选择手机音乐或下载目录，也可手动输入有写入权限的路径。';
   const link = document.createElement('a');
   link.id = 'android-downloads';
   link.className = 'btn-pill';

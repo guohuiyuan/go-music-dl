@@ -67,6 +67,7 @@ internal class PlayerBridge(private val web: WebView) : ServiceConnection {
         web.removeCallbacks(render)
         val reply = channel ?: return
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+        if (initial) service?.restore(origin)
         val state = service?.state(initial) ?: return
         reply.postMessage(state.put("seq", seq).toString())
         if (visible && state.optBoolean("playing")) web.postDelayed(render, 500)
@@ -80,6 +81,7 @@ internal class PlayerBridge(private val web: WebView) : ServiceConnection {
     override fun onServiceDisconnected(name: ComponentName) { service = null }
 
     fun visibility(show: Boolean) {
+        if (!show) service?.checkpoint()
         visible = show
         changed()
     }

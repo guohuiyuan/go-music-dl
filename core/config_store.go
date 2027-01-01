@@ -99,6 +99,7 @@ type WebSettings struct {
 	VgChangeAudio            bool              `json:"vgChangeAudio"`
 	VgChangeLyric            bool              `json:"vgChangeLyric"`
 	VgExportVideo            bool              `json:"vgExportVideo"`
+	VgConcurrency            int               `json:"vgConcurrency"`
 	ShortcutPlayPause        string            `json:"shortcutPlayPause"`
 	ShortcutPrevious         string            `json:"shortcutPrevious"`
 	ShortcutNext             string            `json:"shortcutNext"`
@@ -298,6 +299,7 @@ func defaultWebAuthSettings() WebAuthSettings {
 }
 
 func normalizeWebSettings(settings WebSettings) WebSettings {
+	settings.VgConcurrency = max(1, min(8, settings.VgConcurrency))
 	settings.DownloadDir = strings.TrimSpace(settings.DownloadDir)
 	if settings.DownloadDir == "" {
 		settings.DownloadDir = DefaultWebDownloadDir

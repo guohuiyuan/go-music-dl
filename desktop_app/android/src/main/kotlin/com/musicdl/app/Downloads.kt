@@ -20,6 +20,7 @@ import kotlin.concurrent.thread
 /** The Go queue writes paths. Browser downloads use the system picker instead. */
 internal class Downloads(private val activity: MainActivity) {
     private var pending: File? = null
+    private var video: String? = null
 
     fun sharedAccess() = if (Build.VERSION.SDK_INT >= 30) {
         Environment.isExternalStorageManager()
@@ -93,12 +94,20 @@ internal class Downloads(private val activity: MainActivity) {
     // Fetch once to the app cache so the picker sees the real filename and audio
     // format from Go, even when the source changes quality or file extension.
     fun save(url: String) {
+        val uri = Uri.parse(url)
+        val render = uri.lastPathSegment?.takeIf { uri.path?.startsWith("/music/videos/") == true }
         if (pending != null) {
+            if (video != render) activity.videoSaved(render, "请先完成当前文件的保存")
             activity.toast("请先完成当前文件的保存")
             return
         }
         val file = runCatching { File.createTempFile("export-", ".tmp", activity.cacheDir) }
-            .getOrElse { activity.toast("无法创建缓存文件"); return }
+            .getOrElse {
+                activity.videoSaved(render, "无法创建缓存文件")
+                activity.toast("无法创建缓存文件")
+                return
+            }
+        video = render
         pending = file
         activity.toast("正在准备文件…")
         thread(name = "musicdl-export") {
@@ -114,6 +123,7 @@ internal class Downloads(private val activity: MainActivity) {
                     val encoded = disposition.substringAfter("filename*=UTF-8''", "").substringBefore(';')
                     val name = if (encoded.isNotEmpty()) Uri.decode(encoded) else URLUtil.guessFileName(url, disposition, mime)
                     http.inputStream.use { input -> file.outputStream().use { input.copyTo(it) } }
+                    if (http.contentLengthLong >= 0) check(file.length() == http.contentLengthLong) { "文件传输不完整" }
                     Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
                         type = mime
@@ -128,7 +138,7 @@ internal class Downloads(private val activity: MainActivity) {
                     cancel()
                 } else {
                     result.mapCatching { activity.startActivityForResult(it, SAVE) }.onFailure {
-                        cancel()
+                        cancel(it.message ?: "下载失败")
                         activity.toast("下载失败：${it.message}")
                     }
                 }
@@ -136,7 +146,9 @@ internal class Downloads(private val activity: MainActivity) {
         }
     }
 
-    fun cancel() {
+    fun cancel(message: String = "已取消保存，可重新导出") {
+        activity.videoSaved(video, message)
+        video = null
         pending?.delete()
         pending = null
     }
@@ -144,6 +156,8 @@ internal class Downloads(private val activity: MainActivity) {
     fun saveTo(destination: Uri?) {
         if (destination?.scheme != "content") return cancel()
         val file = pending ?: return
+        val render = video
+        video = null
         pending = null
         val resolver = activity.contentResolver
         thread(name = "musicdl-save") {
@@ -154,6 +168,7 @@ internal class Downloads(private val activity: MainActivity) {
             }
             file.delete()
             activity.runOnUiThread {
+                activity.videoSaved(render, result.exceptionOrNull()?.let { it.message ?: "保存失败" })
                 activity.toast(result.fold({ "已保存文件" }, { "文件保存失败：${it.message}" }))
             }
         }
